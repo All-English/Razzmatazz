@@ -17,10 +17,12 @@
     "usernameTaken": "이미 사용 중인 이름입니다",
     "invalidRange": "잘못된 질문 범위 설정입니다"
   },
+  "invalidRequest": "잘못된 요청입니다",
   "manager": {
     "failedToReadConfig": "게임 설정을 읽지 못했습니다",
     "invalidPassword": "비밀번호가 잘못되었습니다",
-    "passwordNotConfigured": "관리자 비밀번호가 설정되지 않았습니다"
+    "passwordNotConfigured": "관리자 비밀번호가 설정되지 않았습니다",
+    "unauthorized": "권한이 없는 관리자 작업입니다"
   },
   "notFound": {
     "back": "홈으로 돌아가기",

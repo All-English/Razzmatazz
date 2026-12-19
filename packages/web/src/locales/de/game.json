@@ -48,12 +48,7 @@
   "progressHidden": "Fortschritt: Ausgeblendet",
   "progressVisible": "Fortschritt: Sichtbar",
   "questionPrefix": "Frage #",
-  "rank": {
-    "1": "1. Platz",
-    "2": "2. Platz",
-    "3": "3. Platz",
-    "other": "{{rank}}. Platz"
-  },
+  "rank_ordinal_other": "{{count}}. Platz",
   "rankSuffix": ". Platz",
   "resultBehind": ", hinter ",
   "resultTop": "Du hast ",

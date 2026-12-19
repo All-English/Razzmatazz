@@ -6,6 +6,9 @@ import { defineConfig } from "vite"
 import { VitePWA } from "vite-plugin-pwa"
 import { version } from "../../package.json"
 
+const fromHere = (relative: string) =>
+  fileURLToPath(new URL(relative, import.meta.url))
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(version),
@@ -83,6 +86,14 @@ export default defineConfig({
   server: {
     port: 3000,
     host: "0.0.0.0",
+    fs: {
+      allow: [
+        fromHere("."),
+        fromHere("../common/src"),
+        fromHere("../minigames/src"),
+        fromHere("../../node_modules"),
+      ],
+    },
     proxy: {
       "/ws": {
         target: "http://localhost:3001",

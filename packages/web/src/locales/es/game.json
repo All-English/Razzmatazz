@@ -48,12 +48,8 @@
   "progressHidden": "Progreso: Oculto",
   "progressVisible": "Progreso: Visible",
   "questionPrefix": "Pregunta #",
-  "rank": {
-    "1": "1er puesto",
-    "2": "2do puesto",
-    "3": "3er puesto",
-    "other": "Puesto {{rank}}"
-  },
+  "rank_ordinal_one": "{{count}}.º puesto",
+  "rank_ordinal_other": "{{count}}.º puesto",
   "rankSuffix": " puesto",
   "resultBehind": ", detrás de ",
   "resultTop": "Terminaste ",

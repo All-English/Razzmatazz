@@ -5,9 +5,22 @@ import { useRouter } from "@tanstack/react-router"
 import { CircleX } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
-const ErrorPage = ({ error }: { error: Error }) => {
+const getErrorMessage = (error: unknown): string => {
+  if (error instanceof Error) {
+    return error.message
+  }
+
+  if (typeof error === "string") {
+    return error
+  }
+
+  return ""
+}
+
+const ErrorPage = ({ error }: { error: unknown }) => {
   const { t } = useTranslation()
   const router = useRouter()
+  const message = getErrorMessage(error)
 
   return (
     <Background>
@@ -21,9 +34,9 @@ const ErrorPage = ({ error }: { error: Error }) => {
             {t("errors:route.description")}
           </p>
         </div>
-        {error.message && (
+        {message && (
           <pre className="max-h-60 overflow-auto rounded-md bg-gray-200 px-3 py-2 text-left font-mono text-sm wrap-break-word">
-            {error.message}
+            {message}
           </pre>
         )}
         <Button onClick={() => router.navigate({ to: "/" })}>

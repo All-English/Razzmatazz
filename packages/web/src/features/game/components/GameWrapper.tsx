@@ -39,7 +39,7 @@ const GameWrapper = ({
 }: Props) => {
   const { isConnected } = useSocket()
   const { player, inviteCode: playerInviteCode } = usePlayerStore()
-  const { inviteCode: managerInviteCode } = useManagerStore()
+  const { inviteCode: managerInviteCode, status } = useManagerStore()
   const { questionStates, setQuestionStates } = useQuestionStore()
   const { t } = useTranslation()
   const [isDisabled, setIsDisabled] = useState(false)
@@ -145,7 +145,7 @@ const GameWrapper = ({
     setIsDisabled(false)
     setIsConfirmingEnd(false)
     setTotalAnswers(0)
-  }, [statusName])
+  }, [statusName, status])
 
   useEffect(() => {
     const isShortcutDisabled =

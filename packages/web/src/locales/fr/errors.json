@@ -17,10 +17,12 @@
     "usernameTaken": "Ce nom d'utilisateur est déjà pris",
     "invalidRange": "Configuration de l'intervalle de questions invalide"
   },
+  "invalidRequest": "Requête invalide",
   "manager": {
     "failedToReadConfig": "Impossible de lire la configuration",
     "invalidPassword": "Mot de passe invalide",
-    "passwordNotConfigured": "Mot de passe manager non configuré"
+    "passwordNotConfigured": "Mot de passe manager non configuré",
+    "unauthorized": "Action du manager non autorisée"
   },
   "notFound": {
     "back": "Retour à l'accueil",

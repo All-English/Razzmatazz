@@ -30,12 +30,10 @@
   "reconnectTitle": "You were in a game",
   "playersJoined": "Players Joined: ",
   "questionPrefix": "Question #",
-  "rank": {
-    "1": "1st place",
-    "2": "2nd place",
-    "3": "3rd place",
-    "other": "{{rank}}th place"
-  },
+  "rank_ordinal_one": "{{count}}st place",
+  "rank_ordinal_two": "{{count}}nd place",
+  "rank_ordinal_few": "{{count}}rd place",
+  "rank_ordinal_other": "{{count}}th place",
   "rankSuffix": " place",
   "resultBehind": ", behind ",
   "resultTop": "You finished ",

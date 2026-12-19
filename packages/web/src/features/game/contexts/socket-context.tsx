@@ -46,6 +46,7 @@ const clientId = getClientId()
 export const socketClient: TypedSocket = io("/", {
   path: "/ws",
   autoConnect: false,
+  closeOnBeforeunload: true,
   reconnection: true,
   reconnectionAttempts: Infinity,
   reconnectionDelay: 1000,

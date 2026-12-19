@@ -17,10 +17,12 @@
     "usernameTaken": "Questo nome utente è già in uso",
     "invalidRange": "Configurazione dell'intervallo di domande non valida"
   },
+  "invalidRequest": "Richiesta non valida",
   "manager": {
     "failedToReadConfig": "Impossibile leggere la configurazione del gioco",
     "invalidPassword": "Password non valida",
-    "passwordNotConfigured": "La password del gestore non è configurata"
+    "passwordNotConfigured": "La password del gestore non è configurata",
+    "unauthorized": "Azione del gestore non autorizzata"
   },
   "notFound": {
     "back": "Torna alla home",

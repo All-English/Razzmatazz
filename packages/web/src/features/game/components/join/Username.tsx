@@ -36,7 +36,7 @@ const Username = () => {
 
   useEvent(EVENTS.GAME.SUCCESS_JOIN, (joinedGameId) => {
     setStatus(STATUS.WAIT, { text: "game:waitingForPlayers" })
-    login(username)
+    login(username.trim())
 
     navigate({ to: "/party/$gameId", params: { gameId: joinedGameId } })
   })

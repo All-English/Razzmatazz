@@ -48,12 +48,8 @@
   "progressHidden": "Progression : Masquée",
   "progressVisible": "Progression : Visible",
   "questionPrefix": "Question n°",
-  "rank": {
-    "1": "1er",
-    "2": "2ème place",
-    "3": "3ème place",
-    "other": "{{rank}}ème place"
-  },
+  "rank_ordinal_one": "{{count}}er",
+  "rank_ordinal_other": "{{count}}ème place",
   "rankSuffix": "e place",
   "resultBehind": ", derrière ",
   "resultTop": "Tu es ",

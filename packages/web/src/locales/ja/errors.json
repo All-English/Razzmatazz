@@ -17,10 +17,12 @@
     "usernameTaken": "ユーザー名はすでに使用されています",
     "invalidRange": "無効な問題の範囲が選択されました"
   },
+  "invalidRequest": "無効なリクエストです",
   "manager": {
     "failedToReadConfig": "ゲーム設定の読み込みに失敗しました",
     "invalidPassword": "パスワードが無効です",
-    "passwordNotConfigured": "管理者パスワードが設定されていません"
+    "passwordNotConfigured": "管理者パスワードが設定されていません",
+    "unauthorized": "権限のない管理者操作です"
   },
   "notFound": {
     "back": "ホームに戻る",

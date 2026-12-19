@@ -17,10 +17,12 @@
     "usernameTaken": "El nombre de usuario ya está en uso",
     "invalidRange": "Configuración de rango de preguntas inválida"
   },
+  "invalidRequest": "Solicitud no válida",
   "manager": {
     "failedToReadConfig": "Error al leer la configuración del juego",
     "invalidPassword": "Contraseña incorrecta",
-    "passwordNotConfigured": "La contraseña del administrador no está configurada"
+    "passwordNotConfigured": "La contraseña del administrador no está configurada",
+    "unauthorized": "Acción de administrador no autorizada"
   },
   "notFound": {
     "back": "Volver al inicio",

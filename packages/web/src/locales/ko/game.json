@@ -48,12 +48,7 @@
   "progressHidden": "진행 상황: 숨김",
   "progressVisible": "진행 상황: 표시",
   "questionPrefix": "질문 #",
-  "rank": {
-    "1": "1등",
-    "2": "2등",
-    "3": "3등",
-    "other": "{{rank}}등"
-  },
+  "rank_ordinal_other": "{{count}}등",
   "rankSuffix": "등",
   "resultBehind": "님 뒤에 있습니다",
   "resultTop": "당신은 현재 ",

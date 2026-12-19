@@ -48,12 +48,7 @@
   "progressHidden": "進捗: 非表示",
   "progressVisible": "進捗: 表示",
   "questionPrefix": "問題 #",
-  "rank": {
-    "1": "1位",
-    "2": "2位",
-    "3": "3位",
-    "other": "{{rank}}位"
-  },
+  "rank_ordinal_other": "{{count}}位",
   "rankSuffix": "位",
   "resultBehind": "、差は ",
   "resultTop": "あなたの順位は ",

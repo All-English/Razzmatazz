@@ -17,10 +17,12 @@
     "usernameTaken": "Username is already taken",
     "invalidRange": "Invalid question range configuration"
   },
+  "invalidRequest": "Invalid request",
   "manager": {
     "failedToReadConfig": "Failed to read game config",
     "invalidPassword": "Invalid password",
-    "passwordNotConfigured": "Manager password is not configured"
+    "passwordNotConfigured": "Manager password is not configured",
+    "unauthorized": "Unauthorized manager action"
   },
   "notFound": {
     "back": "Go back home",

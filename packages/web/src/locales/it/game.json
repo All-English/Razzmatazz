@@ -48,12 +48,8 @@
   "progressHidden": "Progresso: Nascosto",
   "progressVisible": "Progresso: Visibile",
   "questionPrefix": "Domanda #",
-  "rank": {
-    "1": "1° posto",
-    "2": "2° posto",
-    "3": "3° posto",
-    "other": "{{rank}}° posto"
-  },
+  "rank_ordinal_many": "{{count}}° posto",
+  "rank_ordinal_other": "{{count}}° posto",
   "rankSuffix": "° posto",
   "resultBehind": ", dietro ",
   "resultTop": "Hai terminato ",

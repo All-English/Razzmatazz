@@ -16,6 +16,16 @@ const files = [
   "quizz.json",
 ]
 
+const PLURAL_SUFFIX_RE = /_(zero|one|two|few|many|other)$/
+const ORDINAL_SUFFIX_RE = /_ordinal_(zero|one|two|few|many|other)$/
+
+// Normalize i18next plural/ordinal keys (e.g. rank_ordinal_one -> rank_ordinal,
+// available_one -> available) so languages with different plural/ordinal rules
+// are compared by their logical base key.
+function normalizeKey(key) {
+  return key.replace(PLURAL_SUFFIX_RE, "")
+}
+
 // Helper to recursively collect all keys/paths from an object
 function getKeys(obj, prefix = "") {
   let keys = []
@@ -45,6 +55,12 @@ for (const file of files) {
 
   const sourceData = JSON.parse(fs.readFileSync(sourcePath, "utf8"))
   const sourceKeys = getKeys(sourceData)
+  const sourceNormalizedKeys = [...new Set(sourceKeys.map(normalizeKey))]
+  const sourceOrdinalBases = [
+    ...new Set(
+      sourceKeys.filter((k) => ORDINAL_SUFFIX_RE.test(k)).map(normalizeKey),
+    ),
+  ]
 
   for (const lang of targetLangs) {
     const targetPath = path.join(localesDir, lang, file)
@@ -56,12 +72,20 @@ for (const file of files) {
 
     try {
       const targetData = JSON.parse(fs.readFileSync(targetPath, "utf8"))
-      const targetKeys = new Set(getKeys(targetData))
+      const targetRawKeys = new Set(getKeys(targetData))
+      const targetNormalizedKeys = new Set([...targetRawKeys].map(normalizeKey))
 
-      const missing = sourceKeys.filter((k) => !targetKeys.has(k))
-      if (missing.length > 0) {
+      const missing = sourceNormalizedKeys.filter(
+        (k) => !targetNormalizedKeys.has(k),
+      )
+      const missingOrdinalOther = sourceOrdinalBases
+        .map((base) => `${base}_other`)
+        .filter((k) => !targetRawKeys.has(k))
+
+      const allMissing = [...new Set([...missing, ...missingOrdinalOther])]
+      if (allMissing.length > 0) {
         console.error(`❌ [${lang}] ${file} is missing keys:`)
-        missing.forEach((key) => console.error(`   - ${key}`))
+        allMissing.forEach((key) => console.error(`   - ${key}`))
         hasErrors = true
       }
     } catch (e) {
