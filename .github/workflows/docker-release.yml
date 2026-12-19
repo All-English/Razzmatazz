@@ -1,9 +1,9 @@
 name: Docker Release
+
 on:
-  workflow_run:
-    workflows: ["Bump Version on Release"]
-    types:
-      - completed
+  release:
+    types: [published]
+  workflow_dispatch:
 
 env:
   DOCKER_PLATFORMS: |
@@ -11,54 +11,96 @@ env:
     linux/arm64
 
 jobs:
-  build-and-push:
+  bump:
+    name: Bump Version on Release
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: main
+
+      - name: Extract version from tag
+        id: get_version
+        run: |
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Update package.json
+        env:
+          VERSION: ${{ steps.get_version.outputs.VERSION }}
+        run: |
+          node -e "
+            const fs = require('fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            pkg.version = process.env.VERSION;
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+          "
+
+      - name: Commit and push changes
+        env:
+          VERSION: ${{ steps.get_version.outputs.VERSION }}
+        run: |
+          if git diff --quiet package.json; then
+            echo "package.json is already at version $VERSION"
+          else
+            git config --global user.name "github-actions[bot]"
+            git config --global user.email "github-actions[bot]@users.noreply.github.com"
+            git commit -am "chore: bump version to $VERSION [skip ci]"
+            git push
+          fi
+
+  build-and-push:
+    name: Build and Push Docker Image
+    needs: bump
+    if: always() && (needs.bump.result == 'success' || needs.bump.result == 'skipped')
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           ref: main
 
       - name: Extract version and tags
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
-          
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
           # Extract major.minor (ex: 1.2.3 -> 1.2)
-          MAJOR_MINOR=$(echo $VERSION | cut -d. -f1,2)
-          echo "MAJOR_MINOR=$MAJOR_MINOR" >> $GITHUB_ENV
+          MAJOR_MINOR=$(echo "$VERSION" | cut -d. -f1,2)
+          echo "MAJOR_MINOR=$MAJOR_MINOR" >> "$GITHUB_ENV"
 
       - name: Extract repository details (lowercase)
         run: |
           REPO_IMAGE_NAME=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
-          echo "REPO_IMAGE_NAME=$REPO_IMAGE_NAME" >> $GITHUB_ENV
+          echo "REPO_IMAGE_NAME=$REPO_IMAGE_NAME" >> "$GITHUB_ENV"
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@06116385d9baf250c9f4dcb4858b16962ea869c3 # v4.1.0
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           platforms: ${{ env.DOCKER_PLATFORMS }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           version: latest
-          install: true
           platforms: ${{ env.DOCKER_PLATFORMS }}
 
       - name: Log in to GitHub Container Registry
         if: ${{ !env.ACT }}
-        uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4.2.0
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
-        uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7.2.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: ${{ env.DOCKER_PLATFORMS }}
