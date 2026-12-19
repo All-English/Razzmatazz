@@ -2,17 +2,29 @@ import { EVENTS } from "@razzia/common/constants"
 import type { Player } from "@razzia/common/types/game"
 import type { Server, Socket } from "@razzia/common/types/game/socket"
 import { usernameValidator } from "@razzia/common/validators/auth"
+import { throttle } from "@razzia/socket/utils/throttle"
 
 export class PlayerManager {
   private readonly io: Server
   private readonly gameId: string
   private readonly getManagerId: () => string
+  private readonly isStarted: () => boolean
   private players: Player[] = []
 
-  constructor(io: Server, gameId: string, getManagerId: () => string) {
+  readonly broadcastCount = throttle(() => {
+    this.io.to(this.gameId).emit(EVENTS.GAME.TOTAL_PLAYERS, this.joinedCount())
+  })
+
+  constructor(
+    io: Server,
+    gameId: string,
+    getManagerId: () => string,
+    isStarted: () => boolean,
+  ) {
     this.io = io
     this.gameId = gameId
     this.getManagerId = getManagerId
+    this.isStarted = isStarted
   }
 
   join(socket: Socket, username: string): void {
@@ -42,7 +54,8 @@ export class PlayerManager {
       return
     }
 
-    const normalizedUsername = username.trim().toLowerCase()
+    const trimmedUsername = result.data
+    const normalizedUsername = trimmedUsername.toLowerCase()
     const isNameTaken = this.players.some(
       (p) => p.username.trim().toLowerCase() === normalizedUsername,
     )
@@ -59,7 +72,7 @@ export class PlayerManager {
       id: socket.id,
       clientId,
       connected: true,
-      username,
+      username: trimmedUsername,
       points: 0,
       streak: 0,
       practiceRound: 1,
@@ -67,7 +80,7 @@ export class PlayerManager {
 
     this.players.push(player)
     this.io.to(this.getManagerId()).emit(EVENTS.MANAGER.NEW_PLAYER, player)
-    this.io.to(this.gameId).emit(EVENTS.GAME.TOTAL_PLAYERS, this.players.length)
+    this.broadcastCount()
     socket.emit(EVENTS.GAME.SUCCESS_JOIN, this.gameId)
   }
 
@@ -89,7 +102,7 @@ export class PlayerManager {
     this.io
       .to(this.getManagerId())
       .emit(EVENTS.MANAGER.PLAYER_KICKED, player.id)
-    this.io.to(this.gameId).emit(EVENTS.GAME.TOTAL_PLAYERS, this.players.length)
+    this.broadcastCount()
 
     return true
   }
@@ -166,7 +179,7 @@ export class PlayerManager {
     return this.players.filter((p) => p.connected).length
   }
 
-  broadcastCount(): void {
-    this.io.to(this.gameId).emit(EVENTS.GAME.TOTAL_PLAYERS, this.players.length)
+  joinedCount(): number {
+    return this.isStarted() ? this.players.length : this.connectedCount()
   }
 }

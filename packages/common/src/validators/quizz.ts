@@ -16,7 +16,7 @@ const questionValidator = z.object({
   correctChunks: z.array(z.string().min(1, "errors:quizz.chunkEmpty")),
   correctSentence: z.string().min(1, "errors:quizz.sentenceEmpty"),
   media: questionMediaValidator.optional(),
-  cooldown: z.number().int().min(3).max(15),
+  cooldown: z.number().int().min(3),
   time: z.number().int().min(-1),
 })
 

@@ -87,6 +87,7 @@ class Game {
       io,
       this.gameId,
       () => this._manager.id,
+      () => this.started,
     )
 
     this.round = new RoundManager({
@@ -212,7 +213,10 @@ class Game {
           quizzId: this.quizzId,
           mode: this.mode,
         })
-        socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.count())
+        socket.emit(
+          EVENTS.GAME.TOTAL_PLAYERS,
+          this.playerManager.joinedCount(),
+        )
         this.syncManagerAfterReconnect(socket)
 
         return
@@ -238,7 +242,7 @@ class Game {
       quizzId: this.quizzId,
       mode: this.mode,
     })
-    socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.count())
+    socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
     this.syncManagerAfterReconnect(socket)
 
     registry.reactivateGame(this.gameId)
@@ -313,7 +317,11 @@ class Game {
           status,
           player: { username: player.username, points: player.points },
         })
-        socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.count())
+        socket.emit(
+          EVENTS.GAME.TOTAL_PLAYERS,
+          this.playerManager.joinedCount(),
+        )
+        this.playerManager.broadcastCount()
 
         if (this.round.getMinigamePhase() === "active") {
           this.round.handlePlayerReconnect(player)
@@ -333,6 +341,7 @@ class Game {
 
     const oldSocketId = player.id
     this.playerManager.updateSocketId(oldSocketId, socket.id)
+    this.round.updatePlayerId(oldSocketId, socket.id)
     player.connected = true
 
     const specialReconnect = this.round.getPlayerReconnectInfo(player)
@@ -370,7 +379,8 @@ class Game {
       status,
       player: { username: player.username, points: player.points },
     })
-    socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.count())
+    socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
+    this.playerManager.broadcastCount()
 
     if (this.round.getMinigamePhase() === "active") {
       this.round.handlePlayerReconnect(player)
@@ -458,6 +468,16 @@ class Game {
     mode: GameMode = "practice",
     options?: RoundStartOptions,
   ) {
+    if (!this.started && this._manager.id === socket.id) {
+      const awayPlayers = this.playerManager
+        .getAll()
+        .filter((p) => !p.connected)
+
+      for (const player of awayPlayers) {
+        this.removePlayer(player.id)
+      }
+    }
+
     await this.round.start(socket, mode, options)
   }
 
@@ -593,7 +613,9 @@ class Game {
     })
 
     // Refresh counts for everyone
-    this.io.to(this.gameId).emit(EVENTS.GAME.TOTAL_PLAYERS, players.length)
+    this.io
+      .to(this.gameId)
+      .emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
     this.io.to(this.gameId).emit(EVENTS.GAME.UPDATE_QUESTION, null)
 
     console.log(`Game ${this.inviteCode} reset for a new round`)
@@ -627,6 +649,7 @@ class Game {
   destroy() {
     this.savePracticeResults()
     this.cooldown.abort()
+    this.playerManager.broadcastCount.cancel()
     this.round.reset()
     this.clearManagerLobbyTimeout()
     for (const timeout of this.pendingLobbyLeaves.values()) {

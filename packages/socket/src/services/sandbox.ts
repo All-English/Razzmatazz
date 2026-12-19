@@ -788,7 +788,8 @@ class SandboxService {
       return
     }
 
-    const normalized = username.trim().toLowerCase()
+    const trimmedUsername = parsed.data
+    const normalized = trimmedUsername.toLowerCase()
     const taken = [...session.bots, ...session.livePlayers].some(
       (p) => p.username.trim().toLowerCase() === normalized,
     )
@@ -804,7 +805,7 @@ class SandboxService {
     const player: MinigamePlayer = {
       id: socket.id,
       clientId,
-      username: username.trim(),
+      username: trimmedUsername,
       connected: true,
     }
 

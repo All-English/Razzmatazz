@@ -1,4 +1,9 @@
+import { EVENTS } from "@razzia/common/constants"
 import type { Server } from "@razzia/common/types/game/socket"
+import {
+  clientEventValidators,
+  type ValidatedClientEvent,
+} from "@razzia/common/validators/socket"
 import { gameSocketHandlers } from "@razzia/socket/handlers/game"
 import { managerSocketHandlers } from "@razzia/socket/handlers/manager"
 import { quizzSocketHandlers } from "@razzia/socket/handlers/quizz"
@@ -46,9 +51,55 @@ io.on("connection", (socket) => {
     `A user connected: socketId: ${socket.id}, clientId: ${socket.handshake.auth.clientId}`,
   )
 
+  socket.use((packet, next) => {
+    const [eventName] = packet
+    const payload: unknown = packet[1]
+
+    if (
+      typeof eventName !== "string" ||
+      !Object.hasOwn(clientEventValidators, eventName)
+    ) {
+      next()
+
+      return
+    }
+
+    const validator = clientEventValidators[eventName as ValidatedClientEvent]
+    const result = validator.safeParse(payload)
+
+    if (!result.success) {
+      if (
+        eventName.startsWith("manager:") ||
+        eventName.startsWith("sandbox:")
+      ) {
+        socket.emit(EVENTS.MANAGER.ERROR_MESSAGE, "errors:invalidRequest")
+      } else if (eventName.startsWith("quizz:")) {
+        socket.emit(EVENTS.QUIZZ.ERROR, "errors:invalidRequest")
+      } else {
+        socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:invalidRequest")
+      }
+
+      return
+    }
+
+    if (packet.length > 1) {
+      packet[1] = result.data
+    }
+
+    next()
+  })
+
   socketHandlers.forEach((handler) => {
     handler({ io, socket })
   })
+})
+
+process.on("uncaughtException", (error) => {
+  console.error("Uncaught exception:", error)
+})
+
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled rejection:", reason)
 })
 
 process.on("SIGINT", () => {

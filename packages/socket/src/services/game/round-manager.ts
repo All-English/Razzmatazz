@@ -45,6 +45,7 @@ import {
 } from "@razzia/socket/services/game/sprint-manager"
 import { orderToPoint, timeToPoint } from "@razzia/socket/utils/game"
 import sleep from "@razzia/socket/utils/sleep"
+import { throttle } from "@razzia/socket/utils/throttle"
 import { nanoid } from "nanoid"
 
 type BroadcastFn = <T extends Status>(
@@ -99,6 +100,12 @@ export class RoundManager {
   private easyMode = false
   private currentQuestion = 0
   private playersAnswers: Answer[] = []
+  private answeredIds = new Set<string>()
+  private readonly broadcastAnswerCount = throttle(() => {
+    this.opts.io
+      .to(this.opts.gameId)
+      .emit(EVENTS.GAME.PLAYER_ANSWER, this.playersAnswers.length)
+  })
   private startTime = 0
   private leaderboard: Player[] = []
   private tempOldLeaderboard: Player[] | null = null
@@ -411,12 +418,30 @@ export class RoundManager {
     this.sprintManager.skipToMinigame()
   }
 
+  updatePlayerId(oldId: string, newId: string): void {
+    if (oldId === newId) {
+      return
+    }
+
+    for (const answer of this.playersAnswers) {
+      if (answer.playerId === oldId) {
+        answer.playerId = newId
+      }
+    }
+
+    if (this.answeredIds.delete(oldId)) {
+      this.answeredIds.add(newId)
+    }
+  }
+
   reset(): void {
+    this.broadcastAnswerCount.cancel()
     this.started = false
     this.mode = "practice"
     this.easyMode = false
     this.currentQuestion = 0
     this.playersAnswers = []
+    this.answeredIds.clear()
     this.startTime = 0
     this.leaderboard = []
     this.tempOldLeaderboard = null
@@ -594,6 +619,7 @@ export class RoundManager {
   }
 
   private showResults(question: Question): void {
+    this.broadcastAnswerCount.cancel()
     const currentPlayers = this.opts.players.getAll()
 
     const oldLeaderboard = (() => {
@@ -686,6 +712,7 @@ export class RoundManager {
     this.leaderboard = sortedPlayers
     this.tempOldLeaderboard = oldLeaderboard
     this.playersAnswers = []
+    this.answeredIds.clear()
     this.questionsSinceLastMinigame += 1
   }
 
@@ -701,7 +728,7 @@ export class RoundManager {
       return
     }
 
-    if (this.playersAnswers.find((a) => a.playerId === socket.id)) {
+    if (this.answeredIds.has(socket.id)) {
       return
     }
 
@@ -736,14 +763,13 @@ export class RoundManager {
       submittedChunks,
       points,
     })
+    this.answeredIds.add(player.id)
 
     this.opts.send(socket.id, STATUS.WAIT, {
       text: "game:waitingForAnswers",
     })
 
-    socket
-      .to(this.opts.gameId)
-      .emit(EVENTS.GAME.PLAYER_ANSWER, this.playersAnswers.length)
+    this.broadcastAnswerCount()
     this.opts.players.broadcastCount()
 
     if (this.playersAnswers.length === this.opts.players.connectedCount()) {
@@ -1123,6 +1149,7 @@ export class RoundManager {
       return
     }
 
+    this.broadcastAnswerCount.cancel()
     this.finishGame()
   }
 
@@ -1209,7 +1236,9 @@ export class RoundManager {
         ? this.leaderboard
         : [...this.opts.players.getAll()].sort((a, b) => b.points - a.points)
 
-    const top = finalLeaderboard.slice(0, 3)
+    const top = finalLeaderboard
+      .slice(0, 3)
+      .map(({ username, points }) => ({ username, points }))
     const includeSessionAwards =
       this.usedMinigameMode || this.minigameManager.hasPlayedAny()
 

@@ -20,6 +20,12 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
     gameId: string | undefined,
     callback: (_game: Game) => void | Promise<void>,
   ): void => {
+    if (!manager.isLogged(socket)) {
+      socket.emit(EVENTS.MANAGER.ERROR_MESSAGE, "errors:manager.unauthorized")
+
+      return
+    }
+
     withGame(gameId, socket, (game) => {
       if (game.manager.clientId !== clientId) {
         socket.emit(EVENTS.MANAGER.ERROR_MESSAGE, "errors:manager.unauthorized")
@@ -72,9 +78,15 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
     }
   }
 
-  socket.on(EVENTS.MANAGER.RECONNECT, ({ gameId }) =>
-    withManagerGame(gameId, (game) => game.reconnectManager(socket)),
-  )
+  socket.on(EVENTS.MANAGER.RECONNECT, ({ gameId }) => {
+    if (!manager.isLogged(socket)) {
+      socket.emit(EVENTS.GAME.RESET, "errors:manager.unauthorized")
+
+      return
+    }
+
+    withManagerGame(gameId, (game) => game.reconnectManager(socket))
+  })
 
   socket.on(EVENTS.PLAYER.RECONNECT, ({ gameId }) => {
     const sandbox = sandboxService.getById(gameId)
@@ -289,6 +301,12 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   })
 
   socket.on(EVENTS.MINIGAME.HOST_ACTION, ({ gameId, data }) => {
+    if (!manager.isLogged(socket)) {
+      socket.emit(EVENTS.MANAGER.ERROR_MESSAGE, "errors:manager.unauthorized")
+
+      return
+    }
+
     if (!gameId) {
       socket.emit(EVENTS.GAME.RESET, "errors:game.notFound")
 
@@ -328,6 +346,12 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   })
 
   socket.on(EVENTS.MINIGAME.SKIP, ({ gameId }) => {
+    if (!manager.isLogged(socket)) {
+      socket.emit(EVENTS.MANAGER.ERROR_MESSAGE, "errors:manager.unauthorized")
+
+      return
+    }
+
     if (!gameId) {
       socket.emit(EVENTS.GAME.RESET, "errors:game.notFound")
 
@@ -416,6 +440,10 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   )
 
   socket.on(EVENTS.MANAGER.LEAVE, ({ gameId }) => {
+    if (!manager.isLogged(socket)) {
+      return
+    }
+
     const game = registry.getManagerGame(gameId, clientId)
 
     if (game) {
@@ -425,6 +453,10 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   })
 
   socket.on(EVENTS.MANAGER.EXIT_GAME, ({ gameId }: { gameId: string }) => {
+    if (!manager.isLogged(socket)) {
+      return
+    }
+
     const game = registry.getManagerGame(gameId, clientId)
 
     if (game) {
