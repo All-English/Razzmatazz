@@ -1,5 +1,10 @@
+import { EVENTS } from "@razzia/common/constants"
 import type { ManagerStatusDataMap } from "@razzia/common/types/game/status"
 import Fire from "@razzia/web/features/game/components/icons/Fire"
+import { useSocket } from "@razzia/web/features/game/contexts/socket-context"
+import { useGameModeStore } from "@razzia/web/features/game/stores/gameMode"
+import { useManagerStore } from "@razzia/web/features/game/stores/manager"
+import { Gamepad2 } from "lucide-react"
 import { AnimatePresence, motion, useSpring, useTransform } from "motion/react"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
@@ -46,7 +51,20 @@ const Leaderboard = ({ data: { oldLeaderboard, leaderboard } }: Props) => {
   const [displayedLeaderboard, setDisplayedLeaderboard] =
     useState(oldLeaderboard)
   const [isAnimating, setIsAnimating] = useState(false)
+  const { socket } = useSocket()
+  const { gameId } = useManagerStore()
+  const { minigameOptions } = useGameModeStore()
   const { t } = useTranslation()
+  const hasMinigameMode =
+    minigameOptions !== null && minigameOptions.selection !== "none"
+
+  const handleLaunchMinigameNow = () => {
+    if (!gameId) {
+      return
+    }
+
+    socket.emit(EVENTS.MINIGAME.LAUNCH_NOW, { gameId })
+  }
 
   useEffect(() => {
     setDisplayedLeaderboard(oldLeaderboard)
@@ -108,6 +126,17 @@ const Leaderboard = ({ data: { oldLeaderboard, leaderboard } }: Props) => {
           ))}
         </AnimatePresence>
       </div>
+
+      {hasMinigameMode && (
+        <button
+          type="button"
+          onClick={handleLaunchMinigameNow}
+          className="mt-6 flex cursor-pointer items-center gap-2 rounded-xl border border-amber-300/35 bg-amber-500/20 px-5 py-2.5 text-sm font-black text-amber-100 shadow-lg backdrop-blur-md transition-all hover:bg-amber-500/30 active:scale-95"
+        >
+          <Gamepad2 className="size-4" />
+          <span>{t("game:launchMinigameNow", "Play Mini-Game Now")}</span>
+        </button>
+      )}
     </section>
   )
 }

@@ -8,6 +8,7 @@ export interface Player {
   points: number
   streak: number
   practiceRound?: number
+  avatar?: string
 }
 
 export interface Answer {
@@ -92,6 +93,8 @@ export interface GameResult {
   players: GameResultPlayer[]
   questions: QuestionResult[]
   rounds?: PracticeRoundResult[]
+  quizStats?: QuizPlayerStat[]
+  awards?: SessionAward[]
 }
 
 export interface GameResultMeta {
@@ -110,4 +113,92 @@ export interface PracticeProgress {
   completed: number
   total: number
   practiceRound: number
+}
+
+export type MinigameKind = "intermission" | "persistent"
+
+export interface MinigameManifest {
+  id: string
+  name: string
+  description: string
+  icon: string
+  kind: MinigameKind
+  supportsVersus: boolean
+  supportsPractice: boolean
+  minPlayers?: number
+  defaultDurationSec?: number
+  devOnly?: boolean
+}
+
+export interface MinigamePlayer {
+  id: string
+  clientId: string
+  username: string
+  connected: boolean
+  avatar?: string
+  teamId?: string
+}
+
+export interface MinigameAwardWinner {
+  playerId: string
+  clientId: string
+  username: string
+  valueLabel: string
+}
+
+export interface MinigameAward {
+  id: string
+  title: string
+  subtitle?: string
+  icon: string
+  winners: MinigameAwardWinner[]
+}
+
+export interface MinigameLeaderboardEntry {
+  playerId: string
+  clientId?: string
+  username: string
+  score: number
+  scoreLabel?: string
+  rank: number
+  teamId?: string
+}
+
+export interface MinigameRoundResult {
+  summaryTitle?: string
+  leaderboard?: MinigameLeaderboardEntry[]
+  awards: MinigameAward[]
+  playerStats?: Record<string, Record<string, string | number>>
+}
+
+export type MinigameSelectionMode = "none" | "random" | (string & {})
+
+export type MinigameTriggerMode = "every-n-questions" | "class-sprint"
+
+export interface MinigameSessionOptions {
+  selection: MinigameSelectionMode
+  trigger: MinigameTriggerMode
+  everyNQuestions?: number
+  sprintDurationSec?: number
+  sprintGoal?: number
+  totalRounds?: number
+  practiceMinigameId?: string
+}
+
+export interface QuizPlayerStat {
+  clientId: string
+  username: string
+  correctCount: number
+  wrongCount: number
+  points: number
+}
+
+export interface SessionAward {
+  id: string
+  source: "quiz" | "minigame"
+  gameName?: string
+  title: string
+  subtitle?: string
+  icon: string
+  winners: MinigameAwardWinner[]
 }

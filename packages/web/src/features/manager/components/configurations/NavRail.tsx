@@ -1,7 +1,14 @@
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
 import { EVENTS } from "@razzia/common/constants"
 import { useSocket } from "@razzia/web/features/game/contexts/socket-context"
-import { BarChart3, Library, LogOut, Settings } from "lucide-react"
+import { useNavigate } from "@tanstack/react-router"
+import {
+  BarChart3,
+  FlaskConical,
+  Library,
+  LogOut,
+  Settings,
+} from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 export type SectionType = "library" | "reports" | "settings"
@@ -15,6 +22,7 @@ const NavRail = ({ activeSection, onSectionChange }: Props) => {
   const { t } = useTranslation()
   const { reset } = useManagerStore()
   const { socket } = useSocket()
+  const navigate = useNavigate()
 
   const handleLogout = () => {
     socket.emit(EVENTS.MANAGER.LOGOUT)
@@ -72,6 +80,18 @@ const NavRail = ({ activeSection, onSectionChange }: Props) => {
               </button>
             )
           })}
+
+          <button
+            type="button"
+            onClick={() => navigate({ to: "/manager/sandbox" })}
+            className="group flex w-full flex-col items-center justify-center gap-1 rounded-xl py-2.5 transition-all duration-200 hover:bg-white/5 hover:text-white lg:flex-row lg:justify-start lg:gap-3 lg:px-4"
+            title={t("manager:nav.sandbox", "Sandbox")}
+          >
+            <FlaskConical className="size-5 shrink-0 transition-transform duration-200 group-hover:scale-105" />
+            <span className="mt-1 text-[10px] leading-none tracking-wide lg:mt-0 lg:text-sm lg:font-semibold">
+              {t("manager:nav.sandbox", "Sandbox")}
+            </span>
+          </button>
         </nav>
       </div>
 

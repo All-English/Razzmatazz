@@ -12,6 +12,7 @@
   "license": "ISC",
   "dependencies": {
     "@razzia/common": "workspace:*",
+    "@razzia/minigames": "workspace:*",
     "dayjs": "^1.11.21",
     "nanoid": "^5.1.16",
     "socket.io": "^4.8.3",

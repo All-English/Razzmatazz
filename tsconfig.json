@@ -5,6 +5,7 @@
     "esModuleInterop": true,
     "paths": {
       "@razzia/common/*": ["./packages/common/src/*"],
+      "@razzia/minigames/*": ["./packages/minigames/src/*"],
       "@razzia/socket/*": ["./packages/socket/src/*"],
       "@razzia/web/*": ["./packages/web/src/*"]
     },

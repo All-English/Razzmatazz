@@ -148,7 +148,12 @@ const GameWrapper = ({
   }, [statusName])
 
   useEffect(() => {
-    if (!manager || !next) return
+    const isShortcutDisabled =
+      statusName === STATUS.MINIGAME_ACTIVE || statusName === STATUS.FINISHED
+
+    if (!manager || !next || isShortcutDisabled) {
+      return undefined
+    }
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
@@ -169,8 +174,9 @@ const GameWrapper = ({
     }
 
     window.addEventListener("keydown", handleKeyDown)
+
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [manager, next, isDisabled])
+  }, [manager, next, isDisabled, statusName])
 
   const handleNext = () => {
     setIsDisabled(true)
@@ -209,6 +215,10 @@ const GameWrapper = ({
                 {questionStates &&
                   statusName !== STATUS.SHOW_ROOM &&
                   statusName !== STATUS.WAIT &&
+                  statusName !== STATUS.SPRINT_PROGRESS &&
+                  statusName !== STATUS.MINIGAME_INTRO &&
+                  statusName !== STATUS.MINIGAME_ACTIVE &&
+                  statusName !== STATUS.MINIGAME_SUMMARY &&
                   (!manager || statusName !== STATUS.PRACTICE_PROGRESS) && (
                     <div className="flex items-center rounded-md bg-white p-2 px-4 text-lg font-bold text-black shadow-md">
                       {`${questionStates.current} / ${questionStates.total}`}

@@ -2,17 +2,23 @@ import type { CommonStatusDataMap } from "@razzia/common/types/game/status"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
 import { useTranslation } from "react-i18next"
 import Button from "@razzia/web/components/Button"
-import { socketClient } from "@razzia/web/features/game/contexts/socket-context"
+import {
+  socketClient,
+  useSocket,
+} from "@razzia/web/features/game/contexts/socket-context"
 import { EVENTS } from "@razzia/common/constants"
-import { useEffect, useRef } from "react"
-import { Star } from "lucide-react"
+import { useEffect, useMemo, useRef } from "react"
+import { Award, CheckCircle2, Star } from "lucide-react"
 import clsx from "clsx"
 
 interface Props {
   data: CommonStatusDataMap["FINISHED"]
 }
 
-const PlayerFinished = ({ data: { rank, subject, practiceTime } }: Props) => {
+const PlayerFinished = ({
+  data: { rank, subject, practiceTime, quizStats, awards },
+}: Props) => {
+  const { clientId } = useSocket()
   const {
     player,
     gameId,
@@ -24,6 +30,48 @@ const PlayerFinished = ({ data: { rank, subject, practiceTime } }: Props) => {
     addPracticeRun,
   } = usePlayerStore()
   const { t } = useTranslation()
+
+  const myQuizStat = useMemo(() => {
+    if (!quizStats || quizStats.length === 0) {
+      return null
+    }
+
+    const byClient = quizStats.find((s) => s.clientId === clientId)
+
+    if (byClient) {
+      return byClient
+    }
+
+    if (player?.username) {
+      return quizStats.find((s) => s.username === player.username) ?? null
+    }
+
+    return null
+  }, [quizStats, clientId, player?.username])
+
+  const myAwards = useMemo(() => {
+    if (!awards || awards.length === 0) {
+      return []
+    }
+
+    return awards.filter((award) =>
+      award.winners.some(
+        (winner) =>
+          winner.clientId === clientId ||
+          (player?.username ? winner.username === player.username : false),
+      ),
+    )
+  }, [awards, clientId, player?.username])
+
+  const myAccuracyPct = useMemo(() => {
+    if (!myQuizStat) {
+      return 0
+    }
+
+    const total = myQuizStat.correctCount + myQuizStat.wrongCount
+
+    return total > 0 ? Math.round((myQuizStat.correctCount / total) * 100) : 0
+  }, [myQuizStat])
 
   // rank === 0 signals practice mode — no leaderboard applies
   const isPracticeMode = rank === 0
@@ -200,6 +248,95 @@ const PlayerFinished = ({ data: { rank, subject, practiceTime } }: Props) => {
             {t("game:waitingForHost")}
           </p>
         </>
+      )}
+
+      {(myQuizStat || myAwards.length > 0) && (
+        <div className="mt-2 flex w-full max-w-md flex-col gap-3">
+          {myQuizStat && (
+            <div className="rounded-2xl border border-white/15 bg-black/45 p-4 text-white shadow-xl backdrop-blur-md">
+              <div className="mb-2 flex items-center gap-2 text-xs font-black tracking-widest text-white/60 uppercase">
+                <CheckCircle2 className="size-4 text-emerald-400" />
+                <span>
+                  {t("game:playerFinished.quizAccuracy", "Quiz Accuracy")}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-xl bg-emerald-500/15 p-2.5">
+                  <p className="text-2xl font-black text-emerald-300 tabular-nums">
+                    {myQuizStat.correctCount}
+                  </p>
+                  <p className="text-[11px] font-bold text-emerald-100/80 uppercase">
+                    {t("game:awards.right", "Right")}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-rose-500/15 p-2.5">
+                  <p className="text-2xl font-black text-rose-300 tabular-nums">
+                    {myQuizStat.wrongCount}
+                  </p>
+                  <p className="text-[11px] font-bold text-rose-100/80 uppercase">
+                    {t("game:awards.wrong", "Wrong")}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-amber-500/15 p-2.5">
+                  <p className="text-2xl font-black text-amber-200 tabular-nums">
+                    {myAccuracyPct}%
+                  </p>
+                  <p className="text-[11px] font-bold text-amber-100/80 uppercase">
+                    {t("game:awards.accuracy", "Accuracy")}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {myAwards.length > 0 && (
+            <div className="rounded-2xl border border-amber-300/30 bg-amber-500/10 p-4 text-white shadow-xl backdrop-blur-md">
+              <div className="mb-2.5 flex items-center gap-2 text-xs font-black tracking-widest text-amber-200 uppercase">
+                <Award className="size-4" />
+                <span>{t("game:playerFinished.yourAwards", "Your Awards")}</span>
+              </div>
+              <div className="flex flex-col gap-2">
+                {myAwards.map((award) => {
+                  const myWin = award.winners.find(
+                    (w) =>
+                      w.clientId === clientId ||
+                      (player?.username
+                        ? w.username === player.username
+                        : false),
+                  )
+
+                  return (
+                    <div
+                      key={award.id}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-black/30 px-3 py-2"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="text-2xl" aria-hidden="true">
+                          {award.icon}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-black text-white">
+                            {award.title}
+                          </p>
+                          {award.gameName && (
+                            <p className="truncate text-[11px] text-white/60">
+                              {award.gameName}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      {myWin?.valueLabel && (
+                        <span className="shrink-0 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-xs font-bold text-amber-200">
+                          {myWin.valueLabel}
+                        </span>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+        </div>
       )}
     </div>
   )

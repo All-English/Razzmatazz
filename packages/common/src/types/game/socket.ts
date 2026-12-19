@@ -3,9 +3,14 @@ import type {
   GameMode,
   GameResult,
   GameUpdateQuestion,
+  MinigameManifest,
+  MinigamePlayer,
+  MinigameRoundResult,
+  MinigameSessionOptions,
   Player,
-  QuizzWithId,
   PracticeProgress,
+  QuizzWithId,
+  SessionAward,
 } from "@razzia/common/types/game"
 import type { Status, StatusDataMap } from "@razzia/common/types/game/status"
 import type { ManagerConfig } from "@razzia/common/types/manager"
@@ -14,6 +19,30 @@ import { Server as ServerIO, Socket as SocketIO } from "socket.io"
 export type Server = ServerIO<ClientToServerEvents, ServerToClientEvents>
 
 export type Socket = SocketIO<ClientToServerEvents, ServerToClientEvents>
+
+export type SprintProgressData = StatusDataMap["SPRINT_PROGRESS"]
+
+export interface SandboxEventLogEntry {
+  ts: number
+  dir: "s2c" | "c2s"
+  event: string
+  payload: unknown
+}
+
+export interface SandboxState {
+  sandboxId: string
+  inviteCode: string
+  minigameId: string
+  mode: "versus" | "practice"
+  phase: "idle" | "active" | "summary" | "awards"
+  roundNumber: number
+  players: MinigamePlayer[]
+  bots: MinigamePlayer[]
+  lastResult?: MinigameRoundResult
+  awards?: SessionAward[]
+  practiceCount?: number
+  eventLog?: SandboxEventLogEntry[]
+}
 
 export interface Message<K extends keyof StatusDataMap = keyof StatusDataMap> {
   gameId?: string
@@ -97,6 +126,7 @@ export interface ServerToClientEvents {
   [EVENTS.MANAGER.PRACTICE_PROGRESS]: (_data: {
     students: PracticeProgress[]
     subject: string
+    practiceMinigameId?: string
   }) => void
 
   // Quizz events
@@ -106,6 +136,21 @@ export interface ServerToClientEvents {
 
   // Results events
   [EVENTS.RESULTS.DATA]: (_result: GameResult) => void
+
+  // Minigame events
+  [EVENTS.MINIGAME.DATA]: (_manifests: MinigameManifest[]) => void
+  [EVENTS.MINIGAME.EVENT]: (_data: {
+    minigameId: string
+    event: string
+    payload: unknown
+  }) => void
+
+  // Sprint events
+  [EVENTS.SPRINT.PROGRESS]: (_data: SprintProgressData) => void
+
+  // Sandbox events
+  [EVENTS.SANDBOX.CREATED]: (_state: SandboxState) => void
+  [EVENTS.SANDBOX.STATE]: (_state: SandboxState) => void
 }
 
 export interface ClientToServerEvents {
@@ -125,6 +170,8 @@ export interface ClientToServerEvents {
         startIndex?: number
         endIndex?: number
         shuffle?: boolean
+        easyMode?: boolean
+        minigame?: MinigameSessionOptions
       }
     },
   ) => void
@@ -191,6 +238,72 @@ export interface ClientToServerEvents {
   // Results actions
   [EVENTS.RESULTS.GET]: (_id: string) => void
   [EVENTS.RESULTS.DELETE]: (_id: string) => void
+
+  // Minigame actions
+  [EVENTS.MINIGAME.LIST]: (_data?: { includeDevOnly?: boolean }) => void
+  [EVENTS.MINIGAME.PLAYER_ACTION]: (
+    _message: MessageWithoutStatus<{
+      type: string
+      payload?: unknown
+    }>,
+  ) => void
+  [EVENTS.MINIGAME.HOST_ACTION]: (
+    _message: MessageWithoutStatus<{
+      type: string
+      payload?: unknown
+    }>,
+  ) => void
+  [EVENTS.MINIGAME.SKIP]: (_message: MessageGameId) => void
+  [EVENTS.MINIGAME.CONTINUE]: (_message: MessageGameId) => void
+  [EVENTS.MINIGAME.LAUNCH_NOW]: (
+    _message: MessageGameId & { minigameId?: string },
+  ) => void
+
+  // Sprint actions
+  [EVENTS.SPRINT.SUBMIT]: (
+    _message: MessageWithoutStatus<{
+      questionIndex: number
+      submittedSentence: string
+      submittedChunks: string[]
+    }>,
+  ) => void
+  [EVENTS.SPRINT.SKIP_TO_MINIGAME]: (_message: MessageGameId) => void
+
+  // Sandbox actions
+  [EVENTS.SANDBOX.CREATE]: (_data: {
+    minigameId: string
+    mode?: "versus" | "practice"
+    botCount?: number
+  }) => void
+  [EVENTS.SANDBOX.DESTROY]: (_data: { sandboxId: string }) => void
+  [EVENTS.SANDBOX.ADD_BOT]: (_data: {
+    sandboxId: string
+    username?: string
+    avatar?: string
+    teamId?: string
+  }) => void
+  [EVENTS.SANDBOX.REMOVE_BOT]: (_data: {
+    sandboxId: string
+    botId: string
+  }) => void
+  [EVENTS.SANDBOX.BOT_ACTION]: (_data: {
+    sandboxId: string
+    botId?: string
+    type: string
+    payload?: unknown
+  }) => void
+  [EVENTS.SANDBOX.START_ROUND]: (_data: {
+    sandboxId: string
+    minigameId?: string
+  }) => void
+  [EVENTS.SANDBOX.RESET_SESSION]: (_data: { sandboxId: string }) => void
+  [EVENTS.SANDBOX.SIMULATE_PRACTICE_ANSWER]: (_data: {
+    sandboxId: string
+    correct?: boolean
+    playerId?: string
+    username?: string
+  }) => void
+  [EVENTS.SANDBOX.PREVIEW_AWARDS]: (_data: { sandboxId: string }) => void
 
   // Common
   disconnect: () => void

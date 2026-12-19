@@ -13,7 +13,8 @@
   "nav": {
     "library": "보관함",
     "reports": "리포트",
-    "settings": "설정"
+    "settings": "설정",
+    "sandbox": "샌드박스"
   },
   "sidebar": {
     "allQuizzes": "모든 퀴즈",
@@ -111,7 +112,21 @@
     "available_other": "{{count}}개의 리포트가 있습니다",
     "viewResults": "결과 보기",
     "practiceMode": "연습 모드",
-    "liveMode": "대결 모드"
+    "liveMode": "대결 모드",
+    "awards": {
+      "accuracy": "정답률",
+      "minigameSource": "미니게임",
+      "quizSource": "퀴즈 상",
+      "quizStats": "퀴즈 정답률 상세",
+      "right": "정답",
+      "title": "수상",
+      "wrong": "오답"
+    },
+    "tabs": {
+      "awardsAndStats": "수상 및 통계",
+      "questions": "질문",
+      "rounds": "라운드"
+    }
   },
   "tabs": {
     "play": "게임 진행",
@@ -137,5 +152,70 @@
   "editor": {
     "unsupportedScreenTitle": "지원되지 않는 화면 크기 또는 방향",
     "unsupportedScreenDesc": "퀴즈 생성 및 편집을 원활하게 이용하려면 데스크톱 컴퓨터를 사용하거나 태블릿을 가로 방향으로 회전해 주세요."
+  },
+  "sandbox": {
+    "addBot": "봇 추가",
+    "awardsComplete": "시상식 미리보기가 완료되었습니다",
+    "backToManager": "뒤로",
+    "botsSummary": "봇 {{count}}명",
+    "botTag": "봇",
+    "connecting": "샌드박스 방을 초기화하는 중…",
+    "devBadge": "DEV",
+    "emptySummary": "순위표나 수상 없이 라운드가 종료되었습니다.",
+    "eventsCount": "개 이벤트",
+    "filterAll": "전체",
+    "gamesLabel": "등록된 미니게임",
+    "hostHeader": "호스트 프로젝터 미리보기",
+    "inspectorEventsTab": "이벤트 로그",
+    "inspectorPlayersTab": "플레이어 및 봇",
+    "inspectorTitle": "실시간 이벤트 및 상태 인스펙터",
+    "kindIntermission": "단판형",
+    "kindPersistent": "누적형",
+    "leaderboardLabel": "리더보드",
+    "liveSummary": "실제 기기 {{count}}대",
+    "liveTag": "실시간",
+    "localhostHint": "모바일 기기가 연결될 수 있도록 localhost 대신 LAN IP 주소로 관리자를 열어 주세요.",
+    "modePractice": "연습",
+    "modeVersus": "대결",
+    "nextRound": "다음 라운드",
+    "noBotsPrompt": "여기에서 PlayerView 조작을 미리 보려면 가상 봇을 추가하세요.",
+    "noEvents": "아직 기록된 이벤트가 없습니다. 라운드를 시작하거나 액션을 보내세요.",
+    "noGames": "client-registry.ts에 등록된 미니게임이 아직 없습니다.",
+    "noPlayers": "아직 연결된 봇이나 실제 플레이어가 없습니다.",
+    "noPracticeView": "이 플러그인은 PracticeHostView 컴포넌트를 내보내지 않습니다.",
+    "phaseLabel": "단계",
+    "pinLabel": "PIN",
+    "playerHeader": "인터랙티브 플레이어 미리보기",
+    "playerRoundOver": "라운드 완료",
+    "playersConnected": "{{count}}명 연결됨",
+    "playersCount": "명",
+    "pluginCrashTitle": "미니게임 화면에 오류가 발생했습니다",
+    "pluginMissing": "클라이언트 플러그인 \"{{id}}\"이(가) client-registry.ts에 등록되어 있지 않습니다.",
+    "practiceCountLabel": "제출된 가상 답변 수",
+    "practiceHostHeader": "호스트 프로젝터 미리보기 (연습)",
+    "practicePlayerHeader": "가상 연습 입력",
+    "practiceSimTitle": "가상 연습 학생",
+    "previewAwards": "시상식 미리보기",
+    "qrDesc": "이 QR 코드를 스캔하거나 PIN을 입력하여 실제 터치 조작을 실시간으로 테스트하세요.",
+    "qrTitle": "기기에서 샌드박스 참여",
+    "removeBot": "봇 삭제",
+    "resetSession": "세션 초기화",
+    "retryRender": "다시 렌더링",
+    "roundAwardsLabel": "라운드 수상",
+    "roundLabel": "R{{round}}",
+    "scanToJoin": "실제 스마트폰으로 스캔하여 터치 UX를 테스트하세요",
+    "simCorrect": "정답 시뮬레이션",
+    "simWrong": "오답 시뮬레이션",
+    "singleBotView": "봇 1명 보기",
+    "skipRound": "라운드 건너뛰기",
+    "splitBotView": "봇 2명 분할 보기",
+    "startPractice": "연습 시작",
+    "startPracticeHint": "연습 시작을 눌러 onPracticeAnswer 이벤트를 발생시키세요.",
+    "startRound": "라운드 시작",
+    "subtitle": "격리된 실시간 미리보기",
+    "summaryLabel": "라운드 요약",
+    "title": "미니게임 샌드박스",
+    "waitingForRound": "라운드 시작 대기 중",
+    "waitingForRoundHint": "라운드 시작을 클릭하여 선택한 봇의 인터랙티브 PlayerView를 표시하세요."
   }
 }

@@ -3,9 +3,11 @@ import { gameSocketHandlers } from "@razzia/socket/handlers/game"
 import { managerSocketHandlers } from "@razzia/socket/handlers/manager"
 import { quizzSocketHandlers } from "@razzia/socket/handlers/quizz"
 import { resultsSocketHandlers } from "@razzia/socket/handlers/results"
+import { sandboxSocketHandlers } from "@razzia/socket/handlers/sandbox"
 import type { SocketHandler } from "@razzia/socket/handlers/types"
 import { initConfig, purgeExpiredTrash } from "@razzia/socket/services/config"
 import Registry from "@razzia/socket/services/registry"
+import SandboxService from "@razzia/socket/services/sandbox"
 import { Server as ServerIO } from "socket.io"
 
 const WS_PORT = 3001
@@ -36,6 +38,7 @@ const socketHandlers: SocketHandler[] = [
   quizzSocketHandlers,
   gameSocketHandlers,
   resultsSocketHandlers,
+  sandboxSocketHandlers,
 ]
 
 io.on("connection", (socket) => {
@@ -49,11 +52,13 @@ io.on("connection", (socket) => {
 })
 
 process.on("SIGINT", () => {
+  SandboxService.getInstance().destroyAll()
   Registry.getInstance().cleanup()
   process.exit(0)
 })
 
 process.on("SIGTERM", () => {
+  SandboxService.getInstance().destroyAll()
   Registry.getInstance().cleanup()
   process.exit(0)
 })

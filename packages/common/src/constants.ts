@@ -78,6 +78,34 @@ export const EVENTS = {
     DATA: "results:data",
     DELETE: "results:delete",
   },
+  MINIGAME: {
+    LIST: "minigame:list",
+    DATA: "minigame:data",
+    EVENT: "minigame:event",
+    PLAYER_ACTION: "minigame:playerAction",
+    HOST_ACTION: "minigame:hostAction",
+    SKIP: "minigame:skip",
+    CONTINUE: "minigame:continue",
+    LAUNCH_NOW: "minigame:launchNow",
+  },
+  SPRINT: {
+    PROGRESS: "sprint:progress",
+    SUBMIT: "sprint:submit",
+    SKIP_TO_MINIGAME: "sprint:skipToMinigame",
+  },
+  SANDBOX: {
+    CREATE: "sandbox:create",
+    DESTROY: "sandbox:destroy",
+    ADD_BOT: "sandbox:addBot",
+    REMOVE_BOT: "sandbox:removeBot",
+    BOT_ACTION: "sandbox:botAction",
+    START_ROUND: "sandbox:startRound",
+    RESET_SESSION: "sandbox:resetSession",
+    SIMULATE_PRACTICE_ANSWER: "sandbox:simulatePracticeAnswer",
+    PREVIEW_AWARDS: "sandbox:previewAwards",
+    CREATED: "sandbox:created",
+    STATE: "sandbox:state",
+  },
 } as const
 
 export const NO_TIME_LIMIT = -1

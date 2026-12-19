@@ -1,7 +1,13 @@
 import * as AlertDialog from "@radix-ui/react-alert-dialog"
 import { EVENTS } from "@razzia/common/constants"
-import type { Player } from "@razzia/common/types/game"
+import type {
+  MinigameSelectionMode,
+  MinigameSessionOptions,
+  MinigameTriggerMode,
+  Player,
+} from "@razzia/common/types/game"
 import type { ManagerStatusDataMap } from "@razzia/common/types/game/status"
+import { listClientMinigameManifests } from "@razzia/minigames/client-registry"
 import {
   useEvent,
   useSocket,
@@ -24,7 +30,7 @@ import {
   Search,
 } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import useSound from "use-sound"
 import { SFX } from "@razzia/web/features/game/utils/constants"
@@ -48,7 +54,45 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
   const [playerList, setPlayerList] = useState<Player[]>(players)
   const [totalPlayers, setTotalPlayers] = useState(players.length)
   const [qrOpen, setQrOpen] = useState(false)
-  const { mode: gameMode, setMode: setGameMode } = useGameModeStore()
+  const {
+    mode: gameMode,
+    setMode: setGameMode,
+    minigameOptions: savedMinigameOptions,
+    setMinigameOptions,
+  } = useGameModeStore()
+  const availableMinigames = useMemo(() => listClientMinigameManifests(false), [])
+  const versusGames = useMemo(
+    () => availableMinigames.filter((g) => g.supportsVersus),
+    [availableMinigames],
+  )
+  const practiceGames = useMemo(
+    () => availableMinigames.filter((g) => g.supportsPractice),
+    [availableMinigames],
+  )
+  const [minigameSelection, setMinigameSelection] =
+    useState<MinigameSelectionMode>(
+      savedMinigameOptions?.selection ?? "none",
+    )
+  const [minigameTrigger, setMinigameTrigger] = useState<MinigameTriggerMode>(
+    savedMinigameOptions?.trigger ?? "every-n-questions",
+  )
+  const [everyNQuestions, setEveryNQuestions] = useState(
+    savedMinigameOptions?.everyNQuestions ?? 3,
+  )
+  const [sprintDurationSec, setSprintDurationSec] = useState(
+    savedMinigameOptions?.sprintDurationSec ?? 60,
+  )
+  const [sprintGoal, setSprintGoal] = useState<string>(
+    savedMinigameOptions?.sprintGoal
+      ? String(savedMinigameOptions.sprintGoal)
+      : "",
+  )
+  const [totalRounds, setTotalRounds] = useState(
+    savedMinigameOptions?.totalRounds ?? 3,
+  )
+  const [practiceMinigameId, setPracticeMinigameId] = useState(
+    savedMinigameOptions?.practiceMinigameId ?? "",
+  )
   const qrContentRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(["game", "manager", "common", "errors"])
 
@@ -221,12 +265,44 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
       return
     }
 
+    let nextMinigame: MinigameSessionOptions | undefined = undefined
+
+    if (gameMode === "versus" && minigameSelection !== "none") {
+      if (minigameTrigger === "class-sprint") {
+        const parsedGoal = parseInt(sprintGoal, 10)
+        nextMinigame = {
+          selection: minigameSelection,
+          trigger: "class-sprint",
+          sprintDurationSec: Math.max(10, sprintDurationSec || 60),
+          ...(Number.isFinite(parsedGoal) && parsedGoal > 0
+            ? { sprintGoal: parsedGoal }
+            : {}),
+          totalRounds: Math.max(0, totalRounds),
+        }
+      } else {
+        nextMinigame = {
+          selection: minigameSelection,
+          trigger: "every-n-questions",
+          everyNQuestions: Math.max(1, everyNQuestions || 3),
+        }
+      }
+    } else if (gameMode === "practice" && practiceMinigameId) {
+      nextMinigame = {
+        selection: "none",
+        trigger: "every-n-questions",
+        practiceMinigameId,
+      }
+    }
+
+    setMinigameOptions(nextMinigame ?? null)
+
     const startOptions = {
       shuffle,
       easyMode,
       ...(isLimitEnabled
         ? { startIndex: startIndex - 1, endIndex: endIndex - 1 }
         : {}),
+      ...(nextMinigame ? { minigame: nextMinigame } : {}),
     }
 
     socket.emit(EVENTS.MANAGER.START_GAME, {
@@ -525,6 +601,214 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                   </p>
                 )}
               </div>
+            </div>
+
+            {/* Mini-Game Options */}
+            <div className="flex flex-col gap-3 border-t border-white/10 pt-3.5">
+              {gameMode === "versus" ? (
+                <>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-xs font-semibold tracking-wider text-white/60 uppercase">
+                      🎮 {t("game:lobby.minigameModeLabel", "Mini-Game Mode")}
+                    </span>
+                    <select
+                      value={minigameSelection}
+                      onChange={(e) => setMinigameSelection(e.target.value)}
+                      className="focus:border-primary focus:ring-primary w-full rounded-xl border border-white/20 bg-slate-900/70 px-3 py-2 text-sm font-semibold text-white focus:ring-1 focus:outline-none"
+                    >
+                      <option value="none">
+                        {t("game:lobby.minigameNone", "None (Classic)")}
+                      </option>
+                      <option value="random">
+                        {t("game:lobby.partyMix", "Party Mix (Random)")}
+                      </option>
+                      {versusGames.map((game) => (
+                        <option key={game.id} value={game.id}>
+                          {`${game.icon} ${game.name}`}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {versusGames.length === 0 && (
+                    <p className="text-[11px] leading-snug text-amber-200/80">
+                      {t(
+                        "game:lobby.noVersusMinigames",
+                        "No Versus mini-games installed yet. Classic mode is ready; Party Mix will skip mini-games until one is added.",
+                      )}
+                    </p>
+                  )}
+
+                  {minigameSelection !== "none" && (
+                    <div className="animate-in fade-in slide-in-from-top-1 flex flex-col gap-3 rounded-xl border border-white/10 bg-black/20 p-3 duration-200">
+                      <div className="flex flex-col gap-1.5">
+                        <span className="text-[10px] font-bold tracking-wider text-white/50 uppercase">
+                          {t("game:lobby.triggerModeLabel", "Trigger")}
+                        </span>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMinigameTrigger("every-n-questions")
+                            }
+                            className={clsx(
+                              "cursor-pointer rounded-lg px-2 py-1.5 text-[11px] font-bold transition-all",
+                              minigameTrigger === "every-n-questions"
+                                ? "bg-primary text-white shadow"
+                                : "bg-white/10 text-white/70 hover:bg-white/15",
+                            )}
+                          >
+                            {t(
+                              "game:lobby.triggerEveryN",
+                              "Every N Questions",
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMinigameTrigger("class-sprint")}
+                            className={clsx(
+                              "cursor-pointer rounded-lg px-2 py-1.5 text-[11px] font-bold transition-all",
+                              minigameTrigger === "class-sprint"
+                                ? "bg-amber-500 text-slate-950 shadow"
+                                : "bg-white/10 text-white/70 hover:bg-white/15",
+                            )}
+                          >
+                            {t(
+                              "game:lobby.triggerSprint",
+                              "Timed Class-Goal Sprint",
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {minigameTrigger === "every-n-questions" ? (
+                        <label className="flex items-center justify-between gap-2 text-xs font-semibold text-white/90">
+                          <span>
+                            {t(
+                              "game:lobby.everyNQuestionsLabel",
+                              "Every N questions",
+                            )}
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            value={everyNQuestions}
+                            onChange={(e) => {
+                              const parsed = parseInt(e.target.value, 10)
+                              setEveryNQuestions(
+                                Number.isFinite(parsed) && parsed >= 1
+                                  ? parsed
+                                  : 1,
+                              )
+                            }}
+                            className="focus:ring-primary w-16 rounded-lg border border-white/20 bg-white/10 p-1 text-center text-white focus:ring-1 focus:outline-none"
+                          />
+                        </label>
+                      ) : (
+                        <div className="flex flex-col gap-2 text-xs font-semibold text-white/90">
+                          <label className="flex items-center justify-between gap-2">
+                            <span>
+                              {t(
+                                "game:lobby.sprintDurationLabel",
+                                "Duration (sec)",
+                              )}
+                            </span>
+                            <input
+                              type="number"
+                              min={10}
+                              value={sprintDurationSec}
+                              onChange={(e) => {
+                                const parsed = parseInt(e.target.value, 10)
+                                setSprintDurationSec(
+                                  Number.isFinite(parsed) && parsed >= 10
+                                    ? parsed
+                                    : 60,
+                                )
+                              }}
+                              className="focus:ring-primary w-18 rounded-lg border border-white/20 bg-white/10 p-1 text-center text-white focus:ring-1 focus:outline-none"
+                            />
+                          </label>
+
+                          <label className="flex items-center justify-between gap-2">
+                            <span>
+                              {t(
+                                "game:lobby.sprintGoalLabel",
+                                "Goal (blank = auto)",
+                              )}
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              placeholder={t("game:lobby.autoPlaceholder", "Auto")}
+                              value={sprintGoal}
+                              onChange={(e) => setSprintGoal(e.target.value)}
+                              className="focus:ring-primary w-18 rounded-lg border border-white/20 bg-white/10 p-1 text-center text-white placeholder-white/40 focus:ring-1 focus:outline-none"
+                            />
+                          </label>
+
+                          <label className="flex items-center justify-between gap-2">
+                            <span>
+                              {t(
+                                "game:lobby.totalRoundsLabel",
+                                "Rounds (0 = endless)",
+                              )}
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={totalRounds}
+                              onChange={(e) => {
+                                const parsed = parseInt(e.target.value, 10)
+                                setTotalRounds(
+                                  Number.isFinite(parsed) && parsed >= 0
+                                    ? parsed
+                                    : 0,
+                                )
+                              }}
+                              className="focus:ring-primary w-18 rounded-lg border border-white/20 bg-white/10 p-1 text-center text-white focus:ring-1 focus:outline-none"
+                            />
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-xs font-semibold tracking-wider text-white/60 uppercase">
+                      🖥️{" "}
+                      {t("game:lobby.projectorGameLabel", "Projector Game")}
+                    </span>
+                    <select
+                      value={practiceMinigameId}
+                      onChange={(e) => setPracticeMinigameId(e.target.value)}
+                      className="focus:border-primary focus:ring-primary w-full rounded-xl border border-white/20 bg-slate-900/70 px-3 py-2 text-sm font-semibold text-white focus:ring-1 focus:outline-none"
+                    >
+                      <option value="">
+                        {t(
+                          "game:lobby.projectorNone",
+                          "None (Progress List)",
+                        )}
+                      </option>
+                      {practiceGames.map((game) => (
+                        <option key={game.id} value={game.id}>
+                          {`${game.icon} ${game.name}`}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {practiceGames.length === 0 && (
+                    <p className="text-[11px] leading-snug text-white/55">
+                      {t(
+                        "game:lobby.noPracticeMinigames",
+                        "No Practice projector games installed yet.",
+                      )}
+                    </p>
+                  )}
+                </>
+              )}
             </div>
 
             {/* Start Game Action */}

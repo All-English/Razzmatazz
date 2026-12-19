@@ -1,0 +1,374 @@
+import type {
+  MinigameManifest,
+  MinigamePlayer,
+} from "@razzia/common/types/game"
+import type { SandboxState } from "@razzia/common/types/game/socket"
+import type {
+  MinigameClientPlugin,
+  MinigameEventHandler,
+} from "@razzia/minigames/sdk/client-types"
+import clsx from "clsx"
+import {
+  Bot,
+  CheckCircle2,
+  Columns2,
+  Plus,
+  Smartphone,
+  Square,
+  X,
+  XCircle,
+} from "lucide-react"
+import { useState } from "react"
+import { useTranslation } from "react-i18next"
+import { SandboxErrorBoundary } from "./SandboxErrorBoundary"
+import { getTeamBadgeClass } from "./teamBadge"
+
+interface SandboxPlayerPreviewProps {
+  manifest: MinigameManifest | null
+  plugin: MinigameClientPlugin | undefined
+  state: SandboxState | null
+  mode: "versus" | "practice"
+  onEvent: (_event: string, _handler: MinigameEventHandler) => () => void
+  onBotAction: (_botId: string, _type: string, _payload?: unknown) => void
+  onAddBot: () => void
+  onRemoveBot: (_botId: string) => void
+  onSimulatePractice: (_correct: boolean, _bot?: MinigamePlayer) => void
+}
+
+export const SandboxPlayerPreview = ({
+  manifest,
+  plugin,
+  state,
+  mode,
+  onEvent,
+  onBotAction,
+  onAddBot,
+  onRemoveBot,
+  onSimulatePractice,
+}: SandboxPlayerPreviewProps) => {
+  const { t } = useTranslation(["manager"])
+  const [selectedBotId, setSelectedBotId] = useState<string>("")
+  const [splitMode, setSplitMode] = useState(false)
+
+  const bots = state?.bots ?? []
+  const players = state?.players ?? []
+  const phase = state?.phase ?? "idle"
+
+  const primaryBot: MinigamePlayer | undefined =
+    bots.find((bot) => bot.id === selectedBotId) ?? bots.at(0)
+  const secondaryBot =
+    splitMode && bots.length >= 2 && primaryBot !== undefined
+      ? bots.find((bot) => bot.id !== primaryBot.id)
+      : undefined
+
+  const resolveFreshPlayer = (bot: MinigamePlayer): MinigamePlayer =>
+    players.find((player) => player.clientId === bot.clientId) ?? bot
+
+  const renderBotCard = (bot: MinigamePlayer) => {
+    if (!manifest || !state || !plugin) {
+      return null
+    }
+
+    const freshBot = resolveFreshPlayer(bot)
+    const { PlayerView } = plugin
+    const resetKey = `${manifest.id}-${state.roundNumber}-${bot.id}-${phase}`
+
+    return (
+      <div
+        key={bot.id}
+        className="flex min-w-0 flex-1 flex-col gap-2 rounded-2xl border border-white/10 bg-black/30 p-3"
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <Bot className="size-3.5 shrink-0 text-sky-300" />
+            <span className="truncate text-xs font-bold text-white">
+              {freshBot.username}
+            </span>
+          </div>
+          {freshBot.teamId && (
+            <span
+              className={clsx(
+                "shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-bold",
+                getTeamBadgeClass(freshBot.teamId),
+              )}
+            >
+              {freshBot.teamId}
+            </span>
+          )}
+        </div>
+        <SandboxErrorBoundary
+          key={resetKey}
+          viewLabel={`${manifest.name} · PlayerView (${freshBot.username})`}
+          errorTitle={t(
+            "manager:sandbox.pluginCrashTitle",
+            "Mini-game view crashed",
+          )}
+          retryLabel={t("manager:sandbox.retryRender", "Retry Render")}
+        >
+          <PlayerView
+            me={freshBot}
+            players={players}
+            roundNumber={state.roundNumber}
+            timeLeft={null}
+            sendAction={(type, payload) => onBotAction(bot.id, type, payload)}
+            onEvent={onEvent}
+          />
+        </SandboxErrorBoundary>
+      </div>
+    )
+  }
+
+  const renderVersusBody = () => {
+    if (bots.length === 0) {
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-6 text-center">
+          <Bot className="size-8 text-zinc-500" />
+          <p className="text-sm text-zinc-400">
+            {t(
+              "manager:sandbox.noBotsPrompt",
+              "Add a simulated bot to preview PlayerView controls here.",
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={onAddBot}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-sky-400"
+          >
+            <Plus className="size-3.5" />
+            {t("manager:sandbox.addBot", "Add Bot")}
+          </button>
+        </div>
+      )
+    }
+
+    if (phase === "idle") {
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-6 text-center">
+          <Smartphone className="size-8 text-zinc-500" />
+          <p className="text-sm font-medium text-zinc-300">
+            {t(
+              "manager:sandbox.waitingForRound",
+              "Waiting for the round to start",
+            )}
+          </p>
+          <p className="text-xs text-zinc-500">
+            {t(
+              "manager:sandbox.waitingForRoundHint",
+              "Click Start Round to mount the interactive PlayerView for your selected bot.",
+            )}
+          </p>
+        </div>
+      )
+    }
+
+    if (phase === "summary" || phase === "awards") {
+      const botEntry = primaryBot
+        ? state?.lastResult?.leaderboard?.find(
+            (entry) => entry.clientId === primaryBot.clientId,
+          )
+        : undefined
+
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-white/10 bg-black/30 p-6 text-center">
+          <span className="text-4xl">{manifest?.icon ?? "🏁"}</span>
+          <p className="text-base font-bold text-white">
+            {t("manager:sandbox.playerRoundOver", "Round Complete")}
+          </p>
+          {primaryBot && (
+            <p className="text-xs text-zinc-400">
+              {primaryBot.username}
+              {botEntry
+                ? ` · #${botEntry.rank} (${botEntry.scoreLabel ?? botEntry.score})`
+                : ""}
+            </p>
+          )}
+        </div>
+      )
+    }
+
+    if (!plugin) {
+      return (
+        <div className="flex flex-1 items-center justify-center rounded-2xl border border-rose-500/30 bg-rose-950/30 p-6 text-center text-sm text-rose-200">
+          {t("manager:sandbox.pluginMissing", {
+            defaultValue:
+              'Client plugin "{{id}}" is not registered in client-registry.ts.',
+            id: manifest?.id ?? "",
+          })}
+        </div>
+      )
+    }
+
+    if (!primaryBot) {
+      return null
+    }
+
+    if (secondaryBot) {
+      return (
+        <div className="grid min-h-0 flex-1 gap-3 xl:grid-cols-2">
+          {renderBotCard(primaryBot)}
+          {renderBotCard(secondaryBot)}
+        </div>
+      )
+    }
+
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {renderBotCard(primaryBot)}
+      </div>
+    )
+  }
+
+  const renderPracticeBody = () => {
+    const isActive = phase === "active"
+    const practiceCount = state?.practiceCount ?? 0
+
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-5 rounded-2xl border border-white/10 bg-black/30 p-6 text-center">
+        <div className="space-y-1">
+          <p className="text-[11px] font-bold tracking-wider text-emerald-300 uppercase">
+            {t(
+              "manager:sandbox.practiceSimTitle",
+              "Simulated Practice Student",
+            )}
+          </p>
+          <p className="text-2xl font-extrabold text-white tabular-nums">
+            {practiceCount}
+          </p>
+          <p className="text-xs text-zinc-400">
+            {t(
+              "manager:sandbox.practiceCountLabel",
+              "Simulated answers submitted",
+            )}
+          </p>
+        </div>
+
+        <div className="grid w-full max-w-sm grid-cols-2 gap-3">
+          <button
+            type="button"
+            disabled={!isActive}
+            onClick={() => onSimulatePractice(true, primaryBot)}
+            className="flex flex-col items-center gap-2 rounded-2xl border border-emerald-400/30 bg-emerald-500/20 px-4 py-5 font-bold text-emerald-100 transition-all hover:bg-emerald-500/30 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <CheckCircle2 className="size-8 text-emerald-300" />
+            <span className="text-sm">
+              {t("manager:sandbox.simCorrect", "Simulate Correct")}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={!isActive}
+            onClick={() => onSimulatePractice(false, primaryBot)}
+            className="flex flex-col items-center gap-2 rounded-2xl border border-rose-400/30 bg-rose-500/20 px-4 py-5 font-bold text-rose-100 transition-all hover:bg-rose-500/30 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <XCircle className="size-8 text-rose-300" />
+            <span className="text-sm">
+              {t("manager:sandbox.simWrong", "Simulate Wrong")}
+            </span>
+          </button>
+        </div>
+
+        {!isActive && (
+          <p className="text-xs text-zinc-500">
+            {t(
+              "manager:sandbox.startPracticeHint",
+              "Press Start Practice to trigger onPracticeAnswer events.",
+            )}
+          </p>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <section className="flex min-h-0 flex-1 flex-col gap-3 rounded-2xl border border-white/10 bg-zinc-900/50 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Smartphone className="size-4 text-sky-400" />
+          <h2 className="text-xs font-bold tracking-wider text-zinc-200 uppercase">
+            {mode === "practice"
+              ? t(
+                  "manager:sandbox.practicePlayerHeader",
+                  "Simulated Practice Input",
+                )
+              : t("manager:sandbox.playerHeader", "Interactive Player Preview")}
+          </h2>
+        </div>
+
+        {mode === "versus" && bots.length >= 2 && (
+          <button
+            type="button"
+            onClick={() => setSplitMode((prev) => !prev)}
+            className={clsx(
+              "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+              splitMode
+                ? "border-sky-400/40 bg-sky-500/20 text-sky-200"
+                : "border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10",
+            )}
+          >
+            {splitMode ? (
+              <Square className="size-3" />
+            ) : (
+              <Columns2 className="size-3" />
+            )}
+            {splitMode
+              ? t("manager:sandbox.singleBotView", "Single Bot")
+              : t("manager:sandbox.splitBotView", "Split 2 Bots")}
+          </button>
+        )}
+      </div>
+
+      {bots.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {bots.map((bot) => {
+            const freshBot = resolveFreshPlayer(bot)
+            const isSelected = primaryBot?.id === bot.id
+
+            return (
+              <div
+                key={bot.id}
+                className={clsx(
+                  "inline-flex items-center gap-1 rounded-xl border text-xs transition-all",
+                  isSelected
+                    ? "border-sky-400/50 bg-sky-500/20 text-white"
+                    : "border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/[0.08]",
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedBotId(bot.id)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 font-semibold"
+                >
+                  <Bot className="size-3 text-sky-300" />
+                  <span>{freshBot.username}</span>
+                  {freshBot.teamId && (
+                    <span
+                      className={clsx(
+                        "rounded border px-1 py-0.5 text-[9px] leading-none font-bold",
+                        getTeamBadgeClass(freshBot.teamId),
+                      )}
+                    >
+                      {freshBot.teamId}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRemoveBot(bot.id)}
+                  className="mr-1 rounded-lg p-1 text-zinc-400 transition-colors hover:bg-rose-500/20 hover:text-rose-300"
+                  title={t("manager:sandbox.removeBot", "Remove bot")}
+                >
+                  <X className="size-3" />
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {mode === "practice" ? renderPracticeBody() : renderVersusBody()}
+      </div>
+    </section>
+  )
+}

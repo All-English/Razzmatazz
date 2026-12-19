@@ -1,7 +1,11 @@
 import type {
+  MinigamePlayer,
+  MinigameRoundResult,
   Player,
-  QuestionMedia,
   PracticeProgress,
+  QuestionMedia,
+  QuizPlayerStat,
+  SessionAward,
 } from "@razzia/common/types/game"
 
 export const STATUS = {
@@ -15,6 +19,10 @@ export const STATUS = {
   FINISHED: "FINISHED",
   WAIT: "WAIT",
   PRACTICE_PROGRESS: "PRACTICE_PROGRESS",
+  SPRINT_PROGRESS: "SPRINT_PROGRESS",
+  MINIGAME_INTRO: "MINIGAME_INTRO",
+  MINIGAME_ACTIVE: "MINIGAME_ACTIVE",
+  MINIGAME_SUMMARY: "MINIGAME_SUMMARY",
 } as const
 
 export type Status = (typeof STATUS)[keyof typeof STATUS]
@@ -36,6 +44,7 @@ export interface CommonStatusDataMap {
     questionIndex: number
     correctChunks: string[]
     easyMode?: boolean
+    sprintMode?: boolean
   }
   SHOW_RESULT: {
     correct: boolean
@@ -53,6 +62,30 @@ export interface CommonStatusDataMap {
     top: Player[]
     rank?: number
     practiceTime?: number
+    quizStats?: QuizPlayerStat[]
+    awards?: SessionAward[]
+    playerStats?: Record<string, Record<string, string | number>>
+  }
+  MINIGAME_INTRO: {
+    minigameId: string
+    name: string
+    icon: string
+    description: string
+    roundNumber: number
+    countdownSec: number
+  }
+  MINIGAME_ACTIVE: {
+    minigameId: string
+    name: string
+    roundNumber: number
+    players: MinigamePlayer[]
+    isPractice?: boolean
+  }
+  MINIGAME_SUMMARY: {
+    minigameId: string
+    name: string
+    roundNumber: number
+    result: MinigameRoundResult
   }
 }
 
@@ -67,7 +100,21 @@ interface ManagerExtraStatus {
     totalCount: number
   }
   SHOW_LEADERBOARD: { oldLeaderboard: Player[]; leaderboard: Player[] }
-  PRACTICE_PROGRESS: { students: PracticeProgress[]; subject: string }
+  PRACTICE_PROGRESS: {
+    students: PracticeProgress[]
+    subject: string
+    practiceMinigameId?: string
+  }
+  SPRINT_PROGRESS: {
+    roundNumber: number
+    totalRounds: number
+    current: number
+    goal: number
+    remainingSec: number
+    durationSec: number
+    status: "active" | "unlocked" | "failed"
+    recentSolver?: string
+  }
 }
 
 export type PlayerStatusDataMap = CommonStatusDataMap

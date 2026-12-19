@@ -13,7 +13,8 @@
   "nav": {
     "library": "Bibliothèque",
     "reports": "Rapports",
-    "settings": "Paramètres"
+    "settings": "Paramètres",
+    "sandbox": "Bac à sable"
   },
   "sidebar": {
     "allQuizzes": "Tous les quiz",
@@ -74,7 +75,8 @@
       "hoursAgo": "il y a {{count}} h",
       "yesterday": "Hier",
       "daysAgo": "il y a {{count}} j"
-    }
+    },
+    "easyMode": "Mode facile (Autoriser plusieurs essais)"
   },
   "trash": {
     "title": "Corbeille",
@@ -110,7 +112,21 @@
     "available_other": "{{count}} rapports disponibles",
     "viewResults": "Voir les résultats",
     "practiceMode": "Pratique",
-    "liveMode": "En direct"
+    "liveMode": "En direct",
+    "awards": {
+      "accuracy": "Précision",
+      "minigameSource": "Mini-jeu",
+      "quizSource": "Prix du quiz",
+      "quizStats": "Détail de précision du quiz",
+      "right": "Justes",
+      "title": "Prix",
+      "wrong": "Fausses"
+    },
+    "tabs": {
+      "awardsAndStats": "Prix et statistiques",
+      "questions": "Questions",
+      "rounds": "Manches"
+    }
   },
   "tabs": {
     "play": "Jouer",
@@ -136,5 +152,70 @@
   "editor": {
     "unsupportedScreenTitle": "Taille ou orientation d'écran non prise en charge",
     "unsupportedScreenDesc": "Pour une expérience optimale de création et d'édition de quiz, veuillez utiliser un ordinateur de bureau ou orienter votre tablette en mode paysage."
+  },
+  "sandbox": {
+    "addBot": "Ajouter un bot",
+    "awardsComplete": "Aperçu de la cérémonie des prix terminé",
+    "backToManager": "Retour",
+    "botsSummary": "{{count}} bots",
+    "botTag": "Bot",
+    "connecting": "Initialisation du salon bac à sable…",
+    "devBadge": "DEV",
+    "emptySummary": "Manche terminée sans classement ni prix.",
+    "eventsCount": "événements",
+    "filterAll": "Tous",
+    "gamesLabel": "Mini-jeux enregistrés",
+    "hostHeader": "Aperçu projecteur hôte",
+    "inspectorEventsTab": "Journal d'événements",
+    "inspectorPlayersTab": "Joueurs et bots",
+    "inspectorTitle": "Inspecteur d'événements et d'état en direct",
+    "kindIntermission": "Intermède",
+    "kindPersistent": "Persistant",
+    "leaderboardLabel": "Classement",
+    "liveSummary": "{{count}} appareils en direct",
+    "liveTag": "En direct",
+    "localhostHint": "Ouvrez le panneau via votre adresse IP locale (LAN) au lieu de localhost pour que les téléphones puissent se connecter.",
+    "modePractice": "Entraînement",
+    "modeVersus": "Compétitif",
+    "nextRound": "Manche suivante",
+    "noBotsPrompt": "Ajoutez un bot simulé pour prévisualiser les contrôles PlayerView ici.",
+    "noEvents": "Aucun événement enregistré pour l'instant. Lancez une manche ou envoyez une action.",
+    "noGames": "Aucun mini-jeu enregistré dans client-registry.ts pour l'instant.",
+    "noPlayers": "Aucun bot ni joueur en direct connecté pour l'instant.",
+    "noPracticeView": "Ce module n'exporte pas de composant PracticeHostView.",
+    "phaseLabel": "Phase",
+    "pinLabel": "PIN",
+    "playerHeader": "Aperçu joueur interactif",
+    "playerRoundOver": "Manche terminée",
+    "playersConnected": "{{count}} connectés",
+    "playersCount": "joueurs",
+    "pluginCrashTitle": "La vue du mini-jeu a planté",
+    "pluginMissing": "Le module client « {{id}} » n'est pas enregistré dans client-registry.ts.",
+    "practiceCountLabel": "Réponses simulées envoyées",
+    "practiceHostHeader": "Aperçu projecteur hôte (Entraînement)",
+    "practicePlayerHeader": "Entrée d'entraînement simulée",
+    "practiceSimTitle": "Élève simulé (Entraînement)",
+    "previewAwards": "Aperçu des prix",
+    "qrDesc": "Scannez ce QR code ou saisissez le PIN pour tester les commandes tactiles réelles en direct.",
+    "qrTitle": "Rejoindre le bac à sable sur un appareil",
+    "removeBot": "Retirer le bot",
+    "resetSession": "Réinitialiser la session",
+    "retryRender": "Réessayer le rendu",
+    "roundAwardsLabel": "Prix de la manche",
+    "roundLabel": "M{{round}}",
+    "scanToJoin": "Scannez avec un vrai téléphone pour tester l'ergonomie tactile",
+    "simCorrect": "Simuler bonne réponse",
+    "simWrong": "Simuler erreur",
+    "singleBotView": "1 bot",
+    "skipRound": "Passer la manche",
+    "splitBotView": "Vue 2 bots",
+    "startPractice": "Lancer l'entraînement",
+    "startPracticeHint": "Cliquez sur Lancer l'entraînement pour déclencher des événements onPracticeAnswer.",
+    "startRound": "Lancer la manche",
+    "subtitle": "Aperçu en direct isolé",
+    "summaryLabel": "Résumé de la manche",
+    "title": "Bac à sable mini-jeux",
+    "waitingForRound": "En attente du début de la manche",
+    "waitingForRoundHint": "Cliquez sur Lancer la manche pour monter la vue PlayerView interactive du bot sélectionné."
   }
 }

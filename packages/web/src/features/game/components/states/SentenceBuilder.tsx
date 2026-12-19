@@ -44,7 +44,7 @@ const DISABLED_MUSIC_MEDIA: QuestionMediaType[] = [
   MEDIA_TYPES.VIDEO,
 ]
 
-const SentenceBuilder = ({
+const SentenceBuilderInner = ({
   data: {
     prompt,
     scrambledChunks,
@@ -54,6 +54,7 @@ const SentenceBuilder = ({
     questionIndex,
     correctChunks,
     easyMode,
+    sprintMode,
   },
   manager,
 }: Props) => {
@@ -62,6 +63,8 @@ const SentenceBuilder = ({
   const { t } = useTranslation()
 
   const isPracticeMode = time === PRACTICE_MODE_TIME
+  const isSprintMode = Boolean(sprintMode)
+  const isSelfPacedRetry = isPracticeMode || isSprintMode
 
   const [cooldown, setCooldown] = useState(time)
   const [totalAnswer, setTotalAnswer] = useState(0)
@@ -69,6 +72,21 @@ const SentenceBuilder = ({
   const [isShaking, setIsShaking] = useState(false)
   const [showWrongFeedback, setShowWrongFeedback] = useState(false)
   const [wrongFeedbackMsg, setWrongFeedbackMsg] = useState("")
+  const wrongFeedbackRef = useRef(false)
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    wrongFeedbackRef.current = showWrongFeedback
+  }, [showWrongFeedback])
+
+  const clearResetTimer = useCallback(() => {
+    if (resetTimerRef.current !== null) {
+      clearTimeout(resetTimerRef.current)
+      resetTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => clearResetTimer, [clearResetTimer])
 
   // Static list of all chunks for the word bank
   const allChunks: ChunkItem[] = scrambledChunks.map((text, i) => ({
@@ -126,19 +144,18 @@ const SentenceBuilder = ({
     }
   })
 
-  // Practice mode: wrong answer — flash red for mismatches, then return all bar chunks to bank
-  useEvent(EVENTS.GAME.PRACTICE_WRONG, () => {
-    if (showWrongFeedback) return // Already handled locally!
-
+  const triggerWrongFeedback = useCallback(() => {
     const list = t("game:wrongMessages", {
       returnObjects: true,
     }) as unknown as string[]
+
     if (Array.isArray(list) && list.length > 0) {
       const idx = Math.floor(Math.random() * list.length)
       setWrongFeedbackMsg(list[idx])
     } else {
       setWrongFeedbackMsg(t("game:practiceTryAgain"))
     }
+
     setShowWrongFeedback(true)
     setIsShaking(true)
 
@@ -146,12 +163,23 @@ const SentenceBuilder = ({
       navigator.vibrate(200)
     }
 
-    setTimeout(() => {
+    clearResetTimer()
+    resetTimerRef.current = setTimeout(() => {
+      resetTimerRef.current = null
       setBarChunks([])
       setShowWrongFeedback(false)
       setIsShaking(false)
       setSubmitted(false)
-    }, 3000)
+    }, isSprintMode ? 1500 : 3000)
+  }, [t, clearResetTimer, isSprintMode])
+
+  // Practice & sprint mode: wrong answer — flash red for mismatches, then return all bar chunks to bank
+  useEvent(EVENTS.GAME.PRACTICE_WRONG, () => {
+    if (wrongFeedbackRef.current) {
+      return
+    }
+
+    triggerWrongFeedback()
   })
 
   // Move chunk from bank → bar
@@ -194,39 +222,27 @@ const SentenceBuilder = ({
         ? JSON.stringify(chunks) === JSON.stringify(correctChunks)
         : false
 
-    if (isPracticeMode || easyMode) {
+    if (isSelfPacedRetry || easyMode) {
       if (isCorrect) {
-        if (isPracticeMode) {
+        if (isSelfPacedRetry) {
           sfxCorrect()
         }
       } else {
         // Wrong answer: trigger feedback and vibration instantly under the user gesture
-        const list = t("game:wrongMessages", {
-          returnObjects: true,
-        }) as unknown as string[]
-        if (Array.isArray(list) && list.length > 0) {
-          const idx = Math.floor(Math.random() * list.length)
-          setWrongFeedbackMsg(list[idx])
-        } else {
-          setWrongFeedbackMsg(t("game:practiceTryAgain"))
-        }
-        setShowWrongFeedback(true)
-        setIsShaking(true)
-
-        if (typeof window !== "undefined" && navigator.vibrate) {
-          navigator.vibrate(200)
-        }
-
-        setTimeout(() => {
-          setBarChunks([])
-          setShowWrongFeedback(false)
-          setIsShaking(false)
-          setSubmitted(false)
-        }, 3000)
+        triggerWrongFeedback()
       }
     }
 
-    if (isPracticeMode) {
+    if (isSprintMode) {
+      socket.emit(EVENTS.SPRINT.SUBMIT, {
+        gameId,
+        data: {
+          questionIndex,
+          submittedSentence: sentence,
+          submittedChunks: chunks,
+        },
+      })
+    } else if (isPracticeMode) {
       socket.emit(EVENTS.PLAYER.PRACTICE_SUBMIT, {
         gameId,
         data: {
@@ -253,17 +269,19 @@ const SentenceBuilder = ({
     sfxPop,
     sfxCorrect,
     isPracticeMode,
+    isSprintMode,
+    isSelfPacedRetry,
     easyMode,
     questionIndex,
     correctChunks,
     scrambledChunks.length,
-    t,
+    triggerWrongFeedback,
   ])
 
   return (
     <div className="flex h-full flex-1 flex-col justify-between overflow-hidden">
       {/* Manager HUD at Top */}
-      {manager && !isPracticeMode && (
+      {manager && !isSelfPacedRetry && (
         <div className="mx-auto flex w-full max-w-5xl items-start justify-between gap-4 px-4 pt-6 md:gap-6 md:px-6 md:pt-8">
           {/* Timer */}
           <div className="flex min-w-0 flex-1 flex-col items-center rounded-2xl border border-white/10 bg-black/40 px-3 py-4 shadow-2xl backdrop-blur-xl transition-all md:min-w-[240px] md:rounded-3xl md:p-8">
@@ -293,6 +311,13 @@ const SentenceBuilder = ({
       )}
 
       <div className="mx-auto inline-flex h-full w-full max-w-7xl flex-1 flex-col items-center justify-center gap-8 px-4 py-6">
+        {isSprintMode && (
+          <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/40 bg-amber-500/20 px-4 py-1 text-xs font-black tracking-widest text-amber-200 uppercase shadow-md backdrop-blur-md">
+            <span aria-hidden="true">⚡</span>
+            <span>{t("game:sprint.badge", "Sprint Mode")}</span>
+          </div>
+        )}
+
         {/* Prompt Card */}
         <div className="flex w-full max-w-3xl flex-col items-center justify-center rounded-[2rem] border border-white/15 bg-black/40 px-6 py-5 shadow-xl backdrop-blur-md transition-all md:px-10 md:py-7">
           <h2 className="text-center text-3xl leading-tight font-black text-white drop-shadow-md md:text-4xl lg:text-5xl">
@@ -311,7 +336,7 @@ const SentenceBuilder = ({
                   key={chunk.originalIndex}
                   className={clsx(
                     "rounded-2xl border-b-4 border-black/20 px-8 py-5 text-xl font-black text-white shadow-xl transition-all",
-                    isPracticeMode
+                    isSelfPacedRetry
                       ? "bg-[#3DBFA0]"
                       : COMPETITIVE_CHUNK_COLORS[
                           chunk.originalIndex % COMPETITIVE_CHUNK_COLORS.length
@@ -356,7 +381,7 @@ const SentenceBuilder = ({
                       className={clsx(
                         "rounded-xl px-4 py-3 text-base font-bold text-white shadow-md transition-all duration-200 sm:text-lg md:text-xl",
                         "hover:scale-105 active:scale-95",
-                        isPracticeMode || easyMode
+                        isSelfPacedRetry || easyMode
                           ? isWrong
                             ? "scale-95 bg-red-500"
                             : "bg-[#3DBFA0]"
@@ -384,8 +409,8 @@ const SentenceBuilder = ({
               </p>
             </div>
 
-            {/* Timer & answer count (hidden in practice mode) */}
-            {time < 9000 && (
+            {/* Timer & answer count (hidden in practice and sprint modes) */}
+            {!isSelfPacedRetry && time < 9000 && (
               <div className="flex w-full justify-between gap-1 text-lg font-bold text-white">
                 <div className="flex flex-col items-center rounded-lg bg-black/40 px-4 text-lg font-bold">
                   <span className="translate-y-1 text-sm">
@@ -425,7 +450,7 @@ const SentenceBuilder = ({
                       className={clsx(
                         "rounded-xl px-4 py-3 text-base font-bold text-white shadow-md transition-all sm:text-lg md:text-xl",
                         !isDisabled && "hover:scale-105 active:scale-95",
-                        isPracticeMode
+                        isSelfPacedRetry
                           ? "bg-[#3DBFA0]"
                           : COMPETITIVE_CHUNK_COLORS[
                               chunk.originalIndex %
@@ -463,7 +488,7 @@ const SentenceBuilder = ({
             )}
 
             {/* "Waiting" message only shown in versus mode after submitting */}
-            {submitted && !isPracticeMode && (
+            {submitted && !isSelfPacedRetry && (
               <div className="w-full">
                 <div className="w-full rounded-2xl bg-white/20 px-6 py-4 text-center text-lg font-bold text-white backdrop-blur-sm">
                   {t("game:waitingForAnswers")}
@@ -476,5 +501,12 @@ const SentenceBuilder = ({
     </div>
   )
 }
+
+const SentenceBuilder = (props: Props) => (
+  <SentenceBuilderInner
+    key={`${props.data.questionIndex}-${props.data.prompt}`}
+    {...props}
+  />
+)
 
 export default SentenceBuilder

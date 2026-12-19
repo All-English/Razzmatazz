@@ -1,0 +1,512 @@
+import { PRACTICE_MODE_TIME } from "@razzia/common/constants"
+import type {
+  MinigameAward,
+  MinigameManifest,
+  MinigamePlayer,
+  MinigameRoundResult,
+} from "@razzia/common/types/game"
+import type { MinigameServerPlugin } from "@razzia/minigames/sdk"
+import {
+  MinigameManager,
+  type MinigameEventPacket,
+  type MinigameRoundCompleteInfo,
+} from "@razzia/socket/services/game/minigame-manager"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const makePlayer = (id: string, username: string): MinigamePlayer => ({
+  id: `sock-${id}`,
+  clientId: `client-${id}`,
+  username,
+  connected: true,
+})
+
+const makeManifest = (
+  id: string,
+  overrides: Partial<MinigameManifest> = {},
+): MinigameManifest => ({
+  id,
+  name: `Game ${id}`,
+  description: `Description ${id}`,
+  icon: "🎮",
+  kind: "persistent",
+  supportsVersus: true,
+  supportsPractice: true,
+  ...overrides,
+})
+
+interface TestSessionState {
+  counter: number
+  events: string[]
+  lastTeamMap: Record<string, string>
+}
+
+const makeFakePlugin = (
+  id: string,
+  overrides: Partial<MinigameServerPlugin<TestSessionState>> = {},
+): MinigameServerPlugin<TestSessionState> => ({
+  manifest: makeManifest(id),
+  createSessionState: () => ({
+    counter: 0,
+    events: [],
+    lastTeamMap: {},
+  }),
+  onRoundStart: (ctx) => {
+    ctx.sessionState.counter += 1
+    ctx.sessionState.events.push(`start:${ctx.roundNumber}`)
+    ctx.emitToAll("started", {
+      roundNumber: ctx.roundNumber,
+      counter: ctx.sessionState.counter,
+    })
+  },
+  onPlayerAction: (ctx, player, action) => {
+    ctx.sessionState.events.push(`player:${player.clientId}:${action.type}`)
+    ctx.emitToPlayer(player.id, "ack", { type: action.type })
+  },
+  onHostAction: (ctx, action) => {
+    ctx.sessionState.events.push(`host:${action.type}`)
+    ctx.emitToHost("hostAck", { type: action.type })
+  },
+  onPlayerJoin: (ctx, player) => {
+    ctx.sessionState.events.push(`join:${player.clientId}`)
+  },
+  onPlayerLeave: (ctx, player) => {
+    ctx.sessionState.events.push(`leave:${player.clientId}`)
+  },
+  onPlayerReconnect: (ctx, player) => {
+    ctx.sessionState.events.push(`reconnect:${player.clientId}`)
+  },
+  onHostReconnect: (ctx) => {
+    ctx.sessionState.events.push("hostReconnect")
+  },
+  onPracticeStart: (ctx) => {
+    ctx.sessionState.events.push("practiceStart")
+    ctx.emitToHost("practiceReady", { ok: true })
+  },
+  onPracticeAnswer: (ctx, event) => {
+    ctx.sessionState.events.push(
+      `practice:${event.player.clientId}:${String(event.correct)}`,
+    )
+  },
+  ...overrides,
+})
+
+const createHarness = (
+  plugins: Array<MinigameServerPlugin<unknown>>,
+  players: MinigamePlayer[] = [
+    makePlayer("a", "Alice"),
+    makePlayer("b", "Bob"),
+  ],
+) => {
+  const pluginMap = new Map(
+    plugins.map((plugin) => [plugin.manifest.id, plugin]),
+  )
+  const allPackets: MinigameEventPacket[] = []
+  const hostPackets: MinigameEventPacket[] = []
+  const playerPackets: Array<{
+    playerId: string
+    packet: MinigameEventPacket
+  }> = []
+  const completions: MinigameRoundCompleteInfo[] = []
+  const errors: string[] = []
+
+  const manager = new MinigameManager({
+    emitPacketToAll: (packet) => {
+      allPackets.push(packet)
+    },
+    emitPacketToHost: (packet) => {
+      hostPackets.push(packet)
+    },
+    emitPacketToPlayer: (playerId, packet) => {
+      playerPackets.push({ playerId, packet })
+    },
+    getPlayers: () => players,
+    onRoundComplete: (info) => {
+      completions.push(info)
+    },
+    onError: (message) => {
+      errors.push(message)
+    },
+    resolvePlugin: (id) => pluginMap.get(id),
+    getVersusIds: () =>
+      plugins
+        .filter((plugin) => plugin.manifest.supportsVersus)
+        .map((plugin) => plugin.manifest.id),
+  })
+
+  return {
+    manager,
+    players,
+    allPackets,
+    hostPackets,
+    playerPackets,
+    completions,
+    errors,
+  }
+}
+
+describe("MinigameManager", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("rotates Party Mix without repeating until exhausted, then reshuffles", () => {
+    const plugins = [
+      makeFakePlugin("alpha"),
+      makeFakePlugin("beta"),
+      makeFakePlugin("gamma"),
+    ] as Array<MinigameServerPlugin<unknown>>
+    const { manager } = createHarness(plugins)
+
+    const firstCycle = [
+      manager.pickNextMinigameId("random"),
+      manager.pickNextMinigameId("random"),
+      manager.pickNextMinigameId("random"),
+    ]
+
+    expect(new Set(firstCycle)).toEqual(new Set(["alpha", "beta", "gamma"]))
+
+    const secondCycle = [
+      manager.pickNextMinigameId("random"),
+      manager.pickNextMinigameId("random"),
+      manager.pickNextMinigameId("random"),
+    ]
+
+    expect(new Set(secondCycle)).toEqual(new Set(["alpha", "beta", "gamma"]))
+  })
+
+  it("handles an empty versus pool gracefully without throwing", () => {
+    const { manager, errors } = createHarness([])
+
+    expect(manager.pickNextMinigameId("random")).toBeNull()
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toContain("No versus mini-games")
+  })
+
+  it("persists sessionState and team assignments across rounds and resets cleanly", () => {
+    const states: TestSessionState[] = []
+    const plugin = makeFakePlugin("relay", {
+      onRoundStart: (ctx) => {
+        ctx.sessionState.counter += 1
+        states.push(ctx.sessionState)
+        const teams = ctx.assignTeams(2, ["Team A", "Team B"])
+
+        for (const [teamId, members] of Object.entries(teams)) {
+          for (const member of members) {
+            ctx.sessionState.lastTeamMap[member.clientId] = teamId
+          }
+        }
+      },
+    }) as MinigameServerPlugin<unknown>
+
+    const { manager, players } = createHarness([plugin])
+
+    manager.startRound("relay")
+    const round1Teams = { ...states[0].lastTeamMap }
+
+    expect(states[0].counter).toBe(1)
+    expect(round1Teams["client-a"]).toBeDefined()
+    expect(round1Teams["client-b"]).toBeDefined()
+
+    manager.skipRound()
+
+    // Late joiner added before round 2; existing players keep their teams
+    players.push(makePlayer("c", "Carol"))
+    manager.startRound("relay")
+
+    expect(states[1]).toBe(states[0])
+    expect(states[1].counter).toBe(2)
+    expect(states[1].lastTeamMap["client-a"]).toBe(round1Teams["client-a"])
+    expect(states[1].lastTeamMap["client-b"]).toBe(round1Teams["client-b"])
+    expect(states[1].lastTeamMap["client-c"]).toBeDefined()
+
+    manager.resetSession()
+    manager.startRound("relay")
+
+    expect(states[2]).not.toBe(states[0])
+    expect(states[2].counter).toBe(1)
+  })
+
+  it("runs tracked loops/timers/timeouts, guards double endRound, and cleans up all timers", () => {
+    const loopTicks: number[] = []
+    const timerTicks: number[] = []
+    const timeoutCalls: number[] = []
+    const endRoundBox: {
+      fn: ((_result: MinigameRoundResult) => void) | null
+    } = { fn: null }
+    let onRoundEndCalls = 0
+
+    const plugin = makeFakePlugin("timed", {
+      onRoundStart: (ctx) => {
+        endRoundBox.fn = ctx.endRound
+        ctx.startLoop(10, (dtSec) => {
+          loopTicks.push(dtSec)
+        })
+        ctx.setTimer(
+          3,
+          () => {
+            ctx.endRound({
+              summaryTitle: "Time Up",
+              awards: [
+                {
+                  id: "speed",
+                  title: "Speed Star",
+                  icon: "⚡",
+                  winners: [
+                    {
+                      playerId: "sock-a",
+                      clientId: "client-a",
+                      username: "Alice",
+                      valueLabel: "3s",
+                    },
+                  ],
+                },
+              ],
+              playerStats: {
+                "client-a": { taps: 5 },
+              },
+            })
+          },
+          (remaining) => {
+            timerTicks.push(remaining)
+          },
+        )
+        ctx.setTimeout(5000, () => {
+          timeoutCalls.push(1)
+        })
+      },
+      onRoundEnd: () => {
+        onRoundEndCalls += 1
+      },
+    }) as MinigameServerPlugin<unknown>
+
+    const { manager, completions } = createHarness([plugin])
+
+    manager.startRound("timed")
+    vi.advanceTimersByTime(1000)
+
+    expect(loopTicks.length).toBeGreaterThanOrEqual(9)
+    expect(timerTicks).toEqual([2])
+
+    vi.advanceTimersByTime(2000)
+
+    // Timer completed at 3s -> endRound ran once
+    expect(timerTicks).toEqual([2, 1, 0])
+    expect(completions).toHaveLength(1)
+    expect(onRoundEndCalls).toBe(1)
+
+    // Calling endRound again must be a no-op
+    endRoundBox.fn?.({
+      summaryTitle: "Duplicate",
+      awards: [],
+    })
+    expect(completions).toHaveLength(1)
+    expect(onRoundEndCalls).toBe(1)
+
+    const ticksAfterEnd = loopTicks.length
+    vi.advanceTimersByTime(10_000)
+
+    // Zero leaked loop/timeout callbacks after endRound
+    expect(loopTicks.length).toBe(ticksAfterEnd)
+    expect(timeoutCalls).toHaveLength(0)
+  })
+
+  it("clears all timers on skipRound, stopPractice, resetSession, and destroy", () => {
+    let ticks = 0
+    const plugin = makeFakePlugin("loopy", {
+      onRoundStart: (ctx) => {
+        ctx.startLoop(10, () => {
+          ticks += 1
+        })
+        ctx.setTimeout(1000, () => {
+          ticks += 100
+        })
+      },
+      onPracticeStart: (ctx) => {
+        ctx.startLoop(10, () => {
+          ticks += 1
+        })
+      },
+    }) as MinigameServerPlugin<unknown>
+
+    const { manager } = createHarness([plugin])
+
+    manager.startRound("loopy")
+    manager.skipRound()
+    vi.advanceTimersByTime(2000)
+    expect(ticks).toBe(0)
+
+    manager.startPractice("loopy")
+    manager.stopPractice()
+    vi.advanceTimersByTime(2000)
+    expect(ticks).toBe(0)
+
+    manager.startRound("loopy")
+    manager.resetSession()
+    vi.advanceTimersByTime(2000)
+    expect(ticks).toBe(0)
+
+    manager.startRound("loopy")
+    manager.destroy()
+    vi.advanceTimersByTime(2000)
+    expect(ticks).toBe(0)
+  })
+
+  it("routes actions, reconnects, joins, leaves, and practice answers", () => {
+    const stateBox: { current: TestSessionState | null } = { current: null }
+    const plugin = makeFakePlugin("hooks", {
+      onRoundStart: (ctx) => {
+        stateBox.current = ctx.sessionState
+      },
+      onPracticeStart: (ctx) => {
+        stateBox.current = ctx.sessionState
+        ctx.sessionState.events.push("practiceStart")
+      },
+    }) as MinigameServerPlugin<unknown>
+
+    const { manager, players, hostPackets, playerPackets } = createHarness([
+      plugin,
+    ])
+
+    manager.startRound("hooks")
+    manager.handlePlayerAction("client-a", { type: "tap", payload: 2 })
+    manager.handleHostAction({ type: "pause" })
+    manager.handlePlayerJoin(players[0])
+    manager.handlePlayerReconnect(players[1])
+    manager.handleHostReconnect()
+    manager.handlePlayerLeave(players[0])
+
+    expect(stateBox.current?.events).toEqual([
+      "player:client-a:tap",
+      "host:pause",
+      "join:client-a",
+      "reconnect:client-b",
+      "hostReconnect",
+      "leave:client-a",
+    ])
+    expect(playerPackets[0]?.playerId).toBe("sock-a")
+    expect(playerPackets[0]?.packet.event).toBe("ack")
+    expect(hostPackets[0]?.event).toBe("hostAck")
+
+    manager.startPractice("hooks")
+    manager.handlePracticeAnswer({
+      player: players[0],
+      correct: true,
+      questionIndex: 0,
+      timestamp: Date.now(),
+    })
+    manager.handlePracticeAnswer({
+      player: players[1],
+      correct: false,
+      questionIndex: 0,
+      timestamp: Date.now(),
+    })
+
+    expect(stateBox.current?.events.slice(-3)).toEqual([
+      "practiceStart",
+      "practice:client-a:true",
+      "practice:client-b:false",
+    ])
+  })
+
+  it("deduplicates awards by id per plugin and merges playerStats on finalizeSession", () => {
+    const pluginOne = makeFakePlugin("one", {
+      onRoundStart: (ctx) => {
+        ctx.endRound({
+          awards: [
+            {
+              id: "mvp",
+              title: "Round 1 MVP",
+              icon: "⭐",
+              winners: [
+                {
+                  playerId: "sock-a",
+                  clientId: "client-a",
+                  username: "Alice",
+                  valueLabel: "10 pts",
+                },
+              ],
+            },
+          ],
+          playerStats: {
+            "client-a": { roundTaps: 10, totalTaps: 10 },
+          },
+        })
+      },
+      getSessionAwards: (_state, players): MinigameAward[] => [
+        {
+          id: "mvp",
+          title: "Session MVP",
+          icon: "👑",
+          winners: [
+            {
+              playerId: players[1].id,
+              clientId: players[1].clientId,
+              username: players[1].username,
+              valueLabel: "25 pts",
+            },
+          ],
+        },
+      ],
+    }) as MinigameServerPlugin<unknown>
+
+    const pluginTwo = makeFakePlugin("two", {
+      onRoundStart: (ctx) => {
+        ctx.endRound({
+          awards: [
+            {
+              id: "mvp",
+              title: "Game Two MVP",
+              icon: "🔥",
+              winners: [
+                {
+                  playerId: "sock-a",
+                  clientId: "client-a",
+                  username: "Alice",
+                  valueLabel: "99 pts",
+                },
+              ],
+            },
+          ],
+          playerStats: {
+            "client-a": { gameTwoScore: 99 },
+          },
+        })
+      },
+    }) as MinigameServerPlugin<unknown>
+
+    const { manager } = createHarness([pluginOne, pluginTwo])
+
+    manager.startRound("one")
+    manager.startRound("two")
+
+    const finalized = manager.finalizeSession()
+
+    expect(finalized.awards).toHaveLength(2)
+
+    const oneAward = finalized.awards.find((a) => a.id === "one:mvp")
+    const twoAward = finalized.awards.find((a) => a.id === "two:mvp")
+
+    // Final getSessionAwards overrides round award with the same id
+    expect(oneAward?.title).toBe("Session MVP")
+    expect(oneAward?.source).toBe("minigame")
+    expect(oneAward?.gameName).toBe("Game one")
+    expect(oneAward?.winners[0]?.username).toBe("Bob")
+
+    // Distinct plugin using the same raw award id is preserved
+    expect(twoAward?.title).toBe("Game Two MVP")
+    expect(twoAward?.gameName).toBe("Game two")
+
+    expect(finalized.playerStats["client-a"]).toEqual({
+      roundTaps: 10,
+      totalTaps: 10,
+      gameTwoScore: 99,
+    })
+
+    // Sanity check imported constant is unused-free in test file
+    expect(PRACTICE_MODE_TIME).toBeGreaterThan(0)
+  })
+})

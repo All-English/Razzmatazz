@@ -13,7 +13,8 @@
   "nav": {
     "library": "Bibliothek",
     "reports": "Berichte",
-    "settings": "Einstellungen"
+    "settings": "Einstellungen",
+    "sandbox": "Sandbox"
   },
   "sidebar": {
     "allQuizzes": "Alle Quizze",
@@ -74,7 +75,8 @@
       "hoursAgo": "vor {{count}} Std.",
       "yesterday": "Gestern",
       "daysAgo": "vor {{count}} Tagen"
-    }
+    },
+    "easyMode": "Einfacher Modus (Mehrere Versuche erlauben)"
   },
   "trash": {
     "title": "Papierkorb",
@@ -110,7 +112,21 @@
     "available_other": "{{count}} Berichte verfügbar",
     "viewResults": "Ergebnisse anzeigen",
     "practiceMode": "Üben",
-    "liveMode": "Live"
+    "liveMode": "Live",
+    "awards": {
+      "accuracy": "Genauigkeit",
+      "minigameSource": "Minispiel",
+      "quizSource": "Quiz-Auszeichnung",
+      "quizStats": "Aufschlüsselung der Quiz-Genauigkeit",
+      "right": "Richtig",
+      "title": "Auszeichnungen",
+      "wrong": "Falsch"
+    },
+    "tabs": {
+      "awardsAndStats": "Auszeichnungen & Statistik",
+      "questions": "Fragen",
+      "rounds": "Runden"
+    }
   },
   "tabs": {
     "play": "Spielen",
@@ -136,5 +152,70 @@
   "editor": {
     "unsupportedScreenTitle": "Bildschirmgröße oder -ausrichtung nicht unterstützt",
     "unsupportedScreenDesc": "Für die beste Erfahrung beim Erstellen und Bearbeiten von Quizzes verwenden Sie bitte einen Desktop-Computer oder drehen Sie Ihr Tablet ins Querformat."
+  },
+  "sandbox": {
+    "addBot": "Bot hinzufügen",
+    "awardsComplete": "Vorschau der Preisverleihung beendet",
+    "backToManager": "Zurück",
+    "botsSummary": "{{count}} Bots",
+    "botTag": "Bot",
+    "connecting": "Sandbox-Raum wird initialisiert…",
+    "devBadge": "DEV",
+    "emptySummary": "Runde ohne Bestenlisten-Einträge oder Auszeichnungen beendet.",
+    "eventsCount": "Ereignisse",
+    "filterAll": "Alle",
+    "gamesLabel": "Registrierte Minispiele",
+    "hostHeader": "Host-Projektor-Vorschau",
+    "inspectorEventsTab": "Ereignisprotokoll",
+    "inspectorPlayersTab": "Spieler & Bots",
+    "inspectorTitle": "Live-Ereignis- & Status-Inspektor",
+    "kindIntermission": "Zwischenspiel",
+    "kindPersistent": "Fortlaufend",
+    "leaderboardLabel": "Bestenliste",
+    "liveSummary": "{{count}} Live-Geräte",
+    "liveTag": "Live",
+    "localhostHint": "Öffnen Sie den Manager über Ihre LAN-IP-Adresse statt localhost, damit sich Mobilgeräte verbinden können.",
+    "modePractice": "Üben",
+    "modeVersus": "Wettbewerb",
+    "nextRound": "Nächste Runde",
+    "noBotsPrompt": "Fügen Sie einen simulierten Bot hinzu, um die PlayerView-Steuerung hier zu testen.",
+    "noEvents": "Noch keine Ereignisse protokolliert. Starten Sie eine Runde oder senden Sie eine Aktion.",
+    "noGames": "In client-registry.ts sind noch keine Minispiele registriert.",
+    "noPlayers": "Noch keine Bots oder Live-Spieler verbunden.",
+    "noPracticeView": "Dieses Plugin exportiert keine PracticeHostView-Komponente.",
+    "phaseLabel": "Phase",
+    "pinLabel": "PIN",
+    "playerHeader": "Interaktive Spielervorschau",
+    "playerRoundOver": "Runde abgeschlossen",
+    "playersConnected": "{{count}} verbunden",
+    "playersCount": "Spieler",
+    "pluginCrashTitle": "Minispiel-Ansicht abgestürzt",
+    "pluginMissing": "Client-Plugin \"{{id}}\" ist nicht in client-registry.ts registriert.",
+    "practiceCountLabel": "Simulierte Antworten gesendet",
+    "practiceHostHeader": "Host-Projektor-Vorschau (Üben)",
+    "practicePlayerHeader": "Simulierte Übungseingabe",
+    "practiceSimTitle": "Simulierter Übungsteilnehmer",
+    "previewAwards": "Auszeichnungen testen",
+    "qrDesc": "Scannen Sie diesen QR-Code oder geben Sie die PIN ein, um echte Touch-Steuerung live zu testen.",
+    "qrTitle": "Auf einem Gerät der Sandbox beitreten",
+    "removeBot": "Bot entfernen",
+    "resetSession": "Sitzung zurücksetzen",
+    "retryRender": "Erneut rendern",
+    "roundAwardsLabel": "Runden-Auszeichnungen",
+    "roundLabel": "R{{round}}",
+    "scanToJoin": "Mit einem echten Handy scannen, um Touch-UX zu testen",
+    "simCorrect": "Richtig simulieren",
+    "simWrong": "Falsch simulieren",
+    "singleBotView": "Einzelner Bot",
+    "skipRound": "Runde überspringen",
+    "splitBotView": "2 Bots teilen",
+    "startPractice": "Übung starten",
+    "startPracticeHint": "Drücken Sie „Übung starten“, um onPracticeAnswer-Ereignisse auszulösen.",
+    "startRound": "Runde starten",
+    "subtitle": "Isolierte Live-Vorschau",
+    "summaryLabel": "Rundenzusammenfassung",
+    "title": "Minispiel-Sandbox",
+    "waitingForRound": "Warten auf den Rundenstart",
+    "waitingForRoundHint": "Klicken Sie auf „Runde starten“, um die interaktive PlayerView für den ausgewählten Bot zu laden."
   }
 }

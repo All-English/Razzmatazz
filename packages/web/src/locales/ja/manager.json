@@ -13,7 +13,8 @@
   "nav": {
     "library": "ライブラリ",
     "reports": "レポート",
-    "settings": "設定"
+    "settings": "設定",
+    "sandbox": "サンドボックス"
   },
   "sidebar": {
     "allQuizzes": "すべてのクイズ",
@@ -74,7 +75,8 @@
       "hoursAgo": "{{count}}時間前",
       "yesterday": "昨日",
       "daysAgo": "{{count}}日前"
-    }
+    },
+    "easyMode": "イージーモード（複数回回答を許可）"
   },
   "trash": {
     "title": "ゴミ箱",
@@ -110,7 +112,21 @@
     "available_other": "{{count}}件のレポートがあります",
     "viewResults": "結果を表示",
     "practiceMode": "練習モード",
-    "liveMode": "対戦モード"
+    "liveMode": "対戦モード",
+    "awards": {
+      "accuracy": "正答率",
+      "minigameSource": "ミニゲーム",
+      "quizSource": "クイズ賞",
+      "quizStats": "クイズ正答率の内訳",
+      "right": "正解",
+      "title": "表彰",
+      "wrong": "不正解"
+    },
+    "tabs": {
+      "awardsAndStats": "表彰・成績",
+      "questions": "問題",
+      "rounds": "ラウンド"
+    }
   },
   "tabs": {
     "play": "プレイ",
@@ -136,5 +152,70 @@
   "editor": {
     "unsupportedScreenTitle": "非対応の画面サイズまたは向き",
     "unsupportedScreenDesc": "クイズの作成および編集を快適に行うには、デスクトップPCを使用するか、タブレットを横向きに回転させてください。"
+  },
+  "sandbox": {
+    "addBot": "ボットを追加",
+    "awardsComplete": "表彰式プレビューが終了しました",
+    "backToManager": "戻る",
+    "botsSummary": "ボット {{count}}体",
+    "botTag": "ボット",
+    "connecting": "サンドボックスルームを初期化中…",
+    "devBadge": "DEV",
+    "emptySummary": "ランキングや表彰なしでラウンドが終了しました。",
+    "eventsCount": "件のイベント",
+    "filterAll": "すべて",
+    "gamesLabel": "登録済みミニゲーム",
+    "hostHeader": "ホスト投影プレビュー",
+    "inspectorEventsTab": "イベントログ",
+    "inspectorPlayersTab": "プレイヤー & ボット",
+    "inspectorTitle": "ライブイベント・状態インスペクター",
+    "kindIntermission": "インターミッション",
+    "kindPersistent": "継続型",
+    "leaderboardLabel": "リーダーボード",
+    "liveSummary": "実機 {{count}}台",
+    "liveTag": "実機",
+    "localhostHint": "スマホから接続できるよう、localhost ではなく LAN IP アドレスで管理画面を開いてください。",
+    "modePractice": "練習",
+    "modeVersus": "対戦",
+    "nextRound": "次のラウンド",
+    "noBotsPrompt": "シミュレーション用ボットを追加すると、ここで PlayerView の操作を確認できます。",
+    "noEvents": "まだイベントはありません。ラウンドを開始するかアクションを送信してください。",
+    "noGames": "client-registry.ts にミニゲームがまだ登録されていません。",
+    "noPlayers": "まだボットや実機プレイヤーが接続されていません。",
+    "noPracticeView": "このプラグインは PracticeHostView コンポーネントをエクスポートしていません。",
+    "phaseLabel": "フェーズ",
+    "pinLabel": "PIN",
+    "playerHeader": "インタラクティブ・プレイヤープレビュー",
+    "playerRoundOver": "ラウンド終了",
+    "playersConnected": "{{count}}人接続中",
+    "playersCount": "プレイヤー",
+    "pluginCrashTitle": "ミニゲーム表示がクラッシュしました",
+    "pluginMissing": "クライアントプラグイン「{{id}}」は client-registry.ts に登録されていません。",
+    "practiceCountLabel": "送信された模擬回答数",
+    "practiceHostHeader": "ホスト投影プレビュー（練習）",
+    "practicePlayerHeader": "模擬練習入力",
+    "practiceSimTitle": "模擬練習生徒",
+    "previewAwards": "表彰をプレビュー",
+    "qrDesc": "このQRコードをスキャンするかPINを入力して、実機のタッチ操作をライブでテストできます。",
+    "qrTitle": "デバイスからサンドボックスに参加",
+    "removeBot": "ボットを削除",
+    "resetSession": "セッションをリセット",
+    "retryRender": "再描画",
+    "roundAwardsLabel": "ラウンド表彰",
+    "roundLabel": "R{{round}}",
+    "scanToJoin": "実機のスマホでスキャンしてタッチ操作を確認",
+    "simCorrect": "正解をシミュレート",
+    "simWrong": "不正解をシミュレート",
+    "singleBotView": "ボット1体",
+    "skipRound": "ラウンドをスキップ",
+    "splitBotView": "ボット2体分割",
+    "startPractice": "練習を開始",
+    "startPracticeHint": "「練習を開始」を押して onPracticeAnswer イベントを送信できます。",
+    "startRound": "ラウンド開始",
+    "subtitle": "分離されたライブプレビュー",
+    "summaryLabel": "ラウンド概要",
+    "title": "ミニゲーム・サンドボックス",
+    "waitingForRound": "ラウンド開始待ち",
+    "waitingForRoundHint": "「ラウンド開始」をクリックして、選択したボットの PlayerView を表示してください。"
   }
 }

@@ -1,0 +1,476 @@
+import { PRACTICE_MODE_TIME } from "@razzia/common/constants"
+import type {
+  GameUpdateQuestion,
+  Player,
+  Question,
+} from "@razzia/common/types/game"
+import type { SprintProgressData } from "@razzia/common/types/game/socket"
+import {
+  STATUS,
+  type Status,
+  type StatusDataMap,
+} from "@razzia/common/types/game/status"
+
+const DEFAULT_SPRINT_DURATION_SEC = 60
+const UNLOCKED_DELAY_MS = 2500
+const FAILED_RETRY_DELAY_MS = 3000
+const NEXT_QUESTION_DELAY_MS = 1000
+
+const cleanAnswerText = (value: string): string =>
+  value.toLowerCase().replace(/[\p{P}\p{S}\s]/gu, "")
+
+export const isAnswerCorrect = (
+  question: Question,
+  submittedSentence: string,
+  submittedChunks: string[],
+): boolean => {
+  if (submittedChunks.length > 0) {
+    return (
+      JSON.stringify(submittedChunks) === JSON.stringify(question.correctChunks)
+    )
+  }
+
+  return (
+    cleanAnswerText(submittedSentence) ===
+    cleanAnswerText(question.correctSentence)
+  )
+}
+
+export interface SprintConfig {
+  durationSec?: number
+  goal?: number
+  totalRounds?: number
+}
+
+export interface SprintSubmission {
+  questionIndex: number
+  submittedSentence: string
+  submittedChunks: string[]
+}
+
+export interface SprintManagerOptions {
+  getQuestions: () => Question[]
+  getPlayers: () => Player[]
+  getPlayerById: (_socketId: string) => Player | undefined
+  sendStatus: <T extends Status>(
+    _target: string,
+    _status: T,
+    _data: StatusDataMap[T],
+  ) => void
+  emitProgress: (_data: SprintProgressData) => void
+  emitWrong: (_socketId: string) => void
+  emitUpdateQuestion: (_socketId: string, _data: GameUpdateQuestion) => void
+  onQuizAttempt: (_info: {
+    player: Player
+    correct: boolean
+    points: number
+  }) => void
+  onSprintUnlocked: () => void
+}
+
+export class SprintManager {
+  private readonly opts: SprintManagerOptions
+  private readonly playerQuestionIndex = new Map<string, number>()
+  private readonly playerErrors = new Map<string, number>()
+  private readonly playerPendingNext = new Set<string>()
+  private readonly playerTimeouts = new Set<ReturnType<typeof setTimeout>>()
+
+  private countdownInterval: ReturnType<typeof setInterval> | null = null
+  private transitionTimeout: ReturnType<typeof setTimeout> | null = null
+  private runSeq = 0
+
+  private active = false
+  private roundNumber = 0
+  private totalRounds = 0
+  private durationSec = DEFAULT_SPRINT_DURATION_SEC
+  private configuredGoal: number | null = null
+  private goal = 5
+  private current = 0
+  private remainingSec = DEFAULT_SPRINT_DURATION_SEC
+  private status: SprintProgressData["status"] = "active"
+  private recentSolver: string | undefined = undefined
+
+  constructor(opts: SprintManagerOptions) {
+    this.opts = opts
+  }
+
+  configure(config: SprintConfig): void {
+    this.durationSec =
+      typeof config.durationSec === "number" &&
+      Number.isFinite(config.durationSec) &&
+      config.durationSec > 0
+        ? Math.floor(config.durationSec)
+        : DEFAULT_SPRINT_DURATION_SEC
+
+    this.configuredGoal =
+      typeof config.goal === "number" &&
+      Number.isFinite(config.goal) &&
+      config.goal > 0
+        ? Math.floor(config.goal)
+        : null
+
+    this.totalRounds =
+      typeof config.totalRounds === "number" &&
+      Number.isFinite(config.totalRounds) &&
+      config.totalRounds >= 0
+        ? Math.floor(config.totalRounds)
+        : 0
+
+    this.roundNumber = 0
+  }
+
+  isActive(): boolean {
+    return this.active
+  }
+
+  getRoundNumber(): number {
+    return this.roundNumber
+  }
+
+  getTotalRounds(): number {
+    return this.totalRounds
+  }
+
+  hasMoreRounds(): boolean {
+    return this.totalRounds === 0 || this.roundNumber < this.totalRounds
+  }
+
+  getProgress(): SprintProgressData {
+    const progress: SprintProgressData = {
+      roundNumber: this.roundNumber,
+      totalRounds: this.totalRounds,
+      current: this.current,
+      goal: this.goal,
+      remainingSec: this.remainingSec,
+      durationSec: this.durationSec,
+      status: this.status,
+    }
+
+    if (this.recentSolver !== undefined) {
+      progress.recentSolver = this.recentSolver
+    }
+
+    return progress
+  }
+
+  startNextRound(): void {
+    this.roundNumber += 1
+    this.beginSprintRound()
+  }
+
+  submit(socketId: string, submission: SprintSubmission): void {
+    if (!this.active || this.status !== "active") {
+      return
+    }
+
+    const player = this.opts.getPlayerById(socketId)
+
+    if (!player) {
+      return
+    }
+
+    if (this.playerPendingNext.has(player.clientId)) {
+      return
+    }
+
+    const questions = this.opts.getQuestions()
+
+    if (questions.length === 0) {
+      return
+    }
+
+    const qIndex = this.getPlayerQuestionIndex(player.clientId)
+
+    if (submission.questionIndex !== qIndex) {
+      return
+    }
+
+    const question = questions[qIndex]
+
+    const correct = isAnswerCorrect(
+      question,
+      submission.submittedSentence,
+      submission.submittedChunks,
+    )
+
+    if (!correct) {
+      const errors = this.playerErrors.get(player.clientId) ?? 0
+      this.playerErrors.set(player.clientId, errors + 1)
+      this.opts.onQuizAttempt({ player, correct: false, points: 0 })
+      this.opts.emitWrong(socketId)
+
+      return
+    }
+
+    const errors = this.playerErrors.get(player.clientId) ?? 0
+    const points = Math.max(200, 1000 - errors * 200)
+
+    this.playerErrors.set(player.clientId, 0)
+    player.points += points
+    this.opts.onQuizAttempt({ player, correct: true, points })
+
+    const nextIndex = (qIndex + 1) % questions.length
+    this.playerQuestionIndex.set(player.clientId, nextIndex)
+    this.current += 1
+    this.recentSolver = player.username
+
+    this.opts.sendStatus(socketId, STATUS.SHOW_RESULT, {
+      correct: true,
+      message: "game:correct",
+      points,
+      myPoints: player.points,
+      rank: 0,
+      aheadOfMe: null,
+      submittedChunks: submission.submittedChunks,
+      correctChunks: question.correctChunks,
+    })
+
+    if (this.current >= this.goal) {
+      this.handleUnlocked()
+
+      return
+    }
+
+    this.opts.emitProgress(this.getProgress())
+    this.scheduleNextQuestion(player.clientId)
+  }
+
+  skipToMinigame(): void {
+    if (!this.active) {
+      return
+    }
+
+    this.clearTimers()
+    this.runSeq += 1
+    this.status = "unlocked"
+    this.active = false
+    this.opts.emitProgress(this.getProgress())
+    this.opts.onSprintUnlocked()
+  }
+
+  sendQuestionToPlayer(player: Player): void {
+    const info = this.getQuestionStatusForPlayer(player)
+
+    if (!info) {
+      return
+    }
+
+    this.opts.emitUpdateQuestion(player.id, info.currentQuestion)
+    this.opts.sendStatus(player.id, STATUS.BUILD_SENTENCE, info.status.data)
+  }
+
+  getQuestionStatusForPlayer(player: Player): {
+    status: {
+      name: typeof STATUS.BUILD_SENTENCE
+      data: StatusDataMap[typeof STATUS.BUILD_SENTENCE]
+    }
+    currentQuestion: GameUpdateQuestion
+  } | null {
+    const questions = this.opts.getQuestions()
+
+    if (questions.length === 0) {
+      return null
+    }
+
+    const qIndex = this.getPlayerQuestionIndex(player.clientId)
+    const question = questions[qIndex]
+
+    return {
+      currentQuestion: {
+        current: qIndex + 1,
+        total: questions.length,
+      },
+      status: {
+        name: STATUS.BUILD_SENTENCE,
+        data: {
+          prompt: question.prompt,
+          scrambledChunks: question.scrambledChunks,
+          media: question.media,
+          time: PRACTICE_MODE_TIME,
+          totalPlayer: this.opts.getPlayers().length,
+          questionIndex: qIndex,
+          correctChunks: question.correctChunks,
+          sprintMode: true,
+        },
+      },
+    }
+  }
+
+  abort(): void {
+    this.clearTimers()
+    this.runSeq += 1
+    this.active = false
+    this.playerPendingNext.clear()
+  }
+
+  reset(): void {
+    this.abort()
+    this.roundNumber = 0
+    this.current = 0
+    this.goal = 5
+    this.remainingSec = this.durationSec
+    this.status = "active"
+    this.recentSolver = undefined
+    this.playerQuestionIndex.clear()
+    this.playerErrors.clear()
+  }
+
+  private getPlayerQuestionIndex(clientId: string): number {
+    const questions = this.opts.getQuestions()
+
+    if (questions.length === 0) {
+      return 0
+    }
+
+    const stored = this.playerQuestionIndex.get(clientId) ?? 0
+
+    return stored % questions.length
+  }
+
+  private computeGoal(): number {
+    if (this.configuredGoal !== null) {
+      return this.configuredGoal
+    }
+
+    return Math.max(5, this.opts.getPlayers().length * 2)
+  }
+
+  private beginSprintRound(): void {
+    this.clearTimers()
+    this.runSeq += 1
+
+    const questions = this.opts.getQuestions()
+
+    if (questions.length === 0) {
+      this.active = false
+
+      return
+    }
+
+    const runId = this.runSeq
+
+    this.active = true
+    this.goal = this.computeGoal()
+    this.current = 0
+    this.remainingSec = this.durationSec
+    this.status = "active"
+    this.recentSolver = undefined
+    this.playerPendingNext.clear()
+
+    this.opts.emitProgress(this.getProgress())
+
+    for (const player of this.opts.getPlayers()) {
+      this.sendQuestionToPlayer(player)
+    }
+
+    this.countdownInterval = setInterval(() => {
+      if (runId !== this.runSeq || !this.active || this.status !== "active") {
+        this.clearCountdown()
+
+        return
+      }
+
+      this.remainingSec = Math.max(0, this.remainingSec - 1)
+
+      if (this.remainingSec <= 0) {
+        this.handleFailed()
+
+        return
+      }
+
+      this.opts.emitProgress(this.getProgress())
+    }, 1000)
+  }
+
+  private handleUnlocked(): void {
+    this.clearTimers()
+    this.runSeq += 1
+
+    const runId = this.runSeq
+
+    this.status = "unlocked"
+    this.playerPendingNext.clear()
+    this.opts.emitProgress(this.getProgress())
+
+    this.transitionTimeout = setTimeout(() => {
+      this.transitionTimeout = null
+
+      if (runId !== this.runSeq || !this.active) {
+        return
+      }
+
+      this.active = false
+      this.clearTimers()
+      this.opts.onSprintUnlocked()
+    }, UNLOCKED_DELAY_MS)
+  }
+
+  private handleFailed(): void {
+    this.clearTimers()
+    this.runSeq += 1
+
+    const runId = this.runSeq
+
+    this.status = "failed"
+    this.playerPendingNext.clear()
+    this.opts.emitProgress(this.getProgress())
+
+    this.transitionTimeout = setTimeout(() => {
+      this.transitionTimeout = null
+
+      if (runId !== this.runSeq || !this.active) {
+        return
+      }
+
+      this.beginSprintRound()
+    }, FAILED_RETRY_DELAY_MS)
+  }
+
+  private scheduleNextQuestion(clientId: string): void {
+    const runId = this.runSeq
+    this.playerPendingNext.add(clientId)
+
+    const timeout = setTimeout(() => {
+      this.playerTimeouts.delete(timeout)
+      this.playerPendingNext.delete(clientId)
+
+      if (runId !== this.runSeq || !this.active || this.status !== "active") {
+        return
+      }
+
+      const livePlayer = this.opts
+        .getPlayers()
+        .find((entry) => entry.clientId === clientId)
+
+      if (!livePlayer) {
+        return
+      }
+
+      this.sendQuestionToPlayer(livePlayer)
+    }, NEXT_QUESTION_DELAY_MS)
+
+    this.playerTimeouts.add(timeout)
+  }
+
+  private clearCountdown(): void {
+    if (this.countdownInterval) {
+      clearInterval(this.countdownInterval)
+      this.countdownInterval = null
+    }
+  }
+
+  private clearTimers(): void {
+    this.clearCountdown()
+
+    if (this.transitionTimeout) {
+      clearTimeout(this.transitionTimeout)
+      this.transitionTimeout = null
+    }
+
+    for (const timeout of this.playerTimeouts) {
+      clearTimeout(timeout)
+    }
+
+    this.playerTimeouts.clear()
+  }
+}

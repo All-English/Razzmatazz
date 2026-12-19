@@ -72,6 +72,9 @@ export default defineConfig({
       "@razzia/common": fileURLToPath(
         new URL("../common/src", import.meta.url),
       ),
+      "@razzia/minigames": fileURLToPath(
+        new URL("../minigames/src", import.meta.url),
+      ),
       "@razzia/socket": fileURLToPath(
         new URL("../socket/src", import.meta.url),
       ),

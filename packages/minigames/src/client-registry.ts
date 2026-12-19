@@ -1,0 +1,23 @@
+import type { MinigameManifest } from "@razzia/common/types/game"
+import { templateClientPlugin } from "./games/_template/client"
+import type { MinigameClientPlugin } from "./sdk/client-types"
+
+const CLIENT_PLUGINS: MinigameClientPlugin[] = [templateClientPlugin]
+
+const CLIENT_PLUGIN_MAP = new Map<string, MinigameClientPlugin>(
+  CLIENT_PLUGINS.map((plugin) => [plugin.manifest.id, plugin]),
+)
+
+export function getClientMinigame(
+  id: string,
+): MinigameClientPlugin | undefined {
+  return CLIENT_PLUGIN_MAP.get(id)
+}
+
+export function listClientMinigameManifests(
+  includeDevOnly = false,
+): MinigameManifest[] {
+  return CLIENT_PLUGINS.map((plugin) => plugin.manifest).filter(
+    (manifest) => includeDevOnly || !manifest.devOnly,
+  )
+}

@@ -1,0 +1,1556 @@
+# Razzmatazz Mini-Game SDK Guide
+
+A practical, AI-prompt-ready guide for building classroom mini-games inside Razzmatazz (`@razzia/minigames`).
+
+You do not need a new server, a new WebSocket library, or a new Docker container to add a game. Every mini-game lives in one small folder, registers in two lines, rides Razzmatazz's existing Socket.IO connection, and ships inside the single production Docker build.
+
+---
+
+## 1. Quick Overview
+
+How a Razzmatazz mini-game works:
+
+- **One shared Socket.IO pipe**: The server runs your game inside the Node backend (`@razzia/socket`) and routes your custom events over `minigame:event`, `minigame:playerAction`, and `minigame:hostAction`. You never touch socket rooms, PIN codes, or reconnection plumbing.
+- **Equal-footing rule (critical)**: Quiz points, accuracy, and streaks **never** grant extra ammo, damage, speed boosts, or head starts inside a mini-game. Every student plays each mini-game on equal footing, while quiz stats are tracked separately and celebrated alongside mini-game awards in the end-of-session Award Ceremony.
+- **Two game lifecycles**:
+  - `kind: "intermission"` — Fresh state every round (ideal for quick 15–30 second palate cleansers and random **Party Mix** rotation).
+  - `kind: "persistent"` — Keeps `sessionState` alive across Round 1 → Round 2 → Round 3 (tug-of-war progress, team totals, running boss HP, multi-round quests) and can return whole-session awards via `getSessionAwards`.
+- **Two classroom modes**:
+  - **Versus triggers** (`supportsVersus: true`): Launched every N questions or whenever the class unlocks a **Class Sprint** goal.
+  - **Practice widget** (`supportsPractice: true`): Runs silently alongside untimed Practice Mode and updates a shared projector widget (`PracticeHostView`) whenever students answer sentences.
+- **Single Docker deploy**: The `Dockerfile` already copies `packages/minigames/package.json` and runs `pnpm build`, bundling client views into `@razzia/web` (Vite) and server plugins into `@razzia/socket/dist/index.cjs` (esbuild).
+- **Zero extra npm packages needed**: Pure TypeScript + React 19 + Tailwind CSS + HTML5 Canvas gives you almost any 2D arcade, party, vote, or co-op game without changing `pnpm-lock.yaml`.
+
+> **Naming note**: The app is **Razzmatazz**; internal workspace imports use `@razzia/common/*` and `@razzia/minigames/*`.
+
+---
+
+## 2. Folder Layout & 2-Line Registration
+
+### Step 1: Create your game folder
+
+Pick a short kebab-case ID (for example `rocket-relay`, `mystery-box`, or `boss-battle`) and create three files:
+
+```text
+packages/minigames/src/games/<your-game-id>/
+├── manifest.ts   # Metadata (id, name, icon, kind, mode flags, devOnly)
+├── server.ts     # Pure Node/TypeScript game logic (NO React, NO .tsx!)
+└── client.tsx    # React views: HostView, PlayerView, optional PracticeHostView
+```
+
+Reference implementation to copy from:
+[`packages/minigames/src/games/_template/`](packages/minigames/src/games/_template/manifest.ts) (`manifest.ts`, `server.ts`, `client.tsx`).
+
+### Step 2: Register the server plugin (2 lines)
+
+Edit [`packages/minigames/src/server-registry.ts`](packages/minigames/src/server-registry.ts) — mirror how `_template` is wired:
+
+```ts
+import type { MinigameManifest } from "@razzia/common/types/game"
+import { templateServerPlugin } from "./games/_template/server"
+// 1. Add your import:
+import { rocketRelayServerPlugin } from "./games/rocket-relay/server"
+import type { MinigameServerContext, MinigameServerPlugin } from "./sdk/types"
+
+// ...existing eraseServerPlugin helper...
+
+const SERVER_PLUGINS: Array<MinigameServerPlugin<unknown>> = [
+  eraseServerPlugin(templateServerPlugin),
+  // 2. Register with eraseServerPlugin(...):
+  eraseServerPlugin(rocketRelayServerPlugin),
+]
+```
+
+### Step 3: Register the client plugin (2 lines)
+
+Edit [`packages/minigames/src/client-registry.ts`](packages/minigames/src/client-registry.ts) — mirror how `_template` is wired:
+
+```ts
+import type { MinigameManifest } from "@razzia/common/types/game"
+import { templateClientPlugin } from "./games/_template/client"
+// 1. Add your import:
+import { rocketRelayClientPlugin } from "./games/rocket-relay/client"
+import type { MinigameClientPlugin } from "./sdk/client-types"
+
+const CLIENT_PLUGINS: MinigameClientPlugin[] = [
+  templateClientPlugin,
+  // 2. Add to the array:
+  rocketRelayClientPlugin,
+]
+```
+
+That's it! Keep `manifest.id` identical across `manifest.ts`, `server.ts`, and `client.tsx` (both registries key their `Map` by `plugin.manifest.id`).
+
+---
+
+## 3. Complete SDK Reference
+
+### Imports
+
+| Where | Import from |
+| --- | --- |
+| `manifest.ts` | `import type { MinigameManifest } from "@razzia/common/types/game"` |
+| `server.ts` | `import type { ... } from "../../sdk"` (and `assignTeams` value import from `"../../sdk"` if calling standalone) |
+| `client.tsx` | `import type { ... } from "../../sdk/client-types"` |
+
+Registry exports (used by the host app and sandbox):
+
+- `@razzia/minigames/server-registry`: `getServerMinigame(id)`, `listMinigameManifests(includeDevOnly = false)`, `getVersusMinigameIds(includeDevOnly = false)`
+- `@razzia/minigames/client-registry`: `getClientMinigame(id)`, `listClientMinigameManifests(includeDevOnly = false)`
+
+---
+
+### `MinigameManifest`
+
+Defined in `packages/common/src/types/game/index.ts`.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | Yes | Unique ID matching your folder name (e.g. `"tap-relay"`). |
+| `name` | `string` | Yes | Display name shown in the lobby, intro banner, and sandbox. |
+| `description` | `string` | Yes | One-sentence description shown to teachers and students. |
+| `icon` | `string` | Yes | Emoji or short badge string (e.g. `"🎯"`). |
+| `kind` | `"intermission" \| "persistent"` | Yes | `"intermission"` for standalone rounds; `"persistent"` when state carries across rounds. |
+| `supportsVersus` | `boolean` | Yes | If `true`, available in Versus mode (and random Party Mix when not `devOnly`). |
+| `supportsPractice` | `boolean` | Yes | If `true`, selectable as a Practice Mode live projector widget. |
+| `minPlayers` | `number` | No | Optional minimum player hint. Keep `1` so Sandbox solo testing works smoothly. |
+| `defaultDurationSec` | `number` | No | Optional default round duration hint in seconds. |
+| `devOnly` | `boolean` | No | When `true`, hidden from live classroom lobbies and only visible in `/manager/sandbox`. |
+
+---
+
+### `MinigamePlayer`
+
+Passed into server hooks, `ctx.players`, and client view props.
+
+```ts
+export interface MinigamePlayer {
+  id: string        // Current socket/session player ID (may change on reconnect)
+  clientId: string  // Stable identity across refreshes/reconnects — key scores by THIS!
+  username: string
+  connected: boolean
+  avatar?: string
+  teamId?: string
+}
+```
+
+> **Tip**: Always key persistent scores, votes, and team memberships by `player.clientId`, not `player.id`. Use `player.id` when calling `ctx.emitToPlayer(player.id, ...)`.
+
+---
+
+### `MinigameServerPlugin<TSession>`
+
+Defined in `packages/minigames/src/sdk/types.ts`.
+
+| Hook / Property | Signature | Required | When it runs |
+| --- | --- | --- | --- |
+| `manifest` | `MinigameManifest` | Yes | Metadata used by registries, lobby pickers, and intro UI. |
+| `createSessionState` | `() => TSession` | Yes | Once per game session (or sandbox reset). |
+| `onRoundStart` | `(ctx: MinigameServerContext<TSession>) => void` | Yes | Every time a round begins (Versus trigger or Sandbox Start Round). |
+| `onRoundEnd` | `(ctx: MinigameServerContext<TSession>) => void` | No | Cleanup / post-round bookkeeping after a round finishes. |
+| `onPlayerAction` | `(ctx, player: MinigamePlayer, action: MinigameAction) => void` | No | Student sends `sendAction(type, payload?)`. `action` is `{ type: string; payload?: unknown }`. |
+| `onHostAction` | `(ctx, action: MinigameAction) => void` | No | Host projector sends `sendAction(type, payload?)` (e.g. `"start-wave"`, `"reveal"`). |
+| `onPlayerJoin` | `(ctx, player: MinigamePlayer) => void` | No | A new player joins mid-session. |
+| `onPlayerLeave` | `(ctx, player: MinigamePlayer) => void` | No | A player disconnects or leaves. |
+| `onPlayerReconnect` | `(ctx, player: MinigamePlayer) => void` | No | A player refreshes or reconnects mid-round — re-send snapshot + timer to `player.id`. |
+| `onHostReconnect` | `(ctx) => void` | No | The host projector refreshes mid-round — re-send snapshot + timer via `ctx.emitToHost(...)`. |
+| `onPracticeStart` | `(ctx) => void` | No | Practice Mode begins with this game selected as the widget. |
+| `onPracticeAnswer` | `(ctx, event: PracticeAnswerEvent) => void` | No | A student submits an answer in Practice Mode. |
+| `getSessionAwards` | `(sessionState: TSession, players: MinigamePlayer[]) => MinigameAward[]` | No | Called when building session-end Award Ceremony awards. |
+
+> **Note**: There is no `onSessionEnd` hook. Use `onRoundEnd` for per-round teardown and `getSessionAwards(sessionState, players)` to return final multi-winner awards for the Award Ceremony. Timers and loops created via `ctx` are cleaned up automatically when the round ends.
+
+`PracticeAnswerEvent` shape:
+
+```ts
+export interface PracticeAnswerEvent {
+  player: MinigamePlayer
+  correct: boolean
+  questionIndex: number
+  timestamp: number
+}
+```
+
+`MinigameAction` shape (grouped into one object to satisfy the repo's `max-params: 3` lint rule):
+
+```ts
+export interface MinigameAction {
+  type: string
+  payload?: unknown
+}
+```
+
+---
+
+### `MinigameServerContext<TSession>`
+
+| Member | Signature / Type | Notes |
+| --- | --- | --- |
+| `roundNumber` | `readonly number` | 1-based round counter (`1`, `2`, `3`, ...). |
+| `players` | `readonly MinigamePlayer[]` | Current players (including bots in Sandbox). |
+| `sessionState` | `TSession` | Mutable state created by `createSessionState()`. Persists across rounds in `"persistent"` games. |
+| `emitToAll` | `(event: string, payload: unknown) => void` | Broadcasts a custom event to host + all players. |
+| `emitToHost` | `(event: string, payload: unknown) => void` | Sends only to the projector / host view. |
+| `emitToPlayer` | `(playerId: string, event: string, payload: unknown) => void` | Sends only to one player socket (`player.id`). |
+| `startLoop` | `(hz: number, onTick: (dtSec: number) => void) => () => void` | Fixed-rate server loop. `dtSec` is elapsed **seconds** (e.g. `~0.05` at `20` Hz). Returns a stop function; also auto-stopped on round end. |
+| `setTimer` | `(seconds: number, onComplete: () => void, onTick?: (remainingSec: number) => void) => () => void` | Countdown timer in seconds. Calls `onTick(remainingSec)` as it counts down and `onComplete()` at 0. Returns a cancel function; auto-cleaned up on round end. |
+| `setTimeout` | `(ms: number, fn: () => void) => () => void` | One-shot delay in milliseconds. Returns a cancel function; auto-cleaned up on round end. |
+| `assignTeams` | `(teamCount: number, names?: readonly string[]) => Record<string, MinigamePlayer[]>` | Deterministic balanced team assignment. Preserves existing valid `teamId` values across rounds and places unassigned/late-joining players on the smallest team. |
+| `endRound` | `(result: MinigameRoundResult) => void` | Ends the active round, stops timers/loops, and transitions to `MINIGAME_SUMMARY`. |
+
+> **Standalone helper**: `assignTeams(players, teamCount, names?)` is also exported from `@razzia/minigames/sdk` for pure unit tests.
+
+---
+
+### `MinigameClientPlugin` & View Props
+
+Defined in `packages/minigames/src/sdk/client-types.ts`.
+
+```ts
+export type MinigameEventHandler = (payload: unknown) => void
+
+export interface MinigameBaseViewProps {
+  players: MinigamePlayer[]
+  roundNumber: number
+  timeLeft: number | null
+  sendAction: (type: string, payload?: unknown) => void
+  onEvent: (event: string, handler: MinigameEventHandler) => () => void
+}
+
+export type MinigameHostViewProps = MinigameBaseViewProps
+
+export interface MinigamePlayerViewProps extends MinigameBaseViewProps {
+  me: MinigamePlayer
+}
+
+export type MinigamePracticeHostViewProps = MinigameBaseViewProps
+
+export interface MinigameClientPlugin {
+  manifest: MinigameManifest
+  HostView: ComponentType<MinigameHostViewProps>
+  PlayerView: ComponentType<MinigamePlayerViewProps>
+  PracticeHostView?: ComponentType<MinigamePracticeHostViewProps>
+}
+```
+
+- Always return the unsubscribe functions returned by `onEvent(...)` from your `useEffect` cleanup.
+- `HostView` is designed for the classroom projector (wide layout, readable from the back row).
+- `PlayerView` is designed for phones (portrait-friendly, big tap targets, minimal scrolling).
+- `PracticeHostView` is optional — omit it if `supportsPractice: false`, or provide it for live Practice Mode widgets.
+- The host app wraps `HostView`, `PlayerView`, and `PracticeHostView` in a React `ErrorBoundary`, so a runtime crash in your plugin will not take down the quiz.
+
+---
+
+### Awards & Multi-Winner Stats
+
+Defined in `packages/common/src/types/game/index.ts`.
+
+```ts
+export interface MinigameAwardWinner {
+  playerId: string
+  clientId: string
+  username: string
+  valueLabel: string // e.g. "42 taps", "9/10 hits", "Team Amber (120)"
+}
+
+export interface MinigameAward {
+  id: string
+  title: string          // e.g. "Top Tapper"
+  subtitle?: string      // e.g. "Most taps across the session"
+  icon: string           // e.g. "⚡"
+  winners: MinigameAwardWinner[] // Array! Supports ties and whole winning teams
+}
+
+export interface MinigameLeaderboardEntry {
+  playerId: string
+  clientId?: string
+  username: string
+  score: number
+  scoreLabel?: string
+  rank: number
+  teamId?: string
+}
+
+export interface MinigameRoundResult {
+  summaryTitle?: string
+  leaderboard?: MinigameLeaderboardEntry[]
+  awards: MinigameAward[]
+  playerStats?: Record<string, Record<string, string | number>> // keyed by clientId
+}
+```
+
+At the end of a quiz session, Razzmatazz combines quiz-side stats (`QuizPlayerStat`) with mini-game awards into `SessionAward[]`:
+
+```ts
+export interface QuizPlayerStat {
+  clientId: string
+  username: string
+  correctCount: number
+  wrongCount: number
+  points: number
+}
+
+export interface SessionAward {
+  id: string
+  source: "quiz" | "minigame"
+  gameName?: string
+  title: string
+  subtitle?: string
+  icon: string
+  winners: MinigameAwardWinner[]
+}
+```
+
+Award design tips:
+- Return **multiple** awards! Reward variety (e.g. Highest Score, Most Consistent, Biggest Comeback, Winning Team, All-Class Victory).
+- `winners` is always an array, so ties and full teams are first-class citizens — no ugly tie-breakers required.
+- Put extra per-player numbers (keyed by `clientId`) in `playerStats` for summary displays and debugging.
+
+---
+
+### Protocol Events & Statuses (for debugging in Sandbox)
+
+- `EVENTS.MINIGAME`: `minigame:list`, `minigame:data`, `minigame:event`, `minigame:playerAction`, `minigame:hostAction`, `minigame:skip`, `minigame:continue`, `minigame:launchNow`
+- `EVENTS.SPRINT`: `sprint:progress`, `sprint:submit`, `sprint:skipToMinigame`
+- `EVENTS.SANDBOX`: `sandbox:create`, `sandbox:destroy`, `sandbox:addBot`, `sandbox:removeBot`, `sandbox:botAction`, `sandbox:startRound`, `sandbox:resetSession`, `sandbox:simulatePracticeAnswer`, `sandbox:previewAwards`, `sandbox:created`, `sandbox:state`
+- New `STATUS` values: `SPRINT_PROGRESS`, `MINIGAME_INTRO`, `MINIGAME_ACTIVE`, `MINIGAME_SUMMARY`
+
+---
+
+## 4. Copy-Paste Starter Snippets
+
+All four starters below follow the repo's strict TypeScript settings (`verbatimModuleSyntax`, `erasableSyntaxOnly`, `noUnusedLocals`, `noUnusedParameters`) and `.oxlintrc.json` rules (`max-params: 3`, no semicolons, double quotes, no `any`, no `!`, no `++`, capitalized comments above lines).
+
+### Starter A: Choice / Turn / Tap Game (`intermission`, Party Mix eligible)
+
+A 15-second **Lucky Chest** pick-one intermission where every student taps A, B, or C. Fresh state every round.
+
+`packages/minigames/src/games/lucky-chest/manifest.ts`:
+
+```ts
+import type { MinigameManifest } from "@razzia/common/types/game"
+
+export const luckyChestManifest: MinigameManifest = {
+  id: "lucky-chest",
+  name: "Lucky Chest",
+  description: "Pick one of three mystery chests before time runs out!",
+  icon: "🎁",
+  kind: "intermission",
+  supportsVersus: true,
+  supportsPractice: false,
+  minPlayers: 1,
+  defaultDurationSec: 12,
+  devOnly: true,
+}
+```
+
+`packages/minigames/src/games/lucky-chest/server.ts`:
+
+```ts
+import type {
+  MinigameAward,
+  MinigameLeaderboardEntry,
+  MinigameServerContext,
+  MinigameServerPlugin,
+} from "../../sdk"
+import { luckyChestManifest } from "./manifest"
+
+const ROUND_DURATION_SEC = 12
+const CHEST_COUNT = 3
+
+interface LuckyChestSession {
+  picksByClient: Record<string, number>
+  rewards: number[]
+  lastTimeLeft: number
+}
+
+const getChestIndex = (payload: unknown): number | null => {
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    !("chest" in payload) ||
+    typeof payload.chest !== "number"
+  ) {
+    return null
+  }
+
+  const index = Math.floor(payload.chest)
+
+  if (index < 0 || index >= CHEST_COUNT) {
+    return null
+  }
+
+  return index
+}
+
+const rollRewards = (): number[] => {
+  const pool = [10, 25, 50]
+
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const temp = pool[i]
+
+    pool[i] = pool[j]
+    pool[j] = temp
+  }
+
+  return pool
+}
+
+const buildSnapshot = (ctx: MinigameServerContext<LuckyChestSession>) => ({
+  timeLeft: ctx.sessionState.lastTimeLeft,
+  pickCount: Object.keys(ctx.sessionState.picksByClient).length,
+  picksByClient: { ...ctx.sessionState.picksByClient },
+})
+
+const finishRound = (ctx: MinigameServerContext<LuckyChestSession>): void => {
+  const { players, sessionState } = ctx
+  const scored = players.map((player) => {
+    const pick = sessionState.picksByClient[player.clientId]
+    const score = pick === undefined ? 0 : (sessionState.rewards[pick] ?? 0)
+
+    return { player, score, pick }
+  })
+
+  scored.sort((left, right) => right.score - left.score)
+
+  const leaderboard: MinigameLeaderboardEntry[] = scored.map((entry, idx) => ({
+    playerId: entry.player.id,
+    clientId: entry.player.clientId,
+    username: entry.player.username,
+    score: entry.score,
+    scoreLabel: `${entry.score} coins`,
+    rank: idx + 1,
+  }))
+
+  const topScore = scored[0]?.score ?? 0
+  const awards: MinigameAward[] = []
+
+  if (topScore > 0) {
+    awards.push({
+      id: "lucky-winner",
+      title: "Treasure Hunter",
+      subtitle: "Picked the richest chest",
+      icon: "💎",
+      winners: scored
+        .filter((entry) => entry.score === topScore)
+        .map((entry) => ({
+          playerId: entry.player.id,
+          clientId: entry.player.clientId,
+          username: entry.player.username,
+          valueLabel: `${topScore} coins`,
+        })),
+    })
+  }
+
+  ctx.endRound({
+    summaryTitle: "Lucky Chest Reveal",
+    leaderboard,
+    awards,
+  })
+}
+
+export const luckyChestServerPlugin: MinigameServerPlugin<LuckyChestSession> = {
+  manifest: luckyChestManifest,
+  createSessionState: () => ({
+    picksByClient: {},
+    rewards: rollRewards(),
+    lastTimeLeft: ROUND_DURATION_SEC,
+  }),
+  onRoundStart: (ctx) => {
+    ctx.sessionState.picksByClient = {}
+    ctx.sessionState.rewards = rollRewards()
+    ctx.sessionState.lastTimeLeft = ROUND_DURATION_SEC
+    ctx.emitToAll("state", buildSnapshot(ctx))
+
+    ctx.setTimer(
+      ROUND_DURATION_SEC,
+      () => finishRound(ctx),
+      (remainingSec) => {
+        ctx.sessionState.lastTimeLeft = remainingSec
+        ctx.emitToAll("timer", { timeLeft: remainingSec })
+      },
+    )
+  },
+  onPlayerAction: (ctx, player, action) => {
+    if (action.type !== "pick") {
+      return
+    }
+
+    // Lock in each player's first valid choice for the round.
+    if (Object.hasOwn(ctx.sessionState.picksByClient, player.clientId)) {
+      return
+    }
+
+    const chest = getChestIndex(action.payload)
+
+    if (chest === null) {
+      return
+    }
+
+    ctx.sessionState.picksByClient[player.clientId] = chest
+    ctx.emitToAll("state", buildSnapshot(ctx))
+
+    // End early if every connected player has picked.
+    const everyonePicked =
+      ctx.players.length > 0 &&
+      ctx.players.every((p) =>
+        Object.hasOwn(ctx.sessionState.picksByClient, p.clientId),
+      )
+
+    if (everyonePicked) {
+      finishRound(ctx)
+    }
+  },
+  onPlayerReconnect: (ctx, player) => {
+    ctx.emitToPlayer(player.id, "state", buildSnapshot(ctx))
+  },
+  onHostReconnect: (ctx) => {
+    ctx.emitToHost("state", buildSnapshot(ctx))
+  },
+}
+```
+
+`packages/minigames/src/games/lucky-chest/client.tsx`:
+
+```tsx
+import { useEffect, useState } from "react"
+import type {
+  MinigameClientPlugin,
+  MinigameHostViewProps,
+  MinigamePlayerViewProps,
+} from "../../sdk/client-types"
+import { luckyChestManifest } from "./manifest"
+
+interface ChestSnapshot {
+  timeLeft: number
+  pickCount: number
+  picksByClient: Record<string, number>
+}
+
+const CHEST_LABELS = ["Chest A", "Chest B", "Chest C"] as const
+
+const isChestSnapshot = (payload: unknown): payload is ChestSnapshot =>
+  typeof payload === "object" &&
+  payload !== null &&
+  "picksByClient" in payload &&
+  "pickCount" in payload
+
+const useChestSnapshot = (
+  onEvent: MinigameHostViewProps["onEvent"],
+): ChestSnapshot | null => {
+  const [snapshot, setSnapshot] = useState<ChestSnapshot | null>(null)
+
+  useEffect(
+    () =>
+      onEvent("state", (payload) => {
+        if (isChestSnapshot(payload)) {
+          setSnapshot(payload)
+        }
+      }),
+    [onEvent],
+  )
+
+  return snapshot
+}
+
+const HostView = ({
+  players,
+  timeLeft,
+  onEvent,
+}: MinigameHostViewProps) => {
+  const snapshot = useChestSnapshot(onEvent)
+  const picks = snapshot?.picksByClient ?? {}
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 rounded-2xl bg-slate-900 p-6 text-white">
+      <div className="flex items-center justify-between">
+        <h2 className="text-3xl font-bold">
+          {luckyChestManifest.icon} {luckyChestManifest.name}
+        </h2>
+        <span className="text-2xl font-bold tabular-nums">
+          {Math.ceil(timeLeft ?? snapshot?.timeLeft ?? 0)}s
+        </span>
+      </div>
+      <p className="text-white/70">
+        {snapshot?.pickCount ?? 0} / {players.length} players picked
+      </p>
+      <div className="grid grid-cols-3 gap-4">
+        {CHEST_LABELS.map((label, idx) => {
+          const count = Object.values(picks).filter((p) => p === idx).length
+
+          return (
+            <div
+              key={label}
+              className="rounded-xl bg-white/10 p-6 text-center"
+            >
+              <div className="text-5xl">🎁</div>
+              <p className="mt-2 font-bold">{label}</p>
+              <p className="text-sm text-amber-300">{count} picked</p>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+const PlayerView = ({
+  me,
+  timeLeft,
+  sendAction,
+  onEvent,
+}: MinigamePlayerViewProps) => {
+  const snapshot = useChestSnapshot(onEvent)
+  const myPick = snapshot?.picksByClient[me.clientId]
+
+  return (
+    <div className="mx-auto flex w-full max-w-md flex-col gap-4 rounded-2xl bg-slate-900 p-6 text-center text-white">
+      <div className="flex items-center justify-between text-sm text-white/70">
+        <span>{me.username}</span>
+        <span className="tabular-nums">
+          {Math.ceil(timeLeft ?? snapshot?.timeLeft ?? 0)}s
+        </span>
+      </div>
+      <div className="grid gap-3">
+        {CHEST_LABELS.map((label, idx) => {
+          const selected = myPick === idx
+
+          return (
+            <button
+              key={label}
+              type="button"
+              disabled={myPick !== undefined}
+              onClick={() => sendAction("pick", { chest: idx })}
+              className={`rounded-xl px-4 py-5 text-lg font-bold transition ${
+                selected
+                  ? "bg-amber-400 text-slate-950"
+                  : "bg-white/10 hover:bg-white/20 disabled:opacity-40"
+              }`}
+            >
+              {label}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+export const luckyChestClientPlugin: MinigameClientPlugin = {
+  manifest: luckyChestManifest,
+  HostView,
+  PlayerView,
+}
+```
+
+---
+
+### Starter B: Real-Time Arcade / HTML5 Canvas Game (`20 Hz` server loop)
+
+Server runs authoritative physics at `20 Hz` using `ctx.startLoop(20, (dtSec) => ...)` and broadcasts lightweight positions. The projector renders smoothly with `<canvas>` + `requestAnimationFrame`.
+
+`packages/minigames/src/games/comet-dodge/manifest.ts`:
+
+```ts
+import type { MinigameManifest } from "@razzia/common/types/game"
+
+export const cometDodgeManifest: MinigameManifest = {
+  id: "comet-dodge",
+  name: "Comet Catch",
+  description: "Move left and right to catch falling stars!",
+  icon: "☄️",
+  kind: "intermission",
+  supportsVersus: true,
+  supportsPractice: false,
+  minPlayers: 1,
+  defaultDurationSec: 20,
+  devOnly: true,
+}
+```
+
+`packages/minigames/src/games/comet-dodge/server.ts`:
+
+```ts
+import type {
+  MinigameLeaderboardEntry,
+  MinigameServerContext,
+  MinigameServerPlugin,
+} from "../../sdk"
+import { cometDodgeManifest } from "./manifest"
+
+const ROUND_DURATION_SEC = 20
+const SERVER_HZ = 20
+const PLAYER_SPEED = 0.75
+
+interface AvatarState {
+  x: number
+  dir: -1 | 0 | 1
+  score: number
+}
+
+interface StarState {
+  id: number
+  x: number
+  y: number
+  speed: number
+}
+
+interface CometSession {
+  avatars: Record<string, AvatarState>
+  stars: StarState[]
+  nextStarId: number
+  spawnCooldown: number
+}
+
+const getDirection = (payload: unknown): -1 | 0 | 1 => {
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    !("dir" in payload)
+  ) {
+    return 0
+  }
+
+  if (payload.dir === -1 || payload.dir === 1) {
+    return payload.dir
+  }
+
+  return 0
+}
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, value))
+
+const stepWorld = (
+  ctx: MinigameServerContext<CometSession>,
+  rawDtSec: number,
+): void => {
+  // Clamp dtSec so a brief CPU hiccup never teleports stars past players.
+  const dtSec = clamp(rawDtSec, 0, 0.1)
+  const { sessionState } = ctx
+
+  sessionState.spawnCooldown -= dtSec
+
+  if (sessionState.spawnCooldown <= 0) {
+    sessionState.spawnCooldown = 0.65
+    sessionState.stars.push({
+      id: sessionState.nextStarId,
+      x: 0.08 + Math.random() * 0.84,
+      y: 0,
+      speed: 0.35 + Math.random() * 0.2,
+    })
+    sessionState.nextStarId += 1
+  }
+
+  for (const avatar of Object.values(sessionState.avatars)) {
+    avatar.x = clamp(avatar.x + avatar.dir * PLAYER_SPEED * dtSec, 0.05, 0.95)
+  }
+
+  const remaining: StarState[] = []
+
+  for (const star of sessionState.stars) {
+    star.y += star.speed * dtSec
+    let caught = false
+
+    for (const avatar of Object.values(sessionState.avatars)) {
+      if (star.y >= 0.84 && star.y <= 0.94 && Math.abs(star.x - avatar.x) < 0.07) {
+        avatar.score += 1
+        caught = true
+        break
+      }
+    }
+
+    if (!caught && star.y <= 1.05) {
+      remaining.push(star)
+    }
+  }
+
+  sessionState.stars = remaining
+}
+
+const finishRound = (ctx: MinigameServerContext<CometSession>): void => {
+  const ranked = ctx.players
+    .map((player) => ({
+      player,
+      score: ctx.sessionState.avatars[player.clientId]?.score ?? 0,
+    }))
+    .sort((left, right) => right.score - left.score)
+
+  const leaderboard: MinigameLeaderboardEntry[] = ranked.map((entry, idx) => ({
+    playerId: entry.player.id,
+    clientId: entry.player.clientId,
+    username: entry.player.username,
+    score: entry.score,
+    scoreLabel: `${entry.score} stars`,
+    rank: idx + 1,
+  }))
+
+  const topScore = ranked[0]?.score ?? 0
+
+  ctx.endRound({
+    summaryTitle: "Comet Catch Results",
+    leaderboard,
+    awards:
+      topScore > 0
+        ? [
+            {
+              id: "star-catcher",
+              title: "Star Catcher",
+              icon: "🌟",
+              winners: ranked
+                .filter((entry) => entry.score === topScore)
+                .map((entry) => ({
+                  playerId: entry.player.id,
+                  clientId: entry.player.clientId,
+                  username: entry.player.username,
+                  valueLabel: `${topScore} stars`,
+                })),
+            },
+          ]
+        : [],
+  })
+}
+
+export const cometDodgeServerPlugin: MinigameServerPlugin<CometSession> = {
+  manifest: cometDodgeManifest,
+  createSessionState: () => ({
+    avatars: {},
+    stars: [],
+    nextStarId: 1,
+    spawnCooldown: 0.2,
+  }),
+  onRoundStart: (ctx) => {
+    const avatars: Record<string, AvatarState> = {}
+
+    for (const player of ctx.players) {
+      avatars[player.clientId] = { x: 0.5, dir: 0, score: 0 }
+    }
+
+    ctx.sessionState.avatars = avatars
+    ctx.sessionState.stars = []
+    ctx.sessionState.spawnCooldown = 0.2
+
+    // 20 Hz simulation loop (dtSec is elapsed seconds).
+    ctx.startLoop(SERVER_HZ, (dtSec) => {
+      stepWorld(ctx, dtSec)
+      ctx.emitToAll("frame", {
+        avatars: ctx.sessionState.avatars,
+        stars: ctx.sessionState.stars,
+      })
+    })
+
+    ctx.setTimer(
+      ROUND_DURATION_SEC,
+      () => finishRound(ctx),
+      (remainingSec) => ctx.emitToAll("timer", { timeLeft: remainingSec }),
+    )
+  },
+  onPlayerAction: (ctx, player, action) => {
+    if (action.type !== "move") {
+      return
+    }
+
+    const existing = ctx.sessionState.avatars[player.clientId]
+
+    if (existing) {
+      existing.dir = getDirection(action.payload)
+    } else {
+      ctx.sessionState.avatars[player.clientId] = {
+        x: 0.5,
+        dir: getDirection(action.payload),
+        score: 0,
+      }
+    }
+  },
+  onPlayerReconnect: (ctx, player) => {
+    ctx.emitToPlayer(player.id, "frame", {
+      avatars: ctx.sessionState.avatars,
+      stars: ctx.sessionState.stars,
+    })
+  },
+  onHostReconnect: (ctx) => {
+    ctx.emitToHost("frame", {
+      avatars: ctx.sessionState.avatars,
+      stars: ctx.sessionState.stars,
+    })
+  },
+}
+```
+
+`packages/minigames/src/games/comet-dodge/client.tsx`:
+
+```tsx
+import { useEffect, useRef } from "react"
+import type {
+  MinigameClientPlugin,
+  MinigameHostViewProps,
+  MinigamePlayerViewProps,
+} from "../../sdk/client-types"
+import { cometDodgeManifest } from "./manifest"
+
+interface FramePayload {
+  avatars: Record<string, { x: number; score: number }>
+  stars: Array<{ id: number; x: number; y: number }>
+}
+
+const isFramePayload = (payload: unknown): payload is FramePayload =>
+  typeof payload === "object" &&
+  payload !== null &&
+  "avatars" in payload &&
+  "stars" in payload
+
+const HostView = ({
+  players,
+  timeLeft,
+  onEvent,
+}: MinigameHostViewProps) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const latestRef = useRef<FramePayload>({ avatars: {}, stars: [] })
+  const playersRef = useRef(players)
+
+  useEffect(() => {
+    playersRef.current = players
+  }, [players])
+
+  useEffect(() => {
+    const offFrame = onEvent("frame", (payload) => {
+      if (isFramePayload(payload)) {
+        latestRef.current = payload
+      }
+    })
+
+    let rafId = 0
+
+    const draw = () => {
+      const canvas = canvasRef.current
+      const context = canvas?.getContext("2d")
+
+      if (canvas && context) {
+        const { width, height } = canvas
+
+        context.fillStyle = "#0f172a"
+        context.fillRect(0, 0, width, height)
+
+        context.fillStyle = "#facc15"
+
+        for (const star of latestRef.current.stars) {
+          context.beginPath()
+          context.arc(star.x * width, star.y * height, 10, 0, Math.PI * 2)
+          context.fill()
+        }
+
+        context.textAlign = "center"
+        context.font = "bold 14px sans-serif"
+
+        for (const player of playersRef.current) {
+          const avatar = latestRef.current.avatars[player.clientId]
+
+          if (!avatar) {
+            continue
+          }
+
+          const px = avatar.x * width
+          const py = height * 0.88
+
+          context.fillStyle = "#38bdf8"
+          context.fillRect(px - 22, py - 10, 44, 20)
+          context.fillStyle = "#ffffff"
+          context.fillText(`${player.username} (${avatar.score})`, px, py - 16)
+        }
+      }
+
+      rafId = requestAnimationFrame(draw)
+    }
+
+    rafId = requestAnimationFrame(draw)
+
+    return () => {
+      offFrame()
+      cancelAnimationFrame(rafId)
+    }
+  }, [onEvent])
+
+  return (
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 rounded-2xl bg-slate-950 p-4 text-white">
+      <div className="flex items-center justify-between px-2">
+        <h2 className="text-2xl font-bold">
+          {cometDodgeManifest.icon} {cometDodgeManifest.name}
+        </h2>
+        <span className="text-2xl font-bold tabular-nums">
+          {Math.ceil(timeLeft ?? 0)}s
+        </span>
+      </div>
+      <canvas
+        ref={canvasRef}
+        width={960}
+        height={480}
+        className="w-full rounded-xl border border-white/10"
+      />
+    </div>
+  )
+}
+
+const PlayerView = ({
+  me,
+  timeLeft,
+  sendAction,
+}: MinigamePlayerViewProps) => (
+  <div className="mx-auto flex w-full max-w-md flex-col gap-6 rounded-2xl bg-slate-900 p-6 text-center text-white">
+    <div className="flex items-center justify-between text-sm text-white/70">
+      <span>{me.username}</span>
+      <span className="tabular-nums">{Math.ceil(timeLeft ?? 0)}s</span>
+    </div>
+    <div className="grid grid-cols-2 gap-4">
+      <button
+        type="button"
+        onPointerDown={() => sendAction("move", { dir: -1 })}
+        onPointerUp={() => sendAction("move", { dir: 0 })}
+        onPointerCancel={() => sendAction("move", { dir: 0 })}
+        onPointerLeave={() => sendAction("move", { dir: 0 })}
+        className="h-44 touch-none rounded-2xl bg-sky-500 text-3xl font-extrabold text-slate-950 active:bg-sky-400"
+      >
+        ◀ LEFT
+      </button>
+      <button
+        type="button"
+        onPointerDown={() => sendAction("move", { dir: 1 })}
+        onPointerUp={() => sendAction("move", { dir: 0 })}
+        onPointerCancel={() => sendAction("move", { dir: 0 })}
+        onPointerLeave={() => sendAction("move", { dir: 0 })}
+        className="h-44 touch-none rounded-2xl bg-sky-500 text-3xl font-extrabold text-slate-950 active:bg-sky-400"
+      >
+        RIGHT ▶
+      </button>
+    </div>
+  </div>
+)
+
+export const cometDodgeClientPlugin: MinigameClientPlugin = {
+  manifest: cometDodgeManifest,
+  HostView,
+  PlayerView,
+}
+```
+
+---
+
+### Starter C: Team / Co-op Game (`assignTeams` + persistent rounds)
+
+Splits the class into two balanced teams that persist across rounds (`kind: "persistent"`). Want whole-class vs. boss co-op instead? Use `ctx.assignTeams(1, ["The Class"])` and subtract damage from `sessionState.bossHp`!
+
+`packages/minigames/src/games/tug-of-war/manifest.ts`:
+
+```ts
+import type { MinigameManifest } from "@razzia/common/types/game"
+
+export const tugOfWarManifest: MinigameManifest = {
+  id: "tug-of-war",
+  name: "Rope Tug",
+  description: "Two teams pull the rope toward their side across every round!",
+  icon: "🪢",
+  kind: "persistent",
+  supportsVersus: true,
+  supportsPractice: false,
+  minPlayers: 1,
+  defaultDurationSec: 15,
+  devOnly: true,
+}
+```
+
+`packages/minigames/src/games/tug-of-war/server.ts`:
+
+```ts
+import type {
+  MinigameAward,
+  MinigamePlayer,
+  MinigameServerContext,
+  MinigameServerPlugin,
+} from "../../sdk"
+import { tugOfWarManifest } from "./manifest"
+
+const TEAM_NAMES = ["Sun Team", "Wave Team"] as const
+const ROUND_DURATION_SEC = 15
+
+interface TugSession {
+  // Negative pulls toward Sun Team; positive pulls toward Wave Team.
+  ropePosition: number
+  teamByClient: Record<string, string>
+  pullsByClient: Record<string, number>
+}
+
+const syncTeams = (ctx: MinigameServerContext<TugSession>): void => {
+  const teams = ctx.assignTeams(2, TEAM_NAMES)
+
+  for (const [teamId, members] of Object.entries(teams)) {
+    for (const member of members) {
+      ctx.sessionState.teamByClient[member.clientId] = teamId
+    }
+  }
+}
+
+const buildAwards = (
+  sessionState: TugSession,
+  players: readonly MinigamePlayer[],
+): MinigameAward[] => {
+  const awards: MinigameAward[] = []
+  const maxPulls = Math.max(
+    0,
+    ...players.map((p) => sessionState.pullsByClient[p.clientId] ?? 0),
+  )
+
+  if (maxPulls > 0) {
+    awards.push({
+      id: "strongest-puller",
+      title: "Powerhouse",
+      subtitle: "Most rope pulls in the session",
+      icon: "💪",
+      winners: players
+        .filter((p) => (sessionState.pullsByClient[p.clientId] ?? 0) === maxPulls)
+        .map((p) => ({
+          playerId: p.id,
+          clientId: p.clientId,
+          username: p.username,
+          valueLabel: `${maxPulls} pulls`,
+        })),
+    })
+  }
+
+  if (sessionState.ropePosition !== 0) {
+    const winningTeam =
+      sessionState.ropePosition < 0 ? TEAM_NAMES[0] : TEAM_NAMES[1]
+
+    awards.push({
+      id: "winning-team",
+      title: `${winningTeam} Wins!`,
+      icon: "🏆",
+      winners: players
+        .filter((p) => sessionState.teamByClient[p.clientId] === winningTeam)
+        .map((p) => ({
+          playerId: p.id,
+          clientId: p.clientId,
+          username: p.username,
+          valueLabel: winningTeam,
+        })),
+    })
+  }
+
+  return awards
+}
+
+const emitState = (ctx: MinigameServerContext<TugSession>): void => {
+  ctx.emitToAll("state", {
+    ropePosition: ctx.sessionState.ropePosition,
+    teamByClient: { ...ctx.sessionState.teamByClient },
+    pullsByClient: { ...ctx.sessionState.pullsByClient },
+  })
+}
+
+export const tugOfWarServerPlugin: MinigameServerPlugin<TugSession> = {
+  manifest: tugOfWarManifest,
+  createSessionState: () => ({
+    ropePosition: 0,
+    teamByClient: {},
+    pullsByClient: {},
+  }),
+  onRoundStart: (ctx) => {
+    syncTeams(ctx)
+    emitState(ctx)
+
+    ctx.setTimer(
+      ROUND_DURATION_SEC,
+      () => {
+        ctx.endRound({
+          summaryTitle: "Rope Tug Checkpoint",
+          awards: buildAwards(ctx.sessionState, ctx.players),
+        })
+      },
+      (remainingSec) => ctx.emitToAll("timer", { timeLeft: remainingSec }),
+    )
+  },
+  onPlayerAction: (ctx, player, action) => {
+    if (action.type !== "pull") {
+      return
+    }
+
+    const team =
+      ctx.sessionState.teamByClient[player.clientId] ?? TEAM_NAMES[0]
+    const delta = team === TEAM_NAMES[0] ? -1 : 1
+
+    ctx.sessionState.ropePosition = Math.min(
+      50,
+      Math.max(-50, ctx.sessionState.ropePosition + delta),
+    )
+    ctx.sessionState.pullsByClient[player.clientId] =
+      (ctx.sessionState.pullsByClient[player.clientId] ?? 0) + 1
+    emitState(ctx)
+  },
+  onPlayerReconnect: (ctx, player) => {
+    ctx.emitToPlayer(player.id, "state", {
+      ropePosition: ctx.sessionState.ropePosition,
+      teamByClient: { ...ctx.sessionState.teamByClient },
+      pullsByClient: { ...ctx.sessionState.pullsByClient },
+    })
+  },
+  onHostReconnect: (ctx) => emitState(ctx),
+  getSessionAwards: (sessionState, players) =>
+    buildAwards(sessionState, players),
+}
+```
+
+`packages/minigames/src/games/tug-of-war/client.tsx`:
+
+```tsx
+import { useEffect, useState } from "react"
+import type {
+  MinigameClientPlugin,
+  MinigameHostViewProps,
+  MinigamePlayerViewProps,
+} from "../../sdk/client-types"
+import { tugOfWarManifest } from "./manifest"
+
+interface TugSnapshot {
+  ropePosition: number
+  teamByClient: Record<string, string>
+  pullsByClient: Record<string, number>
+}
+
+const isTugSnapshot = (payload: unknown): payload is TugSnapshot =>
+  typeof payload === "object" &&
+  payload !== null &&
+  "ropePosition" in payload &&
+  "teamByClient" in payload
+
+const useTugSnapshot = (
+  onEvent: MinigameHostViewProps["onEvent"],
+): TugSnapshot => {
+  const [state, setState] = useState<TugSnapshot>({
+    ropePosition: 0,
+    teamByClient: {},
+    pullsByClient: {},
+  })
+
+  useEffect(
+    () =>
+      onEvent("state", (payload) => {
+        if (isTugSnapshot(payload)) {
+          setState(payload)
+        }
+      }),
+    [onEvent],
+  )
+
+  return state
+}
+
+const HostView = ({
+  roundNumber,
+  timeLeft,
+  onEvent,
+}: MinigameHostViewProps) => {
+  const state = useTugSnapshot(onEvent)
+  const knotPercent = ((state.ropePosition + 50) / 100) * 100
+
+  return (
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 rounded-2xl bg-slate-900 p-6 text-white">
+      <div className="flex items-center justify-between">
+        <h2 className="text-3xl font-bold">
+          {tugOfWarManifest.icon} {tugOfWarManifest.name} (Round {roundNumber})
+        </h2>
+        <span className="text-2xl font-bold tabular-nums">
+          {Math.ceil(timeLeft ?? 0)}s
+        </span>
+      </div>
+      <div className="flex justify-between text-lg font-bold">
+        <span className="text-amber-300">Sun Team</span>
+        <span className="text-sky-300">Wave Team</span>
+      </div>
+      <div className="relative h-6 rounded-full bg-white/15">
+        <div className="absolute top-0 bottom-0 left-1/2 w-1 bg-white/40" />
+        <div
+          className="absolute top-1/2 h-9 w-9 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-400 shadow-lg transition-all duration-75"
+          style={{ left: `${knotPercent}%` }}
+        />
+      </div>
+    </div>
+  )
+}
+
+const PlayerView = ({ me, sendAction, onEvent }: MinigamePlayerViewProps) => {
+  const state = useTugSnapshot(onEvent)
+  const myTeam = state.teamByClient[me.clientId] ?? "Sun Team"
+  const myPulls = state.pullsByClient[me.clientId] ?? 0
+  const isSun = myTeam === "Sun Team"
+
+  return (
+    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-6 rounded-2xl bg-slate-900 p-6 text-white">
+      <p className="text-sm tracking-wider text-white/70 uppercase">{myTeam}</p>
+      <button
+        type="button"
+        onClick={() => sendAction("pull")}
+        className={`h-48 w-48 rounded-full text-3xl font-extrabold text-slate-950 shadow-xl active:scale-95 ${
+          isSun ? "bg-amber-400" : "bg-sky-400"
+        }`}
+      >
+        PULL!
+      </button>
+      <p className="text-lg font-semibold tabular-nums">Your pulls: {myPulls}</p>
+    </div>
+  )
+}
+
+export const tugOfWarClientPlugin: MinigameClientPlugin = {
+  manifest: tugOfWarManifest,
+  HostView,
+  PlayerView,
+}
+```
+
+---
+
+### Starter D: Practice Mode Live Shared Projector Widget
+
+Runs silently during untimed Practice Mode. Every correct answer fuels a shared class rocket on the projector while students keep practicing at their own pace.
+
+`packages/minigames/src/games/class-rocket/manifest.ts`:
+
+```ts
+import type { MinigameManifest } from "@razzia/common/types/game"
+
+export const classRocketManifest: MinigameManifest = {
+  id: "class-rocket",
+  name: "Class Rocket",
+  description: "Every correct Practice answer fuels a shared rocket launch!",
+  icon: "🚀",
+  kind: "persistent",
+  supportsVersus: false,
+  supportsPractice: true,
+  minPlayers: 1,
+  devOnly: true,
+}
+```
+
+`packages/minigames/src/games/class-rocket/server.ts`:
+
+```ts
+import type { MinigameServerContext, MinigameServerPlugin } from "../../sdk"
+import { classRocketManifest } from "./manifest"
+
+const FUEL_GOAL = 20
+
+interface RocketSession {
+  fuel: number
+  attempts: number
+  lastPilot: string
+}
+
+const emitRocket = (ctx: MinigameServerContext<RocketSession>): void => {
+  ctx.emitToHost("rocket", {
+    fuel: ctx.sessionState.fuel,
+    goal: FUEL_GOAL,
+    attempts: ctx.sessionState.attempts,
+    lastPilot: ctx.sessionState.lastPilot,
+  })
+}
+
+export const classRocketServerPlugin: MinigameServerPlugin<RocketSession> = {
+  manifest: classRocketManifest,
+  createSessionState: () => ({ fuel: 0, attempts: 0, lastPilot: "" }),
+  // Required by interface even for Practice-only widgets.
+  onRoundStart: (ctx) => emitRocket(ctx),
+  onPracticeStart: (ctx) => {
+    ctx.sessionState.fuel = 0
+    ctx.sessionState.attempts = 0
+    ctx.sessionState.lastPilot = ""
+    emitRocket(ctx)
+  },
+  onPracticeAnswer: (ctx, event) => {
+    ctx.sessionState.attempts += 1
+
+    if (event.correct) {
+      ctx.sessionState.fuel += 1
+      ctx.sessionState.lastPilot = event.player.username
+    }
+
+    emitRocket(ctx)
+  },
+  onHostReconnect: (ctx) => emitRocket(ctx),
+}
+```
+
+`packages/minigames/src/games/class-rocket/client.tsx`:
+
+```tsx
+import { useEffect, useState } from "react"
+import type {
+  MinigameClientPlugin,
+  MinigamePracticeHostViewProps,
+} from "../../sdk/client-types"
+import { classRocketManifest } from "./manifest"
+
+interface RocketState {
+  fuel: number
+  goal: number
+  attempts: number
+  lastPilot: string
+}
+
+const isRocketState = (payload: unknown): payload is RocketState =>
+  typeof payload === "object" &&
+  payload !== null &&
+  "fuel" in payload &&
+  "goal" in payload
+
+const PracticeHostView = ({ onEvent }: MinigamePracticeHostViewProps) => {
+  const [state, setState] = useState<RocketState>({
+    fuel: 0,
+    goal: 20,
+    attempts: 0,
+    lastPilot: "",
+  })
+
+  useEffect(
+    () =>
+      onEvent("rocket", (payload) => {
+        if (isRocketState(payload)) {
+          setState(payload)
+        }
+      }),
+    [onEvent],
+  )
+
+  const percent = Math.min(100, Math.round((state.fuel / state.goal) * 100))
+
+  return (
+    <div className="flex w-full flex-col gap-3 rounded-2xl bg-slate-900 p-5 text-white shadow-lg">
+      <div className="flex items-center justify-between">
+        <h3 className="text-xl font-bold">
+          {classRocketManifest.icon} {classRocketManifest.name}
+        </h3>
+        <span className="font-bold text-emerald-300 tabular-nums">
+          {state.fuel} / {state.goal} fuel
+        </span>
+      </div>
+      <div className="h-4 overflow-hidden rounded-full bg-white/10">
+        <div
+          className="h-full rounded-full bg-emerald-400 transition-all duration-300"
+          style={{ width: `${percent}%` }}
+        />
+      </div>
+      <p className="text-sm text-white/70">
+        {state.lastPilot
+          ? `Last boost from ${state.lastPilot}`
+          : "Answer sentences to fuel the rocket!"}
+      </p>
+    </div>
+  )
+}
+
+const IdleView = () => (
+  <div className="rounded-xl bg-slate-900 p-4 text-center text-white">
+    This widget runs during Practice Mode.
+  </div>
+)
+
+export const classRocketClientPlugin: MinigameClientPlugin = {
+  manifest: classRocketManifest,
+  HostView: IdleView,
+  PlayerView: IdleView,
+  PracticeHostView,
+}
+```
+
+---
+
+## 5. Guardrails (Avoid Broken Builds)
+
+Keep these rules front and center whenever you or an AI writes a mini-game:
+
+1. **NEVER import React or `.tsx` in `server.ts` or `server-registry.ts`.**
+   The backend is bundled by `esbuild` for Node. Any `.tsx` or `react` import pulled into `server-registry.ts` breaks `pnpm build`.
+2. **NEVER call raw `setInterval` or `setTimeout` inside `server.ts`.**
+   Always use `ctx.startLoop`, `ctx.setTimer`, and `ctx.setTimeout` so loops and timers are automatically cancelled when a round ends, skipped, or destroyed in the sandbox.
+3. **Follow strict TypeScript compiler flags** (`packages/minigames/tsconfig.json`):
+   - `strict: true` and `strictNullChecks: true`
+   - `verbatimModuleSyntax: true` — use `import type` for type-only imports
+   - `erasableSyntaxOnly: true` — no TS `enum` or constructor parameter properties (use union types / `as const` objects)
+   - `noUnusedLocals: true` and `noUnusedParameters: true`
+   - `noFallthroughCasesInSwitch: true`
+4. **Follow `.oxlintrc.json` rules** (enforced by `pnpm lint`):
+   - `max-params: 3` (pass an object if a helper needs more values)
+   - `max-nested-callbacks: 3`
+   - Double quotes (`"`), no semicolons, Unix line endings
+   - No `any`, no `!` non-null assertions, no `i++` (use `i += 1`)
+   - Put comments on their own line above code, starting with a capital letter
+   - Always use `{}` around `if` / `for` bodies, and prefer `??` over `||` for nullish defaults
+5. **Always terminate rounds cleanly.**
+   Every Versus mini-game must call `ctx.endRound(...)` from a `ctx.setTimer(...)` callback or a win condition — never leave students stuck on `MINIGAME_ACTIVE`.
+6. **Validate and clamp all `action.payload` inputs on the server.**
+   Treat `action.payload` as untrusted `unknown` from student phones. Check field types with `typeof` and clamp numbers (see `getTapAmount` in `_template/server.ts`).
+7. **Support reconnects.**
+   Implement `onPlayerReconnect` (send current snapshot to `player.id`) and `onHostReconnect` (send snapshot via `ctx.emitToHost`) so a refreshed phone or projector recovers immediately.
+8. **Respect the equal-footing rule.**
+   Never read or request quiz scores, streaks, or response speed to give gameplay advantages inside a Versus mini-game.
+
+---
+
+## 6. Testing in Sandbox (`/manager/sandbox`)
+
+Build with `devOnly: true` first, then run through this checklist in `/manager/sandbox`:
+
+1. **Select your game**: Open the Manager dashboard and navigate to **Sandbox** (`/manager/sandbox`), then choose your `devOnly: true` game.
+2. **Add bots**: Spawn 4–8 bots so you can watch team balancing, crowd behavior, and tie-breaking without needing extra devices.
+3. **Inspect `HostView` + `PlayerView` side by side**: Click **Start Round** and verify the projector view and phone view both render cleanly, respond to actions, and count down properly.
+4. **Test multi-round persistence**: For `kind: "persistent"` games, play Round 1 to summary, then click **Start Round** again for Round 2 and confirm `sessionState` totals and team assignments persist. Use **Reset Session** to confirm `createSessionState()` wipes cleanly.
+5. **Simulate Practice answers**: If `supportsPractice: true`, switch to Practice mode in the Sandbox and click the simulate buttons (correct/wrong) to verify `PracticeHostView` updates live.
+6. **Preview the Award Ceremony**: Trigger **Preview Awards** to check your `MinigameAward` titles, icons, multi-winner tie layouts, and `valueLabel` formatting.
+7. **Test on a real phone**: Join the Sandbox session using the shown PIN/QR code from a real phone to check portrait layout, thumb tap targets, and scroll lock.
+8. **Watch the Event Log**: Inspect `c2s` / `s2c` events if anything looks stuck or spams too often.
+
+### Before graduating from `devOnly: true`
+
+1. Run verification from the repo root:
+   ```bash
+   pnpm lint
+   pnpm test
+   pnpm build
+   ```
+   (`pnpm build` verifies **both** the Vite web bundle and the esbuild `@razzia/socket/dist/index.cjs` server bundle.)
+2. Flip `devOnly: true` to `devOnly: false` (or delete the field) in `manifest.ts`.
+3. Re-run `pnpm build` and deploy as usual. Your game will now appear in live classroom lobbies (and Party Mix if `supportsVersus: true`).
+
+---
+
+## 7. Ready-to-Copy Vibe-Coding Prompt Template
+
+Paste this block into your AI coding assistant and fill in the bracketed fields:
+
+````text
+Build a new Razzmatazz classroom mini-game following MINIGAME_SDK.md.
+
+Game Idea:
+- ID (folder name): [e.g., volcano-hop]
+- Name & Icon: [e.g., Volcano Hop 🌋]
+- Kind: [intermission | persistent]
+- Modes: [supportsVersus: true/false, supportsPractice: true/false]
+- Round duration: [e.g., 20 seconds]
+- Core mechanic: [1-3 sentences describing what players tap/move on phones and what the projector shows]
+- Win condition & awards: [e.g., Top Survivor, Fastest Jump, Winning Team — support ties via winners[]]
+
+Rules & Constraints:
+1. Create ONLY:
+   - packages/minigames/src/games/<id>/manifest.ts
+   - packages/minigames/src/games/<id>/server.ts
+   - packages/minigames/src/games/<id>/client.tsx
+2. Register the plugin with 2 lines in:
+   - packages/minigames/src/server-registry.ts (wrap with eraseServerPlugin)
+   - packages/minigames/src/client-registry.ts
+3. Set devOnly: true so I can test it in /manager/sandbox first.
+4. Keep strict Node/React separation: NO React or .tsx imports in server.ts or server-registry.ts.
+5. Never use raw setInterval/setTimeout; only use ctx.startLoop(hz, dtSec => ...), ctx.setTimer(...), and ctx.setTimeout(...).
+6. Do NOT add any new npm dependencies; use TypeScript + React 19 + Tailwind CSS (and HTML5 Canvas if real-time).
+7. Enforce equal footing: quiz scores/streaks must NEVER affect gameplay stats or boosts.
+8. Key persistent state by player.clientId, validate/clamp unknown action.payload values on the server, always end the round via timer or win condition, and implement onPlayerReconnect + onHostReconnect.
+9. Follow strict TS flags (verbatimModuleSyntax, erasableSyntaxOnly, noUnusedLocals, noUnusedParameters) and .oxlintrc.json (max-params: 3, no semicolons, double quotes, no any, no !, no ++, capitalized comments on lines above).
+10. When finished, run: pnpm lint && pnpm test && pnpm build — and report any errors fixed.
+````

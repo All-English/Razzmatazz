@@ -1,0 +1,283 @@
+import * as AlertDialog from "@radix-ui/react-alert-dialog"
+import type { MinigameManifest } from "@razzia/common/types/game"
+import type { SandboxState } from "@razzia/common/types/game/socket"
+import { useOnClickOutside } from "@razzia/web/hooks/useOnClickOutside"
+import clsx from "clsx"
+import {
+  CheckCircle2,
+  FastForward,
+  Play,
+  Plus,
+  QrCode,
+  RotateCcw,
+  Trophy,
+  X,
+  XCircle,
+} from "lucide-react"
+import { QRCodeSVG } from "qrcode.react"
+import { useRef, useState } from "react"
+import { useTranslation } from "react-i18next"
+
+interface SandboxToolbarProps {
+  manifest: MinigameManifest | null
+  state: SandboxState | null
+  mode: "versus" | "practice"
+  onModeChange: (_nextMode: "versus" | "practice") => void
+  onStartRound: () => void
+  onSkipRound: () => void
+  onResetSession: () => void
+  onPreviewAwards: () => void
+  onAddBot: () => void
+  onSimulatePractice: (_correct: boolean) => void
+}
+
+export const SandboxToolbar = ({
+  manifest,
+  state,
+  mode,
+  onModeChange,
+  onStartRound,
+  onSkipRound,
+  onResetSession,
+  onPreviewAwards,
+  onAddBot,
+  onSimulatePractice,
+}: SandboxToolbarProps) => {
+  const { t } = useTranslation(["manager"])
+  const [qrOpen, setQrOpen] = useState(false)
+  const qrRef = useRef<HTMLDivElement>(null)
+
+  useOnClickOutside({ ref: qrRef, handler: () => setQrOpen(false) })
+
+  const origin = typeof window === "undefined" ? "" : window.location.origin
+  const isLocalhost =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1" ||
+      window.location.hostname === "[::1]")
+  const inviteCode = state?.inviteCode ?? ""
+  const joinUrl = inviteCode ? `${origin}?pin=${inviteCode}` : origin
+  const phase = state?.phase ?? "idle"
+  const isReady = state !== null
+  const isActive = phase === "active"
+  const supportsVersus = manifest?.supportsVersus ?? false
+  const supportsPractice = manifest?.supportsPractice ?? false
+  const startLabel =
+    phase === "summary" || phase === "awards"
+      ? t("manager:sandbox.nextRound", "Next Round")
+      : t("manager:sandbox.startRound", "Start Round")
+
+  return (
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-zinc-900/90 px-4 py-3 backdrop-blur-md">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center rounded-xl border border-white/10 bg-black/40 p-1">
+          <button
+            type="button"
+            disabled={!supportsVersus}
+            onClick={() => onModeChange("versus")}
+            className={clsx(
+              "rounded-lg px-3 py-1.5 text-xs font-bold transition-all",
+              mode === "versus"
+                ? "bg-primary text-white shadow"
+                : "text-zinc-400 hover:text-white",
+              !supportsVersus && "cursor-not-allowed opacity-40",
+            )}
+          >
+            {t("manager:sandbox.modeVersus", "Versus")}
+          </button>
+          <button
+            type="button"
+            disabled={!supportsPractice}
+            onClick={() => onModeChange("practice")}
+            className={clsx(
+              "rounded-lg px-3 py-1.5 text-xs font-bold transition-all",
+              mode === "practice"
+                ? "bg-emerald-500 text-white shadow"
+                : "text-zinc-400 hover:text-white",
+              !supportsPractice && "cursor-not-allowed opacity-40",
+            )}
+          >
+            {t("manager:sandbox.modePractice", "Practice")}
+          </button>
+        </div>
+
+        <div className="h-6 w-px bg-white/10" />
+
+        {mode === "versus" ? (
+          <>
+            <button
+              type="button"
+              disabled={!isReady || isActive}
+              onClick={onStartRound}
+              className="bg-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-white shadow transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Play className="size-3.5 fill-current" />
+              {startLabel}
+            </button>
+            <button
+              type="button"
+              disabled={!isReady || !isActive}
+              onClick={onSkipRound}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <FastForward className="size-3.5" />
+              {t("manager:sandbox.skipRound", "Skip Round")}
+            </button>
+            <button
+              type="button"
+              disabled={!isReady}
+              onClick={onPreviewAwards}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Trophy className="size-3.5" />
+              {t("manager:sandbox.previewAwards", "Preview Awards")}
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              disabled={!isReady || isActive}
+              onClick={onStartRound}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-white shadow transition-all hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Play className="size-3.5 fill-current" />
+              {t("manager:sandbox.startPractice", "Start Practice")}
+            </button>
+            <button
+              type="button"
+              disabled={!isReady || !isActive}
+              onClick={() => onSimulatePractice(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <CheckCircle2 className="size-3.5" />
+              {t("manager:sandbox.simCorrect", "Simulate Correct")}
+            </button>
+            <button
+              type="button"
+              disabled={!isReady || !isActive}
+              onClick={() => onSimulatePractice(false)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/30 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-200 transition-colors hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <XCircle className="size-3.5" />
+              {t("manager:sandbox.simWrong", "Simulate Wrong")}
+            </button>
+          </>
+        )}
+
+        <button
+          type="button"
+          disabled={!isReady}
+          onClick={onResetSession}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <RotateCcw className="size-3.5" />
+          {t("manager:sandbox.resetSession", "Reset Session")}
+        </button>
+
+        <button
+          type="button"
+          disabled={!isReady}
+          onClick={onAddBot}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/30 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Plus className="size-3.5" />
+          {t("manager:sandbox.addBot", "Add Bot")}
+        </button>
+      </div>
+
+      <div className="flex items-center gap-2">
+        {state && (
+          <div className="hidden items-center gap-2 rounded-xl border border-white/10 bg-black/30 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-300 sm:flex">
+            <span className="text-zinc-500 uppercase">
+              {t("manager:sandbox.phaseLabel", "Phase")}
+            </span>
+            <span className="rounded bg-white/10 px-1.5 py-0.5 text-white uppercase">
+              {phase}
+            </span>
+            <span className="text-zinc-500">•</span>
+            <span className="text-white tabular-nums">
+              {t("manager:sandbox.roundLabel", {
+                defaultValue: "R{{round}}",
+                round: state.roundNumber,
+              })}
+            </span>
+          </div>
+        )}
+
+        <AlertDialog.Root open={qrOpen} onOpenChange={setQrOpen}>
+          <AlertDialog.Trigger asChild>
+            <button
+              type="button"
+              disabled={!inviteCode}
+              className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
+              title={t(
+                "manager:sandbox.scanToJoin",
+                "Scan with a real phone to test touch UX",
+              )}
+            >
+              <QrCode className="text-primary size-4" />
+              <span className="text-[10px] tracking-wider text-zinc-300 uppercase">
+                {t("manager:sandbox.pinLabel", "PIN")}
+              </span>
+              <span className="text-primary font-mono text-sm tracking-widest">
+                {inviteCode || "----"}
+              </span>
+            </button>
+          </AlertDialog.Trigger>
+
+          <AlertDialog.Portal>
+            <AlertDialog.Overlay className="animate-fade-in fixed inset-0 z-50 bg-black/75 backdrop-blur-sm" />
+            <AlertDialog.Content
+              ref={qrRef}
+              className="animate-scale-in fixed top-1/2 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-4 rounded-3xl bg-white p-7 text-center text-gray-900 shadow-2xl"
+            >
+              <button
+                type="button"
+                onClick={() => setQrOpen(false)}
+                className="absolute -top-3 -right-3 rounded-full bg-white p-2 text-gray-700 shadow-lg transition-colors hover:bg-gray-100"
+              >
+                <X className="size-5" />
+              </button>
+
+              <AlertDialog.Title className="text-xl font-bold">
+                {t("manager:sandbox.qrTitle", "Join Sandbox on a Device")}
+              </AlertDialog.Title>
+              <AlertDialog.Description className="text-xs text-gray-500">
+                {t(
+                  "manager:sandbox.qrDesc",
+                  "Scan this QR code or enter the PIN to test real touch controls live.",
+                )}
+              </AlertDialog.Description>
+
+              <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-inner">
+                <QRCodeSVG value={joinUrl} className="size-56 sm:size-64" />
+              </div>
+
+              <div>
+                <p className="text-[11px] font-bold tracking-wider text-gray-400 uppercase">
+                  {t("manager:sandbox.pinLabel", "PIN")}
+                </p>
+                <p className="text-primary font-mono text-4xl font-black tracking-widest">
+                  {inviteCode}
+                </p>
+                <p className="mt-1 font-mono text-xs break-all text-gray-500">
+                  {joinUrl}
+                </p>
+              </div>
+
+              {isLocalhost && (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-snug text-amber-800">
+                  {t(
+                    "manager:sandbox.localhostHint",
+                    "Open the manager using your LAN IP address instead of localhost so mobile devices can connect.",
+                  )}
+                </p>
+              )}
+            </AlertDialog.Content>
+          </AlertDialog.Portal>
+        </AlertDialog.Root>
+      </div>
+    </header>
+  )
+}

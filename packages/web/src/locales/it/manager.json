@@ -13,7 +13,8 @@
   "nav": {
     "library": "Libreria",
     "reports": "Rapporti",
-    "settings": "Impostazioni"
+    "settings": "Impostazioni",
+    "sandbox": "Sandbox"
   },
   "sidebar": {
     "allQuizzes": "Tutti i quiz",
@@ -74,7 +75,8 @@
       "hoursAgo": "{{count}} h fa",
       "yesterday": "Ieri",
       "daysAgo": "{{count}} giorni fa"
-    }
+    },
+    "easyMode": "Modalità facile (Consenti più tentativi)"
   },
   "trash": {
     "title": "Cestino",
@@ -110,7 +112,21 @@
     "available_other": "{{count}} rapporti disponibili",
     "viewResults": "Visualizza risultati",
     "practiceMode": "Pratica",
-    "liveMode": "Dal vivo"
+    "liveMode": "Dal vivo",
+    "awards": {
+      "accuracy": "Precisione",
+      "minigameSource": "Minigioco",
+      "quizSource": "Premio quiz",
+      "quizStats": "Dettaglio precisione del quiz",
+      "right": "Corrette",
+      "title": "Premi",
+      "wrong": "Errate"
+    },
+    "tabs": {
+      "awardsAndStats": "Premi e statistiche",
+      "questions": "Domande",
+      "rounds": "Round"
+    }
   },
   "tabs": {
     "play": "Gioca",
@@ -136,5 +152,70 @@
   "editor": {
     "unsupportedScreenTitle": "Dimensioni o orientamento dello schermo non supportati",
     "unsupportedScreenDesc": "Per la migliore esperienza di creazione e modifica dei quiz, utilizza un computer desktop o ruota il tablet in orientamento orizzontale."
+  },
+  "sandbox": {
+    "addBot": "Aggiungi bot",
+    "awardsComplete": "Anteprima della cerimonia di premiazione terminata",
+    "backToManager": "Indietro",
+    "botsSummary": "{{count}} bot",
+    "botTag": "Bot",
+    "connecting": "Inizializzazione stanza sandbox…",
+    "devBadge": "DEV",
+    "emptySummary": "Round terminato senza voci in classifica o premi.",
+    "eventsCount": "eventi",
+    "filterAll": "Tutti",
+    "gamesLabel": "Minigiochi registrati",
+    "hostHeader": "Anteprima proiettore host",
+    "inspectorEventsTab": "Registro eventi",
+    "inspectorPlayersTab": "Giocatori e bot",
+    "inspectorTitle": "Ispettore eventi e stato dal vivo",
+    "kindIntermission": "Intermezzo",
+    "kindPersistent": "Persistente",
+    "leaderboardLabel": "Classifica",
+    "liveSummary": "{{count}} dispositivi dal vivo",
+    "liveTag": "Dal vivo",
+    "localhostHint": "Apri il pannello usando il tuo indirizzo IP LAN invece di localhost per permettere ai telefoni di connettersi.",
+    "modePractice": "Pratica",
+    "modeVersus": "Competitivo",
+    "nextRound": "Prossimo round",
+    "noBotsPrompt": "Aggiungi un bot simulato per visualizzare in anteprima i controlli di PlayerView qui.",
+    "noEvents": "Nessun evento registrato ancora. Avvia un round o invia un'azione.",
+    "noGames": "Nessun minigioco ancora registrato in client-registry.ts.",
+    "noPlayers": "Nessun bot o giocatore reale connesso ancora.",
+    "noPracticeView": "Questo plugin non esporta un componente PracticeHostView.",
+    "phaseLabel": "Fase",
+    "pinLabel": "PIN",
+    "playerHeader": "Anteprima giocatore interattiva",
+    "playerRoundOver": "Round completato",
+    "playersConnected": "{{count}} connessi",
+    "playersCount": "giocatori",
+    "pluginCrashTitle": "La vista del minigioco si è arrestata",
+    "pluginMissing": "Il plugin client \"{{id}}\" non è registrato in client-registry.ts.",
+    "practiceCountLabel": "Risposte simulate inviate",
+    "practiceHostHeader": "Anteprima proiettore host (Pratica)",
+    "practicePlayerHeader": "Input di pratica simulato",
+    "practiceSimTitle": "Studente di pratica simulato",
+    "previewAwards": "Anteprima premi",
+    "qrDesc": "Scansiona questo codice QR o inserisci il PIN per provare i comandi touch reali dal vivo.",
+    "qrTitle": "Unisciti al sandbox su un dispositivo",
+    "removeBot": "Rimuovi bot",
+    "resetSession": "Reimposta sessione",
+    "retryRender": "Riprova rendering",
+    "roundAwardsLabel": "Premi del round",
+    "roundLabel": "R{{round}}",
+    "scanToJoin": "Scansiona con un telefono reale per testare l'UX touch",
+    "simCorrect": "Simula corretta",
+    "simWrong": "Simula errata",
+    "singleBotView": "Singolo bot",
+    "skipRound": "Salta round",
+    "splitBotView": "Dividi 2 bot",
+    "startPractice": "Avvia pratica",
+    "startPracticeHint": "Premi Avvia pratica per attivare gli eventi onPracticeAnswer.",
+    "startRound": "Avvia round",
+    "subtitle": "Anteprima isolata dal vivo",
+    "summaryLabel": "Riepilogo round",
+    "title": "Sandbox minigiochi",
+    "waitingForRound": "In attesa dell'inizio del round",
+    "waitingForRoundHint": "Fai clic su Avvia round per montare la PlayerView interattiva del bot selezionato."
   }
 }

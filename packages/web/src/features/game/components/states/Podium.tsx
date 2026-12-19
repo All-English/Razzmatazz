@@ -1,4 +1,5 @@
 import type { ManagerStatusDataMap } from "@razzia/common/types/game/status"
+import AwardCeremony from "@razzia/web/features/game/components/states/AwardCeremony"
 import { SFX } from "@razzia/web/features/game/utils/constants"
 import useScreenSize from "@razzia/web/hooks/useScreenSize"
 import clsx from "clsx"
@@ -95,7 +96,10 @@ const Medal = ({ rank }: { rank: number }) => {
   )
 }
 
-const Podium = ({ data: { subject, top } }: Props) => {
+const ClassicPodium = ({
+  subject,
+  top,
+}: Pick<ManagerStatusDataMap["FINISHED"], "subject" | "top">) => {
   const apparition = usePodiumAnimation(top.length)
 
   const { width, height } = useScreenSize()
@@ -211,6 +215,16 @@ const Podium = ({ data: { subject, top } }: Props) => {
       </section>
     </>
   )
+}
+
+const Podium = ({ data: { subject, top, awards, quizStats } }: Props) => {
+  if (awards && awards.length > 0) {
+    return (
+      <AwardCeremony subject={subject} awards={awards} quizStats={quizStats} />
+    )
+  }
+
+  return <ClassicPodium subject={subject} top={top} />
 }
 
 export default Podium

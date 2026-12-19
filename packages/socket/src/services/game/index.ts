@@ -13,9 +13,14 @@ import {
   type StatusDataMap,
 } from "@razzia/common/types/game/status"
 import { saveResult } from "@razzia/socket/services/config"
+import type { MinigameAction } from "@razzia/minigames/sdk"
 import { CooldownTimer } from "@razzia/socket/services/game/cooldown-timer"
 import { PlayerManager } from "@razzia/socket/services/game/player-manager"
-import { RoundManager } from "@razzia/socket/services/game/round-manager"
+import {
+  RoundManager,
+  type RoundStartOptions,
+} from "@razzia/socket/services/game/round-manager"
+import type { SprintSubmission } from "@razzia/socket/services/game/sprint-manager"
 import Registry from "@razzia/socket/services/registry"
 import { createInviteCode } from "@razzia/socket/utils/game"
 import { v7 as uuid } from "uuid"
@@ -163,8 +168,14 @@ class Game {
   }
 
   kickPlayer(socket: Socket, playerId: string) {
+    const target = this.playerManager.findById(playerId)
+
     if (this.playerManager.kick(socket, playerId)) {
       this.playerStatus.delete(playerId)
+
+      if (target) {
+        this.round.handlePlayerLeave(target)
+      }
     }
   }
 
@@ -173,50 +184,8 @@ class Game {
   reconnectManager(socket: Socket) {
     this.clearManagerLobbyTimeout()
 
-    if (this._manager.connected) {
-      if (this._manager.id === socket.id) {
-        const status =
-          this.managerStatus ??
-          this.lastBroadcastStatus ??
-          (!this.started
-            ? {
-                name: STATUS.SHOW_ROOM,
-                data: {
-                  text: "game:waitingForPlayers",
-                  inviteCode: this.inviteCode,
-                },
-              }
-            : {
-                name: STATUS.WAIT,
-                data: { text: "game:waitingForPlayers" },
-              })
-
-        socket.emit(EVENTS.MANAGER.SUCCESS_RECONNECT, {
-          gameId: this.gameId,
-          inviteCode: this.inviteCode,
-          currentQuestion: this.round.getReconnectInfo(),
-          status,
-          players: this.playerManager.getAll(),
-          quizzId: this.quizzId,
-          mode: this.mode,
-        })
-        socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.count())
-
-        return
-      }
-
-      const oldManagerId = this._manager.id
-      this.io
-        .to(oldManagerId)
-        .emit(EVENTS.GAME.RESET, "errors:game.managerAlreadyConnected")
-      this.io.in(oldManagerId).socketsLeave(this.gameId)
-    }
-
-    socket.join(this.gameId)
-    this._manager.id = socket.id
-    this._manager.connected = true
-
-    const status =
+    const hostStatus =
+      this.round.getHostReconnectStatus() ??
       this.managerStatus ??
       this.lastBroadcastStatus ??
       (!this.started
@@ -232,19 +201,62 @@ class Game {
             data: { text: "game:waitingForPlayers" },
           })
 
+    if (this._manager.connected) {
+      if (this._manager.id === socket.id) {
+        socket.emit(EVENTS.MANAGER.SUCCESS_RECONNECT, {
+          gameId: this.gameId,
+          inviteCode: this.inviteCode,
+          currentQuestion: this.round.getReconnectInfo(),
+          status: hostStatus,
+          players: this.playerManager.getAll(),
+          quizzId: this.quizzId,
+          mode: this.mode,
+        })
+        socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.count())
+        this.syncManagerAfterReconnect(socket)
+
+        return
+      }
+
+      const oldManagerId = this._manager.id
+      this.io
+        .to(oldManagerId)
+        .emit(EVENTS.GAME.RESET, "errors:game.managerAlreadyConnected")
+      this.io.in(oldManagerId).socketsLeave(this.gameId)
+    }
+
+    socket.join(this.gameId)
+    this._manager.id = socket.id
+    this._manager.connected = true
+
     socket.emit(EVENTS.MANAGER.SUCCESS_RECONNECT, {
       gameId: this.gameId,
       inviteCode: this.inviteCode,
       currentQuestion: this.round.getReconnectInfo(),
-      status,
+      status: hostStatus,
       players: this.playerManager.getAll(),
       quizzId: this.quizzId,
       mode: this.mode,
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.count())
+    this.syncManagerAfterReconnect(socket)
 
     registry.reactivateGame(this.gameId)
     console.log(`Manager reconnected to game ${this.inviteCode}`)
+  }
+
+  private syncManagerAfterReconnect(socket: Socket) {
+    if (this.round.getMinigamePhase() === "sprint") {
+      const progress = this.round.getLastSprintProgress()
+
+      if (progress) {
+        socket.emit(EVENTS.SPRINT.PROGRESS, progress)
+      }
+    }
+
+    if (this.round.isMinigameActiveOrPractice()) {
+      this.round.handleHostReconnect()
+    }
   }
 
   reconnectPlayer(socket: Socket) {
@@ -265,7 +277,9 @@ class Game {
 
     if (player.connected) {
       if (player.id === socket.id) {
-        let status = this.playerStatus.get(socket.id) ??
+        const specialReconnect = this.round.getPlayerReconnectInfo(player)
+        let status = specialReconnect?.status ??
+          this.playerStatus.get(socket.id) ??
           this.lastBroadcastStatus ?? {
             name: STATUS.WAIT,
             data: { text: "game:waitingForPlayers" },
@@ -276,6 +290,8 @@ class Game {
 
         if (this.mode === "practice" && status.name === STATUS.SHOW_RESULT) {
           status = this.round.getPracticeNextQuestionStatus(player.username)
+          this.playerStatus.set(socket.id, status)
+        } else if (specialReconnect) {
           this.playerStatus.set(socket.id, status)
         }
 
@@ -291,11 +307,17 @@ class Game {
         socket.emit(EVENTS.PLAYER.SUCCESS_RECONNECT, {
           gameId: this.gameId,
           inviteCode: this.inviteCode,
-          currentQuestion: this.round.getReconnectInfo(player.username),
+          currentQuestion:
+            specialReconnect?.currentQuestion ??
+            this.round.getReconnectInfo(player.username),
           status,
           player: { username: player.username, points: player.points },
         })
         socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.count())
+
+        if (this.round.getMinigamePhase() === "active") {
+          this.round.handlePlayerReconnect(player)
+        }
 
         return
       }
@@ -313,7 +335,9 @@ class Game {
     this.playerManager.updateSocketId(oldSocketId, socket.id)
     player.connected = true
 
-    let status = this.playerStatus.get(oldSocketId) ??
+    const specialReconnect = this.round.getPlayerReconnectInfo(player)
+    let status = specialReconnect?.status ??
+      this.playerStatus.get(oldSocketId) ??
       this.lastBroadcastStatus ?? {
         name: STATUS.WAIT,
         data: { text: "game:waitingForPlayers" },
@@ -340,11 +364,17 @@ class Game {
     socket.emit(EVENTS.PLAYER.SUCCESS_RECONNECT, {
       gameId: this.gameId,
       inviteCode: this.inviteCode,
-      currentQuestion: this.round.getReconnectInfo(player.username),
+      currentQuestion:
+        specialReconnect?.currentQuestion ??
+        this.round.getReconnectInfo(player.username),
       status,
       player: { username: player.username, points: player.points },
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.count())
+
+    if (this.round.getMinigamePhase() === "active") {
+      this.round.handlePlayerReconnect(player)
+    }
 
     console.log(
       `Player ${player.username} reconnected to game ${this.inviteCode}`,
@@ -383,6 +413,7 @@ class Game {
 
     const removedPlayer = this.playerManager.removeByClientId(clientId)
     if (removedPlayer) {
+      this.round.handlePlayerLeave(removedPlayer)
       this.io
         .to(this._manager.id)
         .emit(EVENTS.MANAGER.REMOVE_PLAYER, removedPlayer.id)
@@ -425,14 +456,42 @@ class Game {
   async start(
     socket: Socket,
     mode: GameMode = "practice",
-    options?: {
-      shuffle?: boolean
-      startIndex?: number
-      endIndex?: number
-      easyMode?: boolean
-    },
+    options?: RoundStartOptions,
   ) {
     await this.round.start(socket, mode, options)
+  }
+
+  handleMinigamePlayerAction(socket: Socket, action: MinigameAction): void {
+    const clientId = socket.handshake.auth.clientId as string
+    this.round.handleMinigamePlayerAction(clientId, action)
+  }
+
+  handleMinigameHostAction(socket: Socket, action: MinigameAction): void {
+    if (this._manager.id !== socket.id) {
+      return
+    }
+
+    this.round.handleMinigameHostAction(action)
+  }
+
+  skipMinigame(socket: Socket): void {
+    this.round.skipMinigame(socket)
+  }
+
+  continueAfterMinigame(socket: Socket): void {
+    this.round.continueAfterMinigame(socket)
+  }
+
+  launchMinigameNow(socket: Socket, minigameId?: string): void {
+    this.round.launchMinigameNow(socket, minigameId)
+  }
+
+  sprintSubmit(socket: Socket, submission: SprintSubmission): void {
+    this.round.sprintSubmit(socket, submission)
+  }
+
+  sprintSkipToMinigame(socket: Socket): void {
+    this.round.sprintSkipToMinigame(socket)
   }
 
   submitSentence(

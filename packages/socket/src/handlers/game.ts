@@ -1,16 +1,19 @@
 import { EVENTS } from "@razzia/common/constants"
 import type { GameMode } from "@razzia/common/types/game"
 import { inviteCodeValidator } from "@razzia/common/validators/auth"
+import { listMinigameManifests } from "@razzia/minigames/server-registry"
 import type { SocketContext } from "@razzia/socket/handlers/types"
 import { getQuizz } from "@razzia/socket/services/config"
 import Game from "@razzia/socket/services/game"
 import manager from "@razzia/socket/services/manager"
 import Registry from "@razzia/socket/services/registry"
+import SandboxService from "@razzia/socket/services/sandbox"
 import { withGame } from "@razzia/socket/utils/game"
 import { isDerivationSuccessful } from "@razzia/common/utils/chunks"
 
 export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   const registry = Registry.getInstance()
+  const sandboxService = SandboxService.getInstance()
   const clientId = socket.handshake.auth.clientId as string
 
   const withManagerGame = (
@@ -69,14 +72,21 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
     }
   }
 
-
   socket.on(EVENTS.MANAGER.RECONNECT, ({ gameId }) =>
     withManagerGame(gameId, (game) => game.reconnectManager(socket)),
   )
 
-  socket.on(EVENTS.PLAYER.RECONNECT, ({ gameId }) =>
-    withGame(gameId, socket, (game) => game.reconnectPlayer(socket)),
-  )
+  socket.on(EVENTS.PLAYER.RECONNECT, ({ gameId }) => {
+    const sandbox = sandboxService.getById(gameId)
+
+    if (sandbox) {
+      sandboxService.reconnectLivePlayer(io, sandbox, socket)
+
+      return
+    }
+
+    withGame(gameId, socket, (game) => game.reconnectPlayer(socket))
+  })
 
   // @ts-expect-error - Leftover legacy fallback
   socket.on(EVENTS.GAME.RESET, () => {
@@ -124,8 +134,13 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
     }
 
     const game = registry.getGameByInviteCode(inviteCode)
+    const sandbox = game
+      ? undefined
+      : sandboxService.getByInviteCode(inviteCode)
 
-    socket.emit(EVENTS.PLAYER.CHECK_PIN_RESULT, { valid: Boolean(game) })
+    socket.emit(EVENTS.PLAYER.CHECK_PIN_RESULT, {
+      valid: Boolean(game ?? sandbox),
+    })
   })
 
   socket.on(EVENTS.PLAYER.JOIN, (inviteCode) => {
@@ -139,26 +154,59 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
 
     const game = registry.getGameByInviteCode(inviteCode)
 
-    if (!game) {
+    if (game) {
+      if (game.players.some((p) => p.clientId === clientId)) {
+        game.reconnectPlayer(socket)
+
+        return
+      }
+
+      const isRegistered = false
+
+      socket.emit(EVENTS.GAME.SUCCESS_ROOM, {
+        gameId: game.gameId,
+        isRegistered,
+      })
+
+      return
+    }
+
+    const sandbox = sandboxService.getByInviteCode(inviteCode)
+
+    if (!sandbox) {
       socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:game.notFound")
 
       return
     }
 
-    if (game.players.some((p) => p.clientId === clientId)) {
-      game.reconnectPlayer(socket)
+    if (sandbox.livePlayers.some((p) => p.clientId === clientId)) {
+      sandboxService.reconnectLivePlayer(io, sandbox, socket)
 
       return
     }
 
-    const isRegistered = false
-
-    socket.emit(EVENTS.GAME.SUCCESS_ROOM, { gameId: game.gameId, isRegistered })
+    socket.emit(EVENTS.GAME.SUCCESS_ROOM, {
+      gameId: sandbox.sandboxId,
+      isRegistered: false,
+    })
   })
 
-  socket.on(EVENTS.PLAYER.LOGIN, ({ gameId, data }) =>
-    withGame(gameId, socket, (game) => game.join(socket, data.username)),
-  )
+  socket.on(EVENTS.PLAYER.LOGIN, ({ gameId, data }) => {
+    if (gameId) {
+      const sandbox = sandboxService.getById(gameId)
+
+      if (sandbox) {
+        sandboxService.joinLivePlayer(io, sandbox, {
+          socket,
+          username: data.username,
+        })
+
+        return
+      }
+    }
+
+    withGame(gameId, socket, (game) => game.join(socket, data.username))
+  })
 
   socket.on(EVENTS.MANAGER.KICK_PLAYER, ({ gameId, playerId }) =>
     withManagerGame(gameId, (game) => game.kickPlayer(socket, playerId)),
@@ -205,6 +253,135 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
 
   socket.on(EVENTS.MANAGER.END_GAME_EARLY, ({ gameId }) =>
     withManagerGame(gameId, (game) => game.endGameEarly(socket)),
+  )
+
+  socket.on(EVENTS.MINIGAME.LIST, (data) => {
+    socket.emit(
+      EVENTS.MINIGAME.DATA,
+      listMinigameManifests(Boolean(data?.includeDevOnly)),
+    )
+  })
+
+  socket.on(EVENTS.MINIGAME.PLAYER_ACTION, ({ gameId, data }) => {
+    if (!gameId) {
+      socket.emit(EVENTS.GAME.RESET, "errors:game.notFound")
+
+      return
+    }
+
+    const game = registry.getGameById(gameId)
+
+    if (game) {
+      game.handleMinigamePlayerAction(socket, data)
+
+      return
+    }
+
+    const sandbox = sandboxService.getById(gameId)
+
+    if (sandbox) {
+      sandboxService.handlePlayerAction(sandbox, clientId, data)
+
+      return
+    }
+
+    socket.emit(EVENTS.GAME.RESET, "errors:game.notFound")
+  })
+
+  socket.on(EVENTS.MINIGAME.HOST_ACTION, ({ gameId, data }) => {
+    if (!gameId) {
+      socket.emit(EVENTS.GAME.RESET, "errors:game.notFound")
+
+      return
+    }
+
+    const game = registry.getGameById(gameId)
+
+    if (game) {
+      if (game.manager.clientId !== clientId) {
+        socket.emit(EVENTS.MANAGER.ERROR_MESSAGE, "errors:manager.unauthorized")
+
+        return
+      }
+
+      game.handleMinigameHostAction(socket, data)
+
+      return
+    }
+
+    const sandbox = sandboxService.getById(gameId)
+
+    if (sandbox) {
+      if (!sandboxService.isManager(sandbox, clientId)) {
+        socket.emit(EVENTS.MANAGER.ERROR_MESSAGE, "errors:manager.unauthorized")
+
+        return
+      }
+
+      sandboxService.syncManagerSocket(sandbox, socket)
+      sandboxService.handleHostAction(sandbox, data)
+
+      return
+    }
+
+    socket.emit(EVENTS.GAME.RESET, "errors:game.notFound")
+  })
+
+  socket.on(EVENTS.MINIGAME.SKIP, ({ gameId }) => {
+    if (!gameId) {
+      socket.emit(EVENTS.GAME.RESET, "errors:game.notFound")
+
+      return
+    }
+
+    const game = registry.getGameById(gameId)
+
+    if (game) {
+      if (game.manager.clientId !== clientId) {
+        socket.emit(EVENTS.MANAGER.ERROR_MESSAGE, "errors:manager.unauthorized")
+
+        return
+      }
+
+      game.skipMinigame(socket)
+
+      return
+    }
+
+    const sandbox = sandboxService.getById(gameId)
+
+    if (sandbox) {
+      if (!sandboxService.isManager(sandbox, clientId)) {
+        socket.emit(EVENTS.MANAGER.ERROR_MESSAGE, "errors:manager.unauthorized")
+
+        return
+      }
+
+      sandboxService.syncManagerSocket(sandbox, socket)
+      sandboxService.skipRound(io, sandbox)
+
+      return
+    }
+
+    socket.emit(EVENTS.GAME.RESET, "errors:game.notFound")
+  })
+
+  socket.on(EVENTS.MINIGAME.CONTINUE, ({ gameId }) =>
+    withManagerGame(gameId, (game) => game.continueAfterMinigame(socket)),
+  )
+
+  socket.on(EVENTS.MINIGAME.LAUNCH_NOW, ({ gameId, minigameId }) =>
+    withManagerGame(gameId, (game) =>
+      game.launchMinigameNow(socket, minigameId),
+    ),
+  )
+
+  socket.on(EVENTS.SPRINT.SUBMIT, ({ gameId, data }) =>
+    withGame(gameId, socket, (game) => game.sprintSubmit(socket, data)),
+  )
+
+  socket.on(EVENTS.SPRINT.SKIP_TO_MINIGAME, ({ gameId }) =>
+    withManagerGame(gameId, (game) => game.sprintSkipToMinigame(socket)),
   )
 
   socket.on(EVENTS.MANAGER.PLAY_AGAIN, ({ gameId }) =>
@@ -262,6 +439,14 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
 
     if (game) {
       handlePlayerLeave(game)
+
+      return
+    }
+
+    const sandbox = sandboxService.getPlayerSandbox(gameId, clientId)
+
+    if (sandbox) {
+      sandboxService.handlePlayerDisconnect(io, sandbox, socket.id)
     }
   })
 
@@ -281,6 +466,22 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
 
     if (playerGame) {
       handlePlayerLeave(playerGame)
+
+      return
+    }
+
+    const managerSandbox = sandboxService.getByManagerSocketId(socket.id)
+
+    if (managerSandbox) {
+      sandboxService.handleManagerDisconnect(io, managerSandbox)
+
+      return
+    }
+
+    const playerSandbox = sandboxService.getByPlayerSocketId(socket.id)
+
+    if (playerSandbox) {
+      sandboxService.handlePlayerDisconnect(io, playerSandbox, socket.id)
     }
   })
 }

@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './pages/__root'
 import { Route as authLayoutRouteImport } from './pages/(auth)/layout'
 import { Route as authIndexRouteImport } from './pages/(auth)/index'
 import { Route as PartyGameIdRouteImport } from './pages/party/$gameId'
+import { Route as ManagerSandboxRouteImport } from './pages/manager/sandbox'
 import { Route as ManagerConfigRouteImport } from './pages/manager/config'
 import { Route as ManagerQuizzLayoutRouteImport } from './pages/manager/quizz/layout'
 import { Route as ManagerQuizzIndexRouteImport } from './pages/manager/quizz/index'
@@ -31,6 +32,11 @@ const authIndexRoute = authIndexRouteImport.update({
 const PartyGameIdRoute = PartyGameIdRouteImport.update({
   id: '/party/$gameId',
   path: '/party/$gameId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagerSandboxRoute = ManagerSandboxRouteImport.update({
+  id: '/manager/sandbox',
+  path: '/manager/sandbox',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ManagerConfigRoute = ManagerConfigRouteImport.update({
@@ -67,6 +73,7 @@ const ManagerQuizzQuizzIdRoute = ManagerQuizzQuizzIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/manager/quizz': typeof ManagerQuizzLayoutRouteWithChildren
   '/manager/config': typeof ManagerConfigRoute
+  '/manager/sandbox': typeof ManagerSandboxRoute
   '/party/$gameId': typeof PartyGameIdRoute
   '/': typeof authIndexRoute
   '/manager/quizz/$quizzId': typeof ManagerQuizzQuizzIdRoute
@@ -76,6 +83,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/manager/config': typeof ManagerConfigRoute
+  '/manager/sandbox': typeof ManagerSandboxRoute
   '/party/$gameId': typeof PartyGameIdRoute
   '/': typeof authIndexRoute
   '/manager/quizz/$quizzId': typeof ManagerQuizzQuizzIdRoute
@@ -88,6 +96,7 @@ export interface FileRoutesById {
   '/(auth)': typeof authLayoutRouteWithChildren
   '/manager/quizz': typeof ManagerQuizzLayoutRouteWithChildren
   '/manager/config': typeof ManagerConfigRoute
+  '/manager/sandbox': typeof ManagerSandboxRoute
   '/party/$gameId': typeof PartyGameIdRoute
   '/(auth)/': typeof authIndexRoute
   '/manager/quizz/$quizzId': typeof ManagerQuizzQuizzIdRoute
@@ -100,6 +109,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/manager/quizz'
     | '/manager/config'
+    | '/manager/sandbox'
     | '/party/$gameId'
     | '/'
     | '/manager/quizz/$quizzId'
@@ -109,6 +119,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/manager/config'
+    | '/manager/sandbox'
     | '/party/$gameId'
     | '/'
     | '/manager/quizz/$quizzId'
@@ -120,6 +131,7 @@ export interface FileRouteTypes {
     | '/(auth)'
     | '/manager/quizz'
     | '/manager/config'
+    | '/manager/sandbox'
     | '/party/$gameId'
     | '/(auth)/'
     | '/manager/quizz/$quizzId'
@@ -132,6 +144,7 @@ export interface RootRouteChildren {
   authLayoutRoute: typeof authLayoutRouteWithChildren
   ManagerQuizzLayoutRoute: typeof ManagerQuizzLayoutRouteWithChildren
   ManagerConfigRoute: typeof ManagerConfigRoute
+  ManagerSandboxRoute: typeof ManagerSandboxRoute
   PartyGameIdRoute: typeof PartyGameIdRoute
   PartyManagerGameIdRoute: typeof PartyManagerGameIdRoute
 }
@@ -157,6 +170,13 @@ declare module '@tanstack/react-router' {
       path: '/party/$gameId'
       fullPath: '/party/$gameId'
       preLoaderRoute: typeof PartyGameIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/manager/sandbox': {
+      id: '/manager/sandbox'
+      path: '/manager/sandbox'
+      fullPath: '/manager/sandbox'
+      preLoaderRoute: typeof ManagerSandboxRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/manager/config': {
@@ -235,6 +255,7 @@ const rootRouteChildren: RootRouteChildren = {
   authLayoutRoute: authLayoutRouteWithChildren,
   ManagerQuizzLayoutRoute: ManagerQuizzLayoutRouteWithChildren,
   ManagerConfigRoute: ManagerConfigRoute,
+  ManagerSandboxRoute: ManagerSandboxRoute,
   PartyGameIdRoute: PartyGameIdRoute,
   PartyManagerGameIdRoute: PartyManagerGameIdRoute,
 }

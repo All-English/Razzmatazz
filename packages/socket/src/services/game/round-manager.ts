@@ -9,22 +9,40 @@ import type {
   Answer,
   GameMode,
   GameResult,
+  MinigamePlayer,
+  MinigameSessionOptions,
   Player,
   Question,
   QuestionResult,
+  QuizPlayerStat,
   Quizz,
   PracticeProgress,
   PracticeRoundResult,
   PracticePlayerRoundResult,
+  SessionAward,
 } from "@razzia/common/types/game"
-import type { Server, Socket } from "@razzia/common/types/game/socket"
+import type {
+  Server,
+  Socket,
+  SprintProgressData,
+} from "@razzia/common/types/game/socket"
 import {
   type Status,
   STATUS,
   type StatusDataMap,
 } from "@razzia/common/types/game/status"
+import type { MinigameAction } from "@razzia/minigames/sdk"
 import { CooldownTimer } from "@razzia/socket/services/game/cooldown-timer"
+import {
+  MinigameManager,
+  type MinigameRoundCompleteInfo,
+} from "@razzia/socket/services/game/minigame-manager"
 import { PlayerManager } from "@razzia/socket/services/game/player-manager"
+import {
+  isAnswerCorrect,
+  SprintManager,
+  type SprintSubmission,
+} from "@razzia/socket/services/game/sprint-manager"
 import { orderToPoint, timeToPoint } from "@razzia/socket/utils/game"
 import sleep from "@razzia/socket/utils/sleep"
 import { nanoid } from "nanoid"
@@ -52,8 +70,30 @@ export interface RoundManagerOptions {
   onGameFinished: (_result: GameResult) => void
 }
 
+export type MinigamePhase = "none" | "sprint" | "intro" | "active" | "summary"
+
+const MINIGAME_INTRO_SEC = 3
+
+const toMinigamePlayer = (player: Player): MinigamePlayer => ({
+  id: player.id,
+  clientId: player.clientId,
+  username: player.username,
+  connected: player.connected,
+  ...(player.avatar ? { avatar: player.avatar } : {}),
+})
+
+export interface RoundStartOptions {
+  shuffle?: boolean
+  startIndex?: number
+  endIndex?: number
+  easyMode?: boolean
+  minigame?: MinigameSessionOptions
+}
+
 export class RoundManager {
   private readonly opts: RoundManagerOptions
+  private readonly minigameManager: MinigameManager
+  private readonly sprintManager: SprintManager
   private started = false
   private mode: GameMode = "practice"
   private easyMode = false
@@ -63,6 +103,26 @@ export class RoundManager {
   private leaderboard: Player[] = []
   private tempOldLeaderboard: Player[] | null = null
   private questionsHistory: QuestionResult[] = []
+  private quizStats = new Map<string, QuizPlayerStat>()
+
+  // Minigame & sprint state
+  private minigameOptions: MinigameSessionOptions | null = null
+  private activePracticeMinigameId: string | null = null
+  private questionsSinceLastMinigame = 0
+  private minigamePhase: MinigamePhase = "none"
+  private usedMinigameMode = false
+  private phaseSeq = 0
+  private minigameIntroTimeout: ReturnType<typeof setTimeout> | null = null
+  private lastMinigameIntro:
+    StatusDataMap[typeof STATUS.MINIGAME_INTRO] | null = null
+  private lastMinigameSummary:
+    StatusDataMap[typeof STATUS.MINIGAME_SUMMARY] | null = null
+  private minigameActiveInfo: {
+    minigameId: string
+    name: string
+    roundNumber: number
+  } | null = null
+  private lastSprintProgress: SprintProgressData | null = null
 
   // Practice mode state
   private practiceProgress = new Map<string, number>() // username -> completed count
@@ -79,6 +139,52 @@ export class RoundManager {
   constructor(opts: RoundManagerOptions) {
     this.opts = opts
     this.originalQuizz = JSON.parse(JSON.stringify(opts.quizz))
+
+    this.minigameManager = new MinigameManager({
+      emitPacketToAll: (packet) => {
+        this.opts.io.to(this.opts.gameId).emit(EVENTS.MINIGAME.EVENT, packet)
+      },
+      emitPacketToHost: (packet) => {
+        this.opts.io
+          .to(this.opts.getManagerId())
+          .emit(EVENTS.MINIGAME.EVENT, packet)
+      },
+      emitPacketToPlayer: (playerId, packet) => {
+        this.opts.io.to(playerId).emit(EVENTS.MINIGAME.EVENT, packet)
+      },
+      getPlayers: () => this.opts.players.getAll().map(toMinigamePlayer),
+      onRoundComplete: (info) => this.handleMinigameRoundComplete(info),
+      onError: (message) => {
+        this.opts.io
+          .to(this.opts.getManagerId())
+          .emit(EVENTS.MANAGER.ERROR_MESSAGE, message)
+      },
+    })
+
+    this.sprintManager = new SprintManager({
+      getQuestions: () => this.opts.quizz.questions,
+      getPlayers: () => this.opts.players.getAll(),
+      getPlayerById: (socketId) => this.opts.players.findById(socketId),
+      sendStatus: (target, status, data) =>
+        this.opts.send(target, status, data),
+      emitProgress: (data) => {
+        this.lastSprintProgress = data
+        this.opts.send(this.opts.getManagerId(), STATUS.SPRINT_PROGRESS, data)
+        this.opts.io.to(this.opts.gameId).emit(EVENTS.SPRINT.PROGRESS, data)
+      },
+      emitWrong: (socketId) => {
+        this.opts.io.to(socketId).emit(EVENTS.GAME.PRACTICE_WRONG)
+      },
+      emitUpdateQuestion: (socketId, data) => {
+        this.opts.io.to(socketId).emit(EVENTS.GAME.UPDATE_QUESTION, data)
+      },
+      onQuizAttempt: ({ player, correct, points }) => {
+        this.recordQuizStat(player, correct, points)
+      },
+      onSprintUnlocked: () => {
+        this.handleSprintUnlocked()
+      },
+    })
   }
 
   updateQuizz(quizz: Quizz): void {
@@ -111,6 +217,200 @@ export class RoundManager {
     }
   }
 
+  getMinigamePhase(): MinigamePhase {
+    return this.minigamePhase
+  }
+
+  getLastSprintProgress(): SprintProgressData | null {
+    return this.lastSprintProgress
+  }
+
+  isMinigameActiveOrPractice(): boolean {
+    return this.minigameManager.isActive()
+  }
+
+  getHostReconnectStatus(): {
+    name: Status
+    data: StatusDataMap[Status]
+  } | null {
+    if (this.minigamePhase === "sprint") {
+      return {
+        name: STATUS.SPRINT_PROGRESS,
+        data: this.lastSprintProgress ?? this.sprintManager.getProgress(),
+      }
+    }
+
+    if (this.minigamePhase === "intro" && this.lastMinigameIntro) {
+      return {
+        name: STATUS.MINIGAME_INTRO,
+        data: this.lastMinigameIntro,
+      }
+    }
+
+    if (this.minigamePhase === "active" && this.minigameActiveInfo) {
+      return {
+        name: STATUS.MINIGAME_ACTIVE,
+        data: {
+          ...this.minigameActiveInfo,
+          players: this.minigameManager.getCurrentPlayers(),
+        },
+      }
+    }
+
+    if (this.minigamePhase === "summary" && this.lastMinigameSummary) {
+      return {
+        name: STATUS.MINIGAME_SUMMARY,
+        data: this.lastMinigameSummary,
+      }
+    }
+
+    return null
+  }
+
+  getPlayerReconnectInfo(player: Player): {
+    status: { name: Status; data: StatusDataMap[Status] }
+    currentQuestion: { current: number; total: number }
+  } | null {
+    if (this.minigamePhase === "sprint") {
+      return this.sprintManager.getQuestionStatusForPlayer(player)
+    }
+
+    if (this.minigamePhase === "intro" && this.lastMinigameIntro) {
+      return {
+        status: { name: STATUS.MINIGAME_INTRO, data: this.lastMinigameIntro },
+        currentQuestion: this.getReconnectInfo(player.username),
+      }
+    }
+
+    if (this.minigamePhase === "active" && this.minigameActiveInfo) {
+      return {
+        status: {
+          name: STATUS.MINIGAME_ACTIVE,
+          data: {
+            ...this.minigameActiveInfo,
+            players: this.minigameManager.getCurrentPlayers(),
+          },
+        },
+        currentQuestion: this.getReconnectInfo(player.username),
+      }
+    }
+
+    if (this.minigamePhase === "summary" && this.lastMinigameSummary) {
+      return {
+        status: {
+          name: STATUS.MINIGAME_SUMMARY,
+          data: this.lastMinigameSummary,
+        },
+        currentQuestion: this.getReconnectInfo(player.username),
+      }
+    }
+
+    return null
+  }
+
+  handleMinigamePlayerAction(clientId: string, action: MinigameAction): void {
+    this.minigameManager.handlePlayerAction(clientId, action)
+  }
+
+  handleMinigameHostAction(action: MinigameAction): void {
+    this.minigameManager.handleHostAction(action)
+  }
+
+  handlePlayerReconnect(player: Player): void {
+    this.minigameManager.handlePlayerReconnect(toMinigamePlayer(player))
+  }
+
+  handleHostReconnect(): void {
+    this.minigameManager.handleHostReconnect()
+  }
+
+  handlePlayerLeave(player: Player): void {
+    this.minigameManager.handlePlayerLeave(toMinigamePlayer(player))
+  }
+
+  skipMinigame(socket: Socket): void {
+    if (socket.id !== this.opts.getManagerId()) {
+      return
+    }
+
+    if (this.minigamePhase === "intro") {
+      this.clearMinigameIntroTimeout()
+      this.phaseSeq += 1
+      this.advanceAfterMinigame()
+
+      return
+    }
+
+    if (this.minigamePhase === "active") {
+      this.minigameManager.skipRound()
+      this.advanceAfterMinigame()
+
+      return
+    }
+
+    if (this.minigamePhase === "summary") {
+      this.advanceAfterMinigame()
+    }
+  }
+
+  continueAfterMinigame(socket: Socket): void {
+    if (socket.id !== this.opts.getManagerId()) {
+      return
+    }
+
+    if (this.minigamePhase !== "summary") {
+      return
+    }
+
+    this.advanceAfterMinigame()
+  }
+
+  launchMinigameNow(socket: Socket, minigameId?: string): void {
+    if (
+      !this.started ||
+      this.mode !== "versus" ||
+      socket.id !== this.opts.getManagerId()
+    ) {
+      return
+    }
+
+    if (this.minigamePhase !== "none" && this.minigamePhase !== "summary") {
+      return
+    }
+
+    this.opts.cooldown.abort()
+    this.questionsSinceLastMinigame = 0
+    this.usedMinigameMode = true
+
+    const fallbackSelection =
+      this.minigameOptions?.selection &&
+      this.minigameOptions.selection !== "none"
+        ? this.minigameOptions.selection
+        : "random"
+
+    this.launchMinigame(minigameId ?? fallbackSelection)
+  }
+
+  sprintSubmit(socket: Socket, submission: SprintSubmission): void {
+    if (!this.started || this.minigamePhase !== "sprint") {
+      return
+    }
+
+    this.sprintManager.submit(socket.id, submission)
+  }
+
+  sprintSkipToMinigame(socket: Socket): void {
+    if (
+      !this.started ||
+      this.minigamePhase !== "sprint" ||
+      socket.id !== this.opts.getManagerId()
+    ) {
+      return
+    }
+
+    this.sprintManager.skipToMinigame()
+  }
+
   reset(): void {
     this.started = false
     this.mode = "practice"
@@ -121,6 +421,21 @@ export class RoundManager {
     this.leaderboard = []
     this.tempOldLeaderboard = null
     this.questionsHistory = []
+    this.quizStats.clear()
+
+    this.clearMinigameIntroTimeout()
+    this.phaseSeq += 1
+    this.sprintManager.reset()
+    this.minigameManager.resetSession()
+    this.minigameOptions = null
+    this.activePracticeMinigameId = null
+    this.questionsSinceLastMinigame = 0
+    this.minigamePhase = "none"
+    this.usedMinigameMode = false
+    this.lastMinigameIntro = null
+    this.lastMinigameSummary = null
+    this.minigameActiveInfo = null
+    this.lastSprintProgress = null
 
     this.practiceProgress.clear()
     this.practiceStartTimes.clear()
@@ -136,12 +451,7 @@ export class RoundManager {
   async start(
     socket: Socket,
     mode: GameMode = "practice",
-    options?: {
-      shuffle?: boolean
-      startIndex?: number
-      endIndex?: number
-      easyMode?: boolean
-    },
+    options?: RoundStartOptions,
   ): Promise<void> {
     if (this.opts.getManagerId() !== socket.id) {
       return
@@ -193,6 +503,11 @@ export class RoundManager {
     this.started = true
     this.mode = mode
     this.easyMode = options?.easyMode ?? false
+    this.minigameOptions = options?.minigame ?? null
+    this.usedMinigameMode =
+      mode === "versus" &&
+      Boolean(options?.minigame && options.minigame.selection !== "none")
+    this.questionsSinceLastMinigame = 0
 
     this.opts.broadcast(STATUS.SHOW_START, {
       time: 3,
@@ -201,11 +516,24 @@ export class RoundManager {
 
     await sleep(3)
 
+    if (!this.started) {
+      return
+    }
+
     if (mode === "practice") {
       this.startPracticeMode()
+    } else if (
+      this.minigameOptions?.trigger === "class-sprint" &&
+      this.minigameOptions.selection !== "none"
+    ) {
+      this.startClassSprint()
     } else {
       this.opts.io.to(this.opts.gameId).emit(EVENTS.GAME.START_COOLDOWN)
       await this.opts.cooldown.start(3)
+
+      if (!this.started || this.minigamePhase !== "none") {
+        return
+      }
 
       void this.newQuestion()
     }
@@ -239,7 +567,7 @@ export class RoundManager {
 
     await sleep(question.cooldown)
 
-    if (!this.started) {
+    if (!this.started || this.minigamePhase !== "none") {
       return
     }
 
@@ -258,7 +586,7 @@ export class RoundManager {
 
     await this.opts.cooldown.start(question.time)
 
-    if (!this.started) {
+    if (!this.started || this.minigamePhase !== "none") {
       return
     }
 
@@ -285,15 +613,12 @@ export class RoundManager {
           (a) => a.playerId === player.id,
         )
 
-        const cleanStr = (s: string) =>
-          s.toLowerCase().replace(/[\p{P}\p{S}\s]/gu, "")
         const isCorrect = playerAnswer
-          ? playerAnswer.submittedChunks &&
-            playerAnswer.submittedChunks.length > 0
-            ? JSON.stringify(playerAnswer.submittedChunks) ===
-              JSON.stringify(question.correctChunks)
-            : cleanStr(playerAnswer.submittedSentence) ===
-              cleanStr(question.correctSentence)
+          ? isAnswerCorrect(
+              question,
+              playerAnswer.submittedSentence,
+              playerAnswer.submittedChunks,
+            )
           : false
 
         if (isCorrect) {
@@ -302,6 +627,12 @@ export class RoundManager {
 
         const points =
           playerAnswer && isCorrect ? Math.round(playerAnswer.points) : 0
+
+        if (isCorrect) {
+          this.recordQuizStat(player, true, points)
+        } else if (playerAnswer) {
+          this.recordQuizStat(player, false, 0)
+        }
 
         player.points += points
         player.streak = isCorrect ? player.streak + 1 : 0
@@ -355,6 +686,7 @@ export class RoundManager {
     this.leaderboard = sortedPlayers
     this.tempOldLeaderboard = oldLeaderboard
     this.playersAnswers = []
+    this.questionsSinceLastMinigame += 1
   }
 
   submitSentence(
@@ -374,15 +706,14 @@ export class RoundManager {
     }
 
     if (this.easyMode) {
-      const cleanStr = (s: string) =>
-        s.toLowerCase().replace(/[\p{P}\p{S}\s]/gu, "")
-      const isCorrect =
-        submittedChunks && submittedChunks.length > 0
-          ? JSON.stringify(submittedChunks) ===
-            JSON.stringify(question.correctChunks)
-          : cleanStr(submittedSentence) === cleanStr(question.correctSentence)
+      const isCorrect = isAnswerCorrect(
+        question,
+        submittedSentence,
+        submittedChunks,
+      )
 
       if (!isCorrect) {
+        this.recordQuizStat(player, false, 0)
         socket.emit(EVENTS.GAME.PRACTICE_WRONG)
         return
       }
@@ -429,7 +760,24 @@ export class RoundManager {
       return
     }
 
+    if (this.minigamePhase !== "none") {
+      return
+    }
+
     if (!this.opts.quizz.questions[this.currentQuestion + 1]) {
+      return
+    }
+
+    const everyN = this.minigameOptions?.everyNQuestions ?? 2
+
+    if (
+      this.minigameOptions?.trigger === "every-n-questions" &&
+      this.minigameOptions.selection !== "none" &&
+      this.questionsSinceLastMinigame >= everyN
+    ) {
+      this.questionsSinceLastMinigame = 0
+      this.launchMinigame(this.minigameOptions.selection)
+
       return
     }
 
@@ -454,34 +802,7 @@ export class RoundManager {
       this.currentQuestion + 1 === this.opts.quizz.questions.length
 
     if (isLastRound) {
-      this.started = false
-
-      const top = this.leaderboard.slice(0, 3)
-
-      this.opts.onGameFinished({
-        id: `${Date.now()}-${nanoid(8)}`,
-        subject: this.opts.quizz.subject,
-        date: new Date().toISOString(),
-        players: this.leaderboard.map((player, index) => ({
-          username: player.username,
-          points: player.points,
-          rank: index + 1,
-        })),
-        questions: this.questionsHistory,
-      })
-
-      this.opts.send(this.opts.getManagerId(), STATUS.FINISHED, {
-        subject: this.opts.quizz.subject,
-        top,
-      })
-
-      this.leaderboard.forEach((player, index) => {
-        this.opts.send(player.id, STATUS.FINISHED, {
-          subject: this.opts.quizz.subject,
-          top,
-          rank: index + 1,
-        })
-      })
+      this.finishGame()
 
       return
     }
@@ -530,6 +851,19 @@ export class RoundManager {
         questionIndex: 0,
         correctChunks: firstQuestion.correctChunks,
       })
+    }
+
+    // Start optional live practice minigame projector before emitting progress
+    this.activePracticeMinigameId = null
+
+    if (this.minigameOptions?.practiceMinigameId) {
+      const started = this.minigameManager.startPractice(
+        this.minigameOptions.practiceMinigameId,
+      )
+
+      if (started) {
+        this.activePracticeMinigameId = started.minigameId
+      }
     }
 
     // Send practice progress to manager
@@ -604,14 +938,24 @@ export class RoundManager {
       return
     }
 
-    const cleanStr = (s: string) =>
-      s.toLowerCase().replace(/[\p{P}\p{S}\s]/gu, "")
-    const isCorrect =
-      submittedChunks && submittedChunks.length > 0
-        ? JSON.stringify(submittedChunks) ===
-          JSON.stringify(question.correctChunks)
-        : cleanStr(submittedSentence) === cleanStr(question.correctSentence)
+    const isCorrect = isAnswerCorrect(
+      question,
+      submittedSentence,
+      submittedChunks,
+    )
     const currentCompleted = this.practiceProgress.get(player.username) ?? 0
+
+    if (
+      this.minigameManager.getMode() === "practice" &&
+      ((isCorrect && questionIndex === currentCompleted) || !isCorrect)
+    ) {
+      this.minigameManager.handlePracticeAnswer({
+        player: toMinigamePlayer(player),
+        correct: isCorrect,
+        questionIndex,
+        timestamp: Date.now(),
+      })
+    }
 
     // Only advance if correct and this is their current question
     if (isCorrect && questionIndex === currentCompleted) {
@@ -711,6 +1055,10 @@ export class RoundManager {
         this.practiceProgress.set(player.username, 0)
         this.practiceStartTimes.set(player.username, Date.now())
         this.practiceErrors.set(player.username, 0)
+
+        if (this.minigameManager.getMode() === "practice") {
+          this.minigameManager.handlePlayerJoin(toMinigamePlayer(player))
+        }
       }
 
       const firstQuestion = this.opts.quizz.questions[0]
@@ -732,6 +1080,23 @@ export class RoundManager {
 
         this.emitPracticeProgress()
       }
+    } else if (this.minigamePhase === "sprint") {
+      const player = this.opts.players.findById(socket.id)
+
+      if (player) {
+        this.sprintManager.sendQuestionToPlayer(player)
+      }
+    } else if (this.minigamePhase === "active" && this.minigameActiveInfo) {
+      const player = this.opts.players.findById(socket.id)
+
+      if (player) {
+        this.minigameManager.handlePlayerJoin(toMinigamePlayer(player))
+      }
+
+      this.opts.send(socket.id, STATUS.MINIGAME_ACTIVE, {
+        ...this.minigameActiveInfo,
+        players: this.minigameManager.getCurrentPlayers(),
+      })
     } else {
       this.opts.io.to(socket.id).emit(EVENTS.GAME.UPDATE_QUESTION, {
         current: this.currentQuestion + 1,
@@ -758,35 +1123,317 @@ export class RoundManager {
       return
     }
 
+    this.finishGame()
+  }
+
+  private recordQuizStat(
+    player: Player,
+    correct: boolean,
+    points: number,
+  ): void {
+    let stat = this.quizStats.get(player.clientId)
+
+    if (!stat) {
+      stat = {
+        clientId: player.clientId,
+        username: player.username,
+        correctCount: 0,
+        wrongCount: 0,
+        points: 0,
+      }
+      this.quizStats.set(player.clientId, stat)
+    }
+
+    stat.username = player.username
+
+    if (correct) {
+      stat.correctCount += 1
+      stat.points += points
+    } else {
+      stat.wrongCount += 1
+    }
+  }
+
+  private buildQuizChampionAward(): SessionAward | null {
+    let maxCorrect = 0
+
+    for (const stat of this.quizStats.values()) {
+      if (stat.correctCount > maxCorrect) {
+        maxCorrect = stat.correctCount
+      }
+    }
+
+    if (maxCorrect <= 0) {
+      return null
+    }
+
+    const winners = Array.from(this.quizStats.values())
+      .filter((stat) => stat.correctCount === maxCorrect)
+      .map((stat) => ({
+        playerId:
+          this.opts.players.findByClientId(stat.clientId)?.id ?? stat.clientId,
+        clientId: stat.clientId,
+        username: stat.username,
+        valueLabel: `${stat.correctCount} correct`,
+      }))
+
+    return {
+      id: "quiz:champion",
+      source: "quiz",
+      title: "Quiz Champion",
+      subtitle: "Most correct quiz answers",
+      icon: "🏆",
+      winners,
+    }
+  }
+
+  private finishGame(): void {
     this.started = false
     this.opts.cooldown.abort()
+    this.clearMinigameIntroTimeout()
+    this.phaseSeq += 1
+    this.sprintManager.abort()
 
-    const top = this.leaderboard.slice(0, 3)
+    if (this.minigameManager.isActive()) {
+      this.minigameManager.skipRound()
+    }
+
+    this.minigamePhase = "none"
+    this.lastMinigameIntro = null
+    this.lastMinigameSummary = null
+    this.minigameActiveInfo = null
+    this.lastSprintProgress = null
+
+    const finalLeaderboard =
+      this.leaderboard.length > 0
+        ? this.leaderboard
+        : [...this.opts.players.getAll()].sort((a, b) => b.points - a.points)
+
+    const top = finalLeaderboard.slice(0, 3)
+    const includeSessionAwards =
+      this.usedMinigameMode || this.minigameManager.hasPlayedAny()
+
+    if (!includeSessionAwards) {
+      this.opts.onGameFinished({
+        id: `${Date.now()}-${nanoid(8)}`,
+        subject: this.opts.quizz.subject,
+        date: new Date().toISOString(),
+        players: finalLeaderboard.map((player, index) => ({
+          username: player.username,
+          points: player.points,
+          rank: index + 1,
+        })),
+        questions: this.questionsHistory,
+      })
+
+      this.opts.send(this.opts.getManagerId(), STATUS.FINISHED, {
+        subject: this.opts.quizz.subject,
+        top,
+      })
+
+      finalLeaderboard.forEach((player, index) => {
+        this.opts.send(player.id, STATUS.FINISHED, {
+          subject: this.opts.quizz.subject,
+          top,
+          rank: index + 1,
+        })
+      })
+
+      return
+    }
+
+    const finalized = this.minigameManager.finalizeSession()
+    const quizChampion = this.buildQuizChampionAward()
+    const awards = quizChampion
+      ? [...finalized.awards, quizChampion]
+      : finalized.awards
+    const quizStats = Array.from(this.quizStats.values())
 
     this.opts.onGameFinished({
       id: `${Date.now()}-${nanoid(8)}`,
       subject: this.opts.quizz.subject,
       date: new Date().toISOString(),
-      players: this.leaderboard.map((player, index) => ({
+      players: finalLeaderboard.map((player, index) => ({
         username: player.username,
         points: player.points,
         rank: index + 1,
       })),
       questions: this.questionsHistory,
+      quizStats,
+      awards,
     })
 
     this.opts.send(this.opts.getManagerId(), STATUS.FINISHED, {
       subject: this.opts.quizz.subject,
       top,
+      quizStats,
+      awards,
+      playerStats: finalized.playerStats,
     })
 
-    this.leaderboard.forEach((player, index) => {
+    finalLeaderboard.forEach((player, index) => {
       this.opts.send(player.id, STATUS.FINISHED, {
         subject: this.opts.quizz.subject,
         top,
         rank: index + 1,
+        quizStats,
+        awards,
+        playerStats: finalized.playerStats,
       })
     })
+  }
+
+  private startClassSprint(): void {
+    this.sprintManager.configure({
+      durationSec: this.minigameOptions?.sprintDurationSec,
+      goal: this.minigameOptions?.sprintGoal,
+      totalRounds: this.minigameOptions?.totalRounds ?? 0,
+    })
+    this.minigamePhase = "sprint"
+    this.sprintManager.startNextRound()
+  }
+
+  private handleSprintUnlocked(): void {
+    if (!this.started) {
+      return
+    }
+
+    this.launchMinigame(this.minigameOptions?.selection ?? "random")
+  }
+
+  private launchMinigame(selection: string): void {
+    const minigameId = this.minigameManager.pickNextMinigameId(selection)
+
+    if (!minigameId) {
+      this.advanceAfterMinigame()
+
+      return
+    }
+
+    const plugin = this.minigameManager.resolvePlugin(minigameId)
+
+    if (!plugin) {
+      this.advanceAfterMinigame()
+
+      return
+    }
+
+    this.clearMinigameIntroTimeout()
+    this.phaseSeq += 1
+
+    const seq = this.phaseSeq
+    const roundNumber = this.minigameManager.getNextRoundNumber()
+    const introData: StatusDataMap[typeof STATUS.MINIGAME_INTRO] = {
+      minigameId: plugin.manifest.id,
+      name: plugin.manifest.name,
+      icon: plugin.manifest.icon,
+      description: plugin.manifest.description,
+      roundNumber,
+      countdownSec: MINIGAME_INTRO_SEC,
+    }
+
+    this.minigamePhase = "intro"
+    this.lastMinigameIntro = introData
+    this.lastMinigameSummary = null
+    this.minigameActiveInfo = null
+    this.usedMinigameMode = true
+
+    this.opts.broadcast(STATUS.MINIGAME_INTRO, introData)
+
+    this.minigameIntroTimeout = setTimeout(() => {
+      this.minigameIntroTimeout = null
+
+      if (
+        seq !== this.phaseSeq ||
+        !this.started ||
+        this.minigamePhase !== "intro"
+      ) {
+        return
+      }
+
+      const started = this.minigameManager.startRound(
+        plugin.manifest.id,
+        roundNumber,
+      )
+
+      if (!started) {
+        this.advanceAfterMinigame()
+
+        return
+      }
+
+      this.minigamePhase = "active"
+      this.lastMinigameIntro = null
+      this.minigameActiveInfo = {
+        minigameId: started.minigameId,
+        name: started.name,
+        roundNumber: started.roundNumber,
+      }
+
+      this.opts.broadcast(STATUS.MINIGAME_ACTIVE, {
+        minigameId: started.minigameId,
+        name: started.name,
+        roundNumber: started.roundNumber,
+        players: started.players,
+      })
+    }, MINIGAME_INTRO_SEC * 1000)
+  }
+
+  private handleMinigameRoundComplete(info: MinigameRoundCompleteInfo): void {
+    if (!this.started) {
+      return
+    }
+
+    const summaryData: StatusDataMap[typeof STATUS.MINIGAME_SUMMARY] = {
+      minigameId: info.minigameId,
+      name: info.name,
+      roundNumber: info.roundNumber,
+      result: info.result,
+    }
+
+    this.minigamePhase = "summary"
+    this.minigameActiveInfo = null
+    this.lastMinigameSummary = summaryData
+
+    this.opts.broadcast(STATUS.MINIGAME_SUMMARY, summaryData)
+  }
+
+  private advanceAfterMinigame(): void {
+    this.clearMinigameIntroTimeout()
+    this.phaseSeq += 1
+    this.minigamePhase = "none"
+    this.lastMinigameIntro = null
+    this.lastMinigameSummary = null
+    this.minigameActiveInfo = null
+
+    if (!this.started) {
+      return
+    }
+
+    if (this.minigameOptions?.trigger === "class-sprint") {
+      if (this.sprintManager.hasMoreRounds()) {
+        this.minigamePhase = "sprint"
+        this.sprintManager.startNextRound()
+      } else {
+        this.finishGame()
+      }
+
+      return
+    }
+
+    if (this.opts.quizz.questions[this.currentQuestion + 1]) {
+      this.currentQuestion += 1
+      void this.newQuestion()
+    } else {
+      this.finishGame()
+    }
+  }
+
+  private clearMinigameIntroTimeout(): void {
+    if (this.minigameIntroTimeout) {
+      clearTimeout(this.minigameIntroTimeout)
+      this.minigameIntroTimeout = null
+    }
   }
 
   private emitPracticeProgress(): void {
@@ -801,18 +1448,20 @@ export class RoundManager {
       practiceRound: player.practiceRound ?? 1,
     }))
 
-    // Send via STATUS machine so the manager enters/stays on PracticeDashboard view
-    this.opts.send(this.opts.getManagerId(), STATUS.PRACTICE_PROGRESS, {
+    const payload = {
       students,
       subject: this.opts.quizz.subject,
-    })
+      ...(this.activePracticeMinigameId
+        ? { practiceMinigameId: this.activePracticeMinigameId }
+        : {}),
+    }
+
+    // Send via STATUS machine so the manager enters/stays on PracticeDashboard view
+    this.opts.send(this.opts.getManagerId(), STATUS.PRACTICE_PROGRESS, payload)
     // Also emit as a side-channel event so PracticeDashboard can update its local state without remounting
     this.opts.io
       .to(this.opts.getManagerId())
-      .emit(EVENTS.MANAGER.PRACTICE_PROGRESS, {
-        students,
-        subject: this.opts.quizz.subject,
-      })
+      .emit(EVENTS.MANAGER.PRACTICE_PROGRESS, payload)
   }
 
   getPracticeResults(): PracticeRoundResult[] {

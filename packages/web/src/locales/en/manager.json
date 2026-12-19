@@ -13,7 +13,8 @@
   "nav": {
     "library": "Library",
     "reports": "Reports",
-    "settings": "Settings"
+    "settings": "Settings",
+    "sandbox": "Sandbox"
   },
   "sidebar": {
     "allQuizzes": "All Quizzes",
@@ -111,7 +112,21 @@
     "available_other": "{{count}} reports available",
     "viewResults": "View Results",
     "practiceMode": "Practice",
-    "liveMode": "Live"
+    "liveMode": "Live",
+    "awards": {
+      "accuracy": "Accuracy",
+      "minigameSource": "Mini-Game",
+      "quizSource": "Quiz Award",
+      "quizStats": "Quiz Accuracy Breakdown",
+      "right": "Right",
+      "title": "Awards",
+      "wrong": "Wrong"
+    },
+    "tabs": {
+      "awardsAndStats": "Awards & Stats",
+      "questions": "Questions",
+      "rounds": "Rounds"
+    }
   },
   "tabs": {
     "play": "Play",
@@ -137,5 +152,70 @@
   "editor": {
     "unsupportedScreenTitle": "Screen Size or Orientation Unsupported",
     "unsupportedScreenDesc": "For the best quiz creation and editing experience, please use a desktop computer or rotate your tablet to landscape orientation."
+  },
+  "sandbox": {
+    "addBot": "Add Bot",
+    "awardsComplete": "Award ceremony preview finished",
+    "backToManager": "Back",
+    "botsSummary": "{{count}} bots",
+    "botTag": "Bot",
+    "connecting": "Initializing sandbox room…",
+    "devBadge": "DEV",
+    "emptySummary": "Round ended with no leaderboard entries or awards.",
+    "eventsCount": "events",
+    "filterAll": "All",
+    "gamesLabel": "Registered Mini-Games",
+    "hostHeader": "Host Projector Preview",
+    "inspectorEventsTab": "Event Log",
+    "inspectorPlayersTab": "Players & Bots",
+    "inspectorTitle": "Live Event & State Inspector",
+    "kindIntermission": "Intermission",
+    "kindPersistent": "Persistent",
+    "leaderboardLabel": "Leaderboard",
+    "liveSummary": "{{count}} live devices",
+    "liveTag": "Live",
+    "localhostHint": "Open the manager using your LAN IP address instead of localhost so mobile devices can connect.",
+    "modePractice": "Practice",
+    "modeVersus": "Versus",
+    "nextRound": "Next Round",
+    "noBotsPrompt": "Add a simulated bot to preview PlayerView controls here.",
+    "noEvents": "No events logged yet. Start a round or send an action.",
+    "noGames": "No mini-games are registered in client-registry.ts yet.",
+    "noPlayers": "No bots or live players connected yet.",
+    "noPracticeView": "This plugin does not export a PracticeHostView component.",
+    "phaseLabel": "Phase",
+    "pinLabel": "PIN",
+    "playerHeader": "Interactive Player Preview",
+    "playerRoundOver": "Round Complete",
+    "playersConnected": "{{count}} connected",
+    "playersCount": "players",
+    "pluginCrashTitle": "Mini-game view crashed",
+    "pluginMissing": "Client plugin \"{{id}}\" is not registered in client-registry.ts.",
+    "practiceCountLabel": "Simulated answers submitted",
+    "practiceHostHeader": "Host Projector Preview (Practice)",
+    "practicePlayerHeader": "Simulated Practice Input",
+    "practiceSimTitle": "Simulated Practice Student",
+    "previewAwards": "Preview Awards",
+    "qrDesc": "Scan this QR code or enter the PIN to test real touch controls live.",
+    "qrTitle": "Join Sandbox on a Device",
+    "removeBot": "Remove bot",
+    "resetSession": "Reset Session",
+    "retryRender": "Retry Render",
+    "roundAwardsLabel": "Round Awards",
+    "roundLabel": "R{{round}}",
+    "scanToJoin": "Scan with a real phone to test touch UX",
+    "simCorrect": "Simulate Correct",
+    "simWrong": "Simulate Wrong",
+    "singleBotView": "Single Bot",
+    "skipRound": "Skip Round",
+    "splitBotView": "Split 2 Bots",
+    "startPractice": "Start Practice",
+    "startPracticeHint": "Press Start Practice to trigger onPracticeAnswer events.",
+    "startRound": "Start Round",
+    "subtitle": "Isolated live preview",
+    "summaryLabel": "Round Summary",
+    "title": "Mini-Game Sandbox",
+    "waitingForRound": "Waiting for the round to start",
+    "waitingForRoundHint": "Click Start Round to mount the interactive PlayerView for your selected bot."
   }
 }
