@@ -16,13 +16,13 @@
   },
   "devDependencies": {
     "@stylistic/eslint-plugin": "latest",
-    "dotenv-cli": "^11.0.0",
+    "dotenv-cli": "^11.1.0",
     "oxlint": "latest",
     "oxlint-tsgolint": "^0.23.0",
-    "prettier": "^3.9.4",
-    "prettier-plugin-tailwindcss": "^0.8.0",
+    "prettier": "^3.10.3",
+    "prettier-plugin-tailwindcss": "^0.8.1",
     "typescript": "^6.0.3",
     "vite-tsconfig-paths": "^6.1.1",
-    "vitest": "^4.1.9"
+    "vitest": "^4.1.12"
   }
 }

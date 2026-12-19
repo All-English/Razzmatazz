@@ -1,5 +1,5 @@
 # ---- BASE ----
-FROM node:26-alpine AS base
+FROM node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f AS base
 RUN npm install -g pnpm
 
 # ---- BUILDER ----
@@ -19,14 +19,16 @@ COPY . .
 RUN pnpm build
 
 # ---- RUNNER ----
-FROM alpine:3.24.1 AS runner
+FROM cgr.dev/chainguard/wolfi-base@sha256:b703df354bf5476e0acc2480d13de2fd91515d2fb817820ccadc7bc5585917d0 AS runner
 
-RUN apk add --no-cache nginx nodejs supervisor
+RUN sed -i "s/=.*//" /etc/apk/world \
+    && apk upgrade --no-cache \
+    && apk add --no-cache nginx-mainline nodejs-26 s6 su-exec \
+    && mkdir -p /run/nginx /var/lib/nginx/tmp /var/log/nginx
 
-COPY docker/nginx.conf /etc/nginx/http.d/default.conf
-COPY docker/supervisord.conf /etc/supervisord.conf
-COPY docker/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+COPY docker/nginx.conf /etc/nginx/nginx.conf
+COPY --chmod=755 docker/s6 /etc/s6
+COPY --chmod=755 docker/entrypoint.sh /entrypoint.sh
 
 COPY --from=builder /app/packages/web/dist /app/web
 COPY --from=builder /app/packages/socket/dist/index.cjs /app/socket/index.cjs
@@ -34,4 +36,4 @@ COPY --from=builder /app/packages/socket/dist/index.cjs /app/socket/index.cjs
 EXPOSE 3000
 
 ENTRYPOINT ["/entrypoint.sh"]
-CMD ["supervisord", "-c", "/etc/supervisord.conf"]
+CMD ["s6-svscan", "/etc/s6"]

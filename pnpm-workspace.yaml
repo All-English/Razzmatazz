@@ -7,5 +7,5 @@ allowBuilds:
   oxlint-tsgolint: true
   sharp: true
 
-minimumReleaseAge: 10080
+minimumReleaseAge: 4320
 blockExoticSubdeps: true

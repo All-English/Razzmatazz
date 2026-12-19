@@ -11,6 +11,8 @@ services:
     environment:
       - MANAGER_PASSWORD=${MANAGER_PASSWORD:-PASSWORD}
     # - APP_DOMAIN=https://razzmatazz.example.com
+    # - PUID=1000
+    # - PGID=1000
 
 
 volumes:
