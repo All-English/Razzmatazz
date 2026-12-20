@@ -202,7 +202,7 @@ const AvatarPickerModal = ({ open, onOpenChange }: AvatarPickerModalProps) => {
                           avatar={item.id}
                           accessory="none"
                           size={58}
-                          showLimbs={false}
+                          animated={false}
                         />
                         <span className="truncate text-xs font-bold text-white">
                           {item.name}
@@ -233,7 +233,7 @@ const AvatarPickerModal = ({ open, onOpenChange }: AvatarPickerModalProps) => {
                         avatar={currentAvatar}
                         accessory={item.id}
                         size={58}
-                        showLimbs={false}
+                        animated={false}
                       />
                       <span className="truncate text-xs font-bold text-white">
                         {item.id === "none"

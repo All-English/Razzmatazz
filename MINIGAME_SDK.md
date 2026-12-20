@@ -1494,10 +1494,11 @@ drawAvatar(ctx, {
   timeSec: elapsedSec,
   facing: 1, // 1 = right, -1 = left
   label: player.username,
+  // showLimbs defaults to true for moving poses and false for "idle"
 })
 ```
 
-For **HTML/React mini-game views**, reuse `<AvatarCharacter avatar={player.avatar} accessory={player.accessory} size={56} pose="celebrate" />` from `@razzia/web/components/AvatarCharacter`.
+For **HTML/React UI** (lobbies, pickers, leaderboards, award badges), `<AvatarCharacter avatar={player.avatar} accessory={player.accessory} size={56} pose="celebrate" />` from `@razzia/web/components/AvatarCharacter` renders the clean head + accessory only (no limbs); cartoon mitten/sneaker limbs are reserved strictly for moving Canvas games via `drawAvatar()`.
 
 To add new built-in Nano Banana characters later without duplicating existing concepts, invoke the project skill `.agents/skills/razzmatazz-avatars/SKILL.md`.
 

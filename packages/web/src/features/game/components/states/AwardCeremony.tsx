@@ -444,7 +444,7 @@ const AwardCeremony = ({
                                 avatar={winner.avatar}
                                 accessory={winner.accessory}
                                 size={24}
-                                showLimbs={false}
+                                animated={false}
                               />
                               <span>{winner.username}</span>
                               <span className="text-xs text-amber-200/90">
@@ -497,7 +497,7 @@ const AwardCeremony = ({
                                 avatar={winner.avatar}
                                 accessory={winner.accessory}
                                 size={20}
-                                showLimbs={false}
+                                animated={false}
                               />
                               <span>{winner.username}</span>
                               <span className="text-amber-200">

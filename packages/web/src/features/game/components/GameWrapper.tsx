@@ -347,7 +347,7 @@ const GameWrapper = ({
                     avatar={player?.avatar}
                     accessory={player?.accessory}
                     size={32}
-                    showLimbs={false}
+                    animated={false}
                   />
                   <p>{player?.username}</p>
                   {player?.practiceRound && player.practiceRound > 1 && (

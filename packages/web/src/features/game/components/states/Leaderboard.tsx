@@ -117,7 +117,7 @@ const Leaderboard = ({ data: { oldLeaderboard, leaderboard } }: Props) => {
                     avatar={avatar}
                     accessory={accessory}
                     size={42}
-                    showLimbs={false}
+                    animated={false}
                   />
                   {username}
                   <StreakBadge streak={streak} />

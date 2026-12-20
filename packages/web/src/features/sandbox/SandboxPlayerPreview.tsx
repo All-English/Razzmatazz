@@ -85,7 +85,7 @@ export const SandboxPlayerPreview = ({
               avatar={freshBot.avatar}
               accessory={freshBot.accessory}
               size={28}
-              showLimbs={false}
+              animated={false}
             />
             <span className="truncate text-xs font-bold text-white">
               {freshBot.username}
