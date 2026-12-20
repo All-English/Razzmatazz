@@ -1,3 +1,9 @@
+import {
+  DEFAULT_ACCESSORY_ID,
+  isValidAccessoryId,
+  isValidAvatarId,
+  pickRandomAvatarId,
+} from "@razzia/common/avatars"
 import { EVENTS } from "@razzia/common/constants"
 import type { Player } from "@razzia/common/types/game"
 import type { Server, Socket } from "@razzia/common/types/game/socket"
@@ -68,6 +74,10 @@ export class PlayerManager {
 
     socket.join(this.gameId)
 
+    const usedAvatars = this.players
+      .map((p) => p.avatar)
+      .filter((id): id is string => typeof id === "string" && id.length > 0)
+
     const player: Player = {
       id: socket.id,
       clientId,
@@ -76,12 +86,46 @@ export class PlayerManager {
       points: 0,
       streak: 0,
       practiceRound: 1,
+      avatar: pickRandomAvatarId(usedAvatars),
+      accessory: DEFAULT_ACCESSORY_ID,
     }
 
     this.players.push(player)
     this.io.to(this.getManagerId()).emit(EVENTS.MANAGER.NEW_PLAYER, player)
     this.broadcastCount()
     socket.emit(EVENTS.GAME.SUCCESS_JOIN, this.gameId)
+    socket.emit(EVENTS.PLAYER.UPDATE, player)
+  }
+
+  updateAvatar(
+    socket: Socket,
+    avatar?: string,
+    accessory?: string,
+  ): Player | undefined {
+    const player = this.findById(socket.id)
+
+    if (!player) {
+      return undefined
+    }
+
+    let changed = false
+
+    if (avatar !== undefined && isValidAvatarId(avatar)) {
+      player.avatar = avatar
+      changed = true
+    }
+
+    if (accessory !== undefined && isValidAccessoryId(accessory)) {
+      player.accessory = accessory
+      changed = true
+    }
+
+    if (changed) {
+      this.io.to(socket.id).emit(EVENTS.PLAYER.UPDATE, player)
+      this.io.to(this.getManagerId()).emit(EVENTS.MANAGER.UPDATE_PLAYER, player)
+    }
+
+    return player
   }
 
   kick(socket: Socket, playerId: string): boolean {

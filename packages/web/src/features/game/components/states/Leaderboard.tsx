@@ -1,5 +1,6 @@
 import { EVENTS } from "@razzia/common/constants"
 import type { ManagerStatusDataMap } from "@razzia/common/types/game/status"
+import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import Fire from "@razzia/web/features/game/components/icons/Fire"
 import { useSocket } from "@razzia/web/features/game/contexts/socket-context"
 import { useGameModeStore } from "@razzia/web/features/game/stores/gameMode"
@@ -87,33 +88,40 @@ const Leaderboard = ({ data: { oldLeaderboard, leaderboard } }: Props) => {
       </h2>
       <div className="flex w-full flex-col gap-2">
         <AnimatePresence mode="popLayout">
-          {displayedLeaderboard.map(({ id, username, points, streak }) => (
-            <motion.div
-              key={id}
-              layout
-              initial={{ opacity: 0, y: 50 }}
-              animate={{
-                opacity: 1,
-                y: 0,
-              }}
-              exit={{
-                opacity: 0,
-                y: 50,
-                transition: { duration: 0.2 },
-              }}
-              transition={{
-                layout: {
-                  type: "spring",
-                  stiffness: 350,
-                  damping: 25,
-                },
-              }}
-              className="bg-primary flex w-full justify-between rounded-xl p-3 text-3xl font-bold text-white"
-            >
-              <span className="flex items-center gap-2 drop-shadow-md">
-                {username}
-                <StreakBadge streak={streak} />
-              </span>
+          {displayedLeaderboard.map(
+            ({ id, username, points, streak, avatar, accessory }) => (
+              <motion.div
+                key={id}
+                layout
+                initial={{ opacity: 0, y: 50 }}
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                }}
+                exit={{
+                  opacity: 0,
+                  y: 50,
+                  transition: { duration: 0.2 },
+                }}
+                transition={{
+                  layout: {
+                    type: "spring",
+                    stiffness: 350,
+                    damping: 25,
+                  },
+                }}
+                className="bg-primary flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-3xl font-bold text-white"
+              >
+                <span className="flex items-center gap-3 drop-shadow-md">
+                  <AvatarCharacter
+                    avatar={avatar}
+                    accessory={accessory}
+                    size={42}
+                    showLimbs={false}
+                  />
+                  {username}
+                  <StreakBadge streak={streak} />
+                </span>
               {isAnimating ? (
                 <AnimatedPoints
                   from={oldLeaderboard.find((u) => u.id === id)?.points ?? 0}

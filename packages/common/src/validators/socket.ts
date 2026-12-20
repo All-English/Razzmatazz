@@ -134,6 +134,13 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
   }),
   [EVENTS.PLAYER.PRACTICE_SUBMIT]: indexedSubmissionMessageSchema,
   [EVENTS.PLAYER.PRACTICE_RESTART]: gameIdObject,
+  [EVENTS.PLAYER.UPDATE_AVATAR]: z.object({
+    gameId: z.string().optional(),
+    data: z.object({
+      avatar: z.string().optional(),
+      accessory: z.string().optional(),
+    }),
+  }),
 
   // Minigame actions
   [EVENTS.MINIGAME.LIST]: z
@@ -165,6 +172,7 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
     sandboxId: nonEmptyString,
     username: z.string().optional(),
     avatar: z.string().optional(),
+    accessory: z.string().optional(),
     teamId: z.string().optional(),
   }),
   [EVENTS.SANDBOX.REMOVE_BOT]: z.object({

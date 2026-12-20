@@ -1,5 +1,6 @@
 import { EVENTS } from "@razzia/common/constants"
 import { type Status, STATUS } from "@razzia/common/types/game/status"
+import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import background from "@razzia/web/assets/background.png"
 import Button from "@razzia/web/components/Button"
 import { Flag, Maximize2, X } from "lucide-react"
@@ -341,7 +342,13 @@ const GameWrapper = ({
 
             {!manager && (
               <div className="z-50 flex items-center justify-between bg-white px-4 py-2 text-lg font-bold text-white">
-                <div className="flex items-center gap-3 text-gray-800">
+                <div className="flex items-center gap-2.5 text-gray-800">
+                  <AvatarCharacter
+                    avatar={player?.avatar}
+                    accessory={player?.accessory}
+                    size={32}
+                    showLimbs={false}
+                  />
                   <p>{player?.username}</p>
                   {player?.practiceRound && player.practiceRound > 1 && (
                     <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold tracking-wider text-blue-800 uppercase">

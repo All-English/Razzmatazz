@@ -1,5 +1,9 @@
 import type { PlayerStatusDataMap } from "@razzia/common/types/game/status"
 import Loader from "@razzia/web/components/Loader"
+import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
+import AvatarPickerModal from "@razzia/web/features/game/components/AvatarPickerModal"
+import { usePlayerStore } from "@razzia/web/features/game/stores/player"
+import { Sparkles } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -9,8 +13,15 @@ interface Props {
 
 const Wait = ({ data: { text, correctSentences } }: Props) => {
   const { t } = useTranslation()
+  const { player } = usePlayerStore()
   const [currentSentenceIndex, setCurrentSentenceIndex] = useState(0)
   const [fadeState, setFadeState] = useState<"in" | "out">("in")
+  const [pickerOpen, setPickerOpen] = useState(false)
+
+  const canCustomizeAvatar =
+    (correctSentences && correctSentences.length > 0) ||
+    text === "game:waitingForPlayers" ||
+    text === "game:waitingForNextGame"
 
   useEffect(() => {
     if (!correctSentences || correctSentences.length === 0) return
@@ -32,7 +43,36 @@ const Wait = ({ data: { text, correctSentences } }: Props) => {
   }, [correctSentences])
 
   return (
-    <section className="relative mx-auto flex w-full max-w-7xl flex-1 flex-col items-center justify-center p-6 text-white select-none">
+    <section className="relative mx-auto flex w-full max-w-7xl flex-1 flex-col items-center justify-center gap-6 p-6 text-white select-none">
+      {canCustomizeAvatar && (
+        <div className="flex w-full max-w-md items-center justify-between gap-4 rounded-2xl border border-white/15 bg-black/45 px-4 py-3 shadow-xl backdrop-blur-xl">
+          <div className="flex min-w-0 items-center gap-3">
+            <AvatarCharacter
+              avatar={player?.avatar}
+              accessory={player?.accessory}
+              size={58}
+              pose="idle"
+            />
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold tracking-wider text-white/55 uppercase">
+                {t("game:avatar.yourCharacter", "Your Character")}
+              </p>
+              <p className="truncate text-lg font-black text-white">
+                {player?.username}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPickerOpen(true)}
+            className="bg-primary inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-black text-white shadow-md transition-transform hover:brightness-110 active:scale-95"
+          >
+            <Sparkles className="size-4" />
+            <span>{t("game:avatar.customize", "Customize")}</span>
+          </button>
+        </div>
+      )}
+
       {correctSentences && correctSentences.length > 0 ? (
         <div className="flex w-full max-w-2xl flex-col items-center gap-8 text-center">
           {/* Pulsing indicator */}
@@ -93,6 +133,10 @@ const Wait = ({ data: { text, correctSentences } }: Props) => {
             {t(text)}
           </h2>
         </>
+      )}
+
+      {canCustomizeAvatar && (
+        <AvatarPickerModal open={pickerOpen} onOpenChange={setPickerOpen} />
       )}
     </section>
   )

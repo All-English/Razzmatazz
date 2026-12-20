@@ -7,6 +7,7 @@ import type {
   MinigameClientPlugin,
   MinigameEventHandler,
 } from "@razzia/minigames/sdk/client-types"
+import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import clsx from "clsx"
 import {
   Bot,
@@ -80,7 +81,12 @@ export const SandboxPlayerPreview = ({
       >
         <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
           <div className="flex min-w-0 items-center gap-2">
-            <Bot className="size-3.5 shrink-0 text-sky-300" />
+            <AvatarCharacter
+              avatar={freshBot.avatar}
+              accessory={freshBot.accessory}
+              size={28}
+              showLimbs={false}
+            />
             <span className="truncate text-xs font-bold text-white">
               {freshBot.username}
             </span>

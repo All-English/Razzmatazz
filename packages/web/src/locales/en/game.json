@@ -153,5 +153,19 @@
     "title": "Class-Goal Sprint",
     "unlockedBanner": "Goal Unlocked! Launching Mini-Game!"
   },
-  "studentProgressTitle": "Student Progress"
+  "studentProgressTitle": "Student Progress",
+  "avatar": {
+    "yourCharacter": "Your Character",
+    "customize": "Customize",
+    "pickerTitle": "Customize Your Character",
+    "randomize": "Randomize",
+    "charactersTab": "Characters",
+    "accessoriesTab": "Accessories",
+    "categoryAll": "All",
+    "categoryAlien": "Aliens",
+    "categoryOdd": "Odd Animals",
+    "categoryClassic": "Classics",
+    "noneAccessory": "None",
+    "done": "Done"
+  }
 }

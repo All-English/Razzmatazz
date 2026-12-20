@@ -9,6 +9,7 @@ export interface Player {
   streak: number
   practiceRound?: number
   avatar?: string
+  accessory?: string
 }
 
 export interface Answer {
@@ -136,6 +137,7 @@ export interface MinigamePlayer {
   username: string
   connected: boolean
   avatar?: string
+  accessory?: string
   teamId?: string
 }
 
@@ -144,6 +146,8 @@ export interface MinigameAwardWinner {
   clientId: string
   username: string
   valueLabel: string
+  avatar?: string
+  accessory?: string
 }
 
 export interface MinigameAward {

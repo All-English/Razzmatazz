@@ -9,6 +9,8 @@ interface PlayerState {
   username?: string
   points?: number
   practiceRound?: number
+  avatar?: string
+  accessory?: string
 }
 
 interface PlayerStore<T> {

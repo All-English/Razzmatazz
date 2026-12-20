@@ -1,4 +1,5 @@
 import type { QuizPlayerStat, SessionAward } from "@razzia/common/types/game"
+import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import { SFX } from "@razzia/web/features/game/utils/constants"
 import useScreenSize from "@razzia/web/hooks/useScreenSize"
 import clsx from "clsx"
@@ -354,8 +355,14 @@ const AwardCeremony = ({
                 {currentAward.winners.map((winner) => (
                   <div
                     key={`${currentAward.id}-${winner.clientId}`}
-                    className="flex items-center gap-2.5 rounded-2xl border border-white/25 bg-white/15 px-5 py-3 shadow-lg"
+                    className="flex items-center gap-3 rounded-2xl border border-white/25 bg-white/15 px-5 py-3 shadow-lg"
                   >
+                    <AvatarCharacter
+                      avatar={winner.avatar}
+                      accessory={winner.accessory}
+                      size={embedded ? 48 : 64}
+                      pose="celebrate"
+                    />
                     <span className="text-xl font-black text-white md:text-2xl">
                       {winner.username}
                     </span>
@@ -431,8 +438,14 @@ const AwardCeremony = ({
                           {award.winners.map((winner) => (
                             <span
                               key={`${award.id}-${winner.clientId}`}
-                              className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/25 px-3 py-1 text-sm font-black text-amber-100"
+                              className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/25 py-0.5 pr-3 pl-1 text-sm font-black text-amber-100"
                             >
+                              <AvatarCharacter
+                                avatar={winner.avatar}
+                                accessory={winner.accessory}
+                                size={24}
+                                showLimbs={false}
+                              />
                               <span>{winner.username}</span>
                               <span className="text-xs text-amber-200/90">
                                 {winner.valueLabel}
@@ -478,8 +491,14 @@ const AwardCeremony = ({
                           {award.winners.map((winner) => (
                             <span
                               key={`${award.id}-${winner.clientId}`}
-                              className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-bold text-white"
+                              className="inline-flex items-center gap-1 rounded-full bg-white/15 py-0.5 pr-2.5 pl-1 text-xs font-bold text-white"
                             >
+                              <AvatarCharacter
+                                avatar={winner.avatar}
+                                accessory={winner.accessory}
+                                size={20}
+                                showLimbs={false}
+                              />
                               <span>{winner.username}</span>
                               <span className="text-amber-200">
                                 {winner.valueLabel}

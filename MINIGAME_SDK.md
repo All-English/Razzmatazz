@@ -1462,6 +1462,47 @@ export const classRocketClientPlugin: MinigameClientPlugin = {
 
 ---
 
+## 4.5 Animated Character Avatars & Accessories (`drawAvatar`)
+
+Every `MinigamePlayer` automatically carries the student's chosen character and accessory (chosen live in the Waiting Room or auto-assigned on join):
+
+- `player.avatar?: string` — ID from `BUILTIN_AVATARS` (e.g. `"bloop"`, `"paddles"`, `"crumb"`, `"foxy"`)
+- `player.accessory?: string` — ID from `BUILTIN_ACCESSORIES` (e.g. `"none"`, `"crown"`, `"shades"`, `"bowtie"`, `"propeller"`)
+
+For **60 fps HTML5 Canvas games** (like Robot Run), import `drawAvatar` and `preloadAvatarAssets` from `@razzia/minigames/sdk/client-types` (never from `server.ts`!):
+
+```ts
+import {
+  drawAvatar,
+  preloadAvatarAssets,
+} from "../../sdk/client-types"
+
+// Call once when HostView mounts so PNG heads & SVG accessories are cached:
+preloadAvatarAssets(
+  players.map((p) => p.avatar ?? "bloop"),
+  players.map((p) => p.accessory ?? "none"),
+)
+
+// Inside your requestAnimationFrame render loop:
+drawAvatar(ctx, {
+  avatarId: player.avatar,
+  accessoryId: player.accessory,
+  x: screenX,
+  y: screenY,
+  size: 72,
+  pose: "run", // "idle" | "run" | "jump" | "duck" | "stumble" | "celebrate"
+  timeSec: elapsedSec,
+  facing: 1, // 1 = right, -1 = left
+  label: player.username,
+})
+```
+
+For **HTML/React mini-game views**, reuse `<AvatarCharacter avatar={player.avatar} accessory={player.accessory} size={56} pose="celebrate" />` from `@razzia/web/components/AvatarCharacter`.
+
+To add new built-in Nano Banana characters later without duplicating existing concepts, invoke the project skill `.agents/skills/razzmatazz-avatars/SKILL.md`.
+
+---
+
 ## 5. Guardrails (Avoid Broken Builds)
 
 Keep these rules front and center whenever you or an AI writes a mini-game:

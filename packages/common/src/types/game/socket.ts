@@ -91,7 +91,12 @@ export interface ServerToClientEvents {
     gameId: string
     inviteCode: string
     status: { name: Status; data: StatusDataMap[Status] }
-    player: { username: string; points: number }
+    player: {
+      username: string
+      points: number
+      avatar?: string
+      accessory?: string
+    }
     currentQuestion: GameUpdateQuestion
   }) => void
   [EVENTS.PLAYER.UPDATE_LEADERBOARD]: (_data: { leaderboard: Player[] }) => void
@@ -119,6 +124,7 @@ export interface ServerToClientEvents {
     data: StatusDataMap[Status]
   }) => void
   [EVENTS.MANAGER.NEW_PLAYER]: (_player: Player) => void
+  [EVENTS.MANAGER.UPDATE_PLAYER]: (_player: Player) => void
   [EVENTS.MANAGER.REMOVE_PLAYER]: (_playerId: string) => void
   [EVENTS.MANAGER.ERROR_MESSAGE]: (_message: string) => void
   [EVENTS.MANAGER.PLAYER_KICKED]: (_playerId: string) => void
@@ -234,6 +240,9 @@ export interface ClientToServerEvents {
     }>,
   ) => void
   [EVENTS.PLAYER.PRACTICE_RESTART]: (_message: { gameId: string }) => void
+  [EVENTS.PLAYER.UPDATE_AVATAR]: (
+    _message: MessageWithoutStatus<{ avatar?: string; accessory?: string }>,
+  ) => void
 
   // Results actions
   [EVENTS.RESULTS.GET]: (_id: string) => void
@@ -280,6 +289,7 @@ export interface ClientToServerEvents {
     sandboxId: string
     username?: string
     avatar?: string
+    accessory?: string
     teamId?: string
   }) => void
   [EVENTS.SANDBOX.REMOVE_BOT]: (_data: {

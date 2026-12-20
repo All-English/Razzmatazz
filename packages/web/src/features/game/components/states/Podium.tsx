@@ -1,4 +1,5 @@
 import type { ManagerStatusDataMap } from "@razzia/common/types/game/status"
+import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import AwardCeremony from "@razzia/web/features/game/components/states/AwardCeremony"
 import { SFX } from "@razzia/web/features/game/utils/constants"
 import useScreenSize from "@razzia/web/hooks/useScreenSize"
@@ -135,16 +136,24 @@ const ClassicPodium = ({
                 { "translate-y-0! opacity-100": apparition >= 2 },
               )}
             >
-              <p
+              <div
                 className={clsx(
-                  "overflow-visible text-center text-2xl font-bold whitespace-nowrap text-white drop-shadow-lg md:text-4xl",
+                  "flex flex-col items-center gap-1",
                   {
                     "anim-balanced": apparition >= 4,
                   },
                 )}
               >
-                {top[1].username}
-              </p>
+                <AvatarCharacter
+                  avatar={top[1].avatar}
+                  accessory={top[1].accessory}
+                  size={74}
+                  pose={apparition >= 4 ? "celebrate" : "idle"}
+                />
+                <p className="overflow-visible text-center text-2xl font-bold whitespace-nowrap text-white drop-shadow-lg md:text-4xl">
+                  {top[1].username}
+                </p>
+              </div>
               <div className="bg-primary flex h-full w-full flex-col items-center gap-4 rounded-t-xl pt-6 text-center shadow-2xl">
                 <Medal rank={2} />
                 <p className="text-3xl font-bold text-white drop-shadow-sm md:text-4xl">
@@ -166,14 +175,22 @@ const ClassicPodium = ({
                 },
               )}
             >
-              <p
+              <div
                 className={clsx(
-                  "overflow-visible text-center text-2xl font-bold whitespace-nowrap text-white opacity-0 drop-shadow-lg md:text-4xl",
+                  "flex flex-col items-center gap-1 opacity-0",
                   { "anim-balanced opacity-100": apparition >= 4 },
                 )}
               >
-                {top[0].username}
-              </p>
+                <AvatarCharacter
+                  avatar={top[0].avatar}
+                  accessory={top[0].accessory}
+                  size={88}
+                  pose={apparition >= 4 ? "celebrate" : "idle"}
+                />
+                <p className="overflow-visible text-center text-2xl font-bold whitespace-nowrap text-white drop-shadow-lg md:text-4xl">
+                  {top[0].username}
+                </p>
+              </div>
               <div className="bg-primary flex h-full w-full flex-col items-center gap-4 rounded-t-xl pt-6 text-center shadow-2xl">
                 <Medal rank={1} />
                 <p className="text-3xl font-bold text-white drop-shadow-sm md:text-4xl">
@@ -192,16 +209,24 @@ const ClassicPodium = ({
                 },
               )}
             >
-              <p
+              <div
                 className={clsx(
-                  "overflow-visible text-center text-2xl font-bold whitespace-nowrap text-white drop-shadow-lg md:text-4xl",
+                  "flex flex-col items-center gap-1",
                   {
                     "anim-balanced": apparition >= 4,
                   },
                 )}
               >
-                {top[2].username}
-              </p>
+                <AvatarCharacter
+                  avatar={top[2].avatar}
+                  accessory={top[2].accessory}
+                  size={68}
+                  pose={apparition >= 4 ? "celebrate" : "idle"}
+                />
+                <p className="overflow-visible text-center text-2xl font-bold whitespace-nowrap text-white drop-shadow-lg md:text-4xl">
+                  {top[2].username}
+                </p>
+              </div>
               <div className="bg-primary flex h-full w-full flex-col items-center gap-4 rounded-t-xl pt-6 text-center shadow-2xl">
                 <Medal rank={3} />
 

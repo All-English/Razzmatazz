@@ -28,3 +28,9 @@ export interface MinigameClientPlugin {
   PlayerView: ComponentType<MinigamePlayerViewProps>
   PracticeHostView?: ComponentType<MinigamePracticeHostViewProps>
 }
+
+export {
+  drawAvatar,
+  preloadAvatarAssets,
+  type DrawAvatarOptions,
+} from "./avatar-canvas"

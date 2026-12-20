@@ -25,6 +25,7 @@ export const EVENTS = {
     SUBMIT_SENTENCE: "player:submitSentence",
     PRACTICE_SUBMIT: "player:practiceSubmit",
     PRACTICE_RESTART: "player:practiceRestart",
+    UPDATE_AVATAR: "player:updateAvatar",
     UPDATE: "player:update",
   },
   MANAGER: {
@@ -33,6 +34,7 @@ export const EVENTS = {
     GAME_CREATED: "manager:gameCreated",
     STATUS_UPDATE: "manager:statusUpdate",
     NEW_PLAYER: "manager:newPlayer",
+    UPDATE_PLAYER: "manager:updatePlayer",
     REMOVE_PLAYER: "manager:removePlayer",
     ERROR_MESSAGE: "manager:errorMessage",
     PLAYER_KICKED: "manager:playerKicked",

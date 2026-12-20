@@ -59,7 +59,7 @@ export interface CommonStatusDataMap {
   WAIT: { text: string; correctSentences?: string[] }
   FINISHED: {
     subject: string
-    top: Array<Pick<Player, "username" | "points">>
+    top: Array<Pick<Player, "username" | "points" | "avatar" | "accessory">>
     rank?: number
     practiceTime?: number
     quizStats?: QuizPlayerStat[]

@@ -151,5 +151,19 @@
     "title": "Sprint por meta de clase",
     "unlockedBanner": "¡Meta alcanzada! ¡Iniciando minijuego!"
   },
-  "studentProgressTitle": "Progreso de los estudiantes"
+  "studentProgressTitle": "Progreso de los estudiantes",
+  "avatar": {
+    "yourCharacter": "Tu personaje",
+    "customize": "Personalizar",
+    "pickerTitle": "Personaliza tu personaje",
+    "randomize": "Aleatorio",
+    "charactersTab": "Personajes",
+    "accessoriesTab": "Accesorios",
+    "categoryAll": "Todos",
+    "categoryAlien": "Aliens",
+    "categoryOdd": "Animales raros",
+    "categoryClassic": "Clásicos",
+    "noneAccessory": "Ninguno",
+    "done": "Listo"
+  }
 }

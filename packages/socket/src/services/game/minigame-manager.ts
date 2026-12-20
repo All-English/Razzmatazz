@@ -429,7 +429,9 @@ export class MinigameManager {
       }
 
       const sessionState = this.sessionStates.get(minigameId)
-      const pluginAwards = plugin.getSessionAwards(sessionState, players)
+      const pluginAwards = this.hydrateAwardWinners(
+        plugin.getSessionAwards(sessionState, players),
+      )
 
       for (const award of pluginAwards) {
         if (award.winners.length === 0) {
@@ -556,11 +558,42 @@ export class MinigameManager {
     this.runSeq += 1
   }
 
+  private hydrateAwardWinners(
+    awards: readonly MinigameAward[],
+  ): MinigameAward[] {
+    const playersByClient = new Map<string, MinigamePlayer>()
+
+    for (const player of this.getAllKnownPlayers()) {
+      playersByClient.set(player.clientId, player)
+    }
+
+    return awards.map((award) => ({
+      ...award,
+      winners: award.winners.map((winner) => {
+        const player = playersByClient.get(winner.clientId)
+
+        if (!player) {
+          return winner
+        }
+
+        return {
+          ...winner,
+          ...(winner.avatar || !player.avatar ? {} : { avatar: player.avatar }),
+          ...(winner.accessory || !player.accessory
+            ? {}
+            : { accessory: player.accessory }),
+        }
+      }),
+    }))
+  }
+
   private recordAwards(
     manifest: MinigameManifest,
     awards: readonly MinigameAward[],
   ): void {
-    for (const award of awards) {
+    const hydratedAwards = this.hydrateAwardWinners(awards)
+
+    for (const award of hydratedAwards) {
       if (award.winners.length === 0) {
         continue
       }

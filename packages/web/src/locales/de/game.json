@@ -150,5 +150,19 @@
     "title": "Klassen-Ziel-Sprint",
     "unlockedBanner": "Ziel erreicht! Minispiel startet!"
   },
-  "studentProgressTitle": "Schülerfortschritt"
+  "studentProgressTitle": "Schülerfortschritt",
+  "avatar": {
+    "yourCharacter": "Dein Charakter",
+    "customize": "Anpassen",
+    "pickerTitle": "Charakter anpassen",
+    "randomize": "Zufällig",
+    "charactersTab": "Charaktere",
+    "accessoriesTab": "Accessoires",
+    "categoryAll": "Alle",
+    "categoryAlien": "Aliens",
+    "categoryOdd": "Verrückte Tiere",
+    "categoryClassic": "Klassiker",
+    "noneAccessory": "Keine",
+    "done": "Fertig"
+  }
 }

@@ -149,5 +149,19 @@
     "title": "クラス目標スプリント",
     "unlockedBanner": "目標達成！ミニゲームを開始します！"
   },
-  "studentProgressTitle": "生徒の進捗"
+  "studentProgressTitle": "生徒の進捗",
+  "avatar": {
+    "yourCharacter": "あなたのキャラ",
+    "customize": "カスタム",
+    "pickerTitle": "キャラクターをカスタマイズ",
+    "randomize": "ランダム",
+    "charactersTab": "キャラクター",
+    "accessoriesTab": "アクセサリー",
+    "categoryAll": "すべて",
+    "categoryAlien": "エイリアン",
+    "categoryOdd": "へんてこ動物",
+    "categoryClassic": "定番",
+    "noneAccessory": "なし",
+    "done": "完了"
+  }
 }

@@ -1,3 +1,10 @@
+import {
+  DEFAULT_ACCESSORY_ID,
+  isValidAccessoryId,
+  isValidAvatarId,
+  pickRandomAccessoryId,
+  pickRandomAvatarId,
+} from "@razzia/common/avatars"
 import { EVENTS } from "@razzia/common/constants"
 import type {
   MinigamePlayer,
@@ -31,11 +38,10 @@ const MAX_EVENT_LOG_ENTRIES = 50
 const DISCONNECT_GRACE_MS = 60_000
 const MAX_BOT_COUNT = 20
 
-const BOT_AVATARS = ["🤖", "🦊", "🐼", "🐸", "🦁", "🐙", "🐧", "🦉"] as const
-
 interface SandboxBotOptions {
   username?: string
   avatar?: string
+  accessory?: string
   teamId?: string
 }
 
@@ -92,6 +98,10 @@ const buildSampleQuizAward = (
             clientId: players[0].clientId,
             username: players[0].username,
             valueLabel: "10 correct",
+            ...(players[0].avatar ? { avatar: players[0].avatar } : {}),
+            ...(players[0].accessory
+              ? { accessory: players[0].accessory }
+              : {}),
           },
         ]
       : [
@@ -100,6 +110,8 @@ const buildSampleQuizAward = (
             clientId: "sample-player",
             username: "Demo Student",
             valueLabel: "10 correct",
+            avatar: "bloop",
+            accessory: "crown",
           },
         ]
 
@@ -119,8 +131,15 @@ const appendSandboxBot = (
 ): MinigamePlayer => {
   session.botSeq += 1
   const botId = `bot-${nanoid(6)}`
-  const avatar =
-    options.avatar ?? BOT_AVATARS[(session.botSeq - 1) % BOT_AVATARS.length]
+  const usedAvatars = [...session.bots, ...session.livePlayers]
+    .map((p) => p.avatar)
+    .filter((id): id is string => typeof id === "string" && id.length > 0)
+  const avatar = isValidAvatarId(options.avatar)
+    ? options.avatar
+    : pickRandomAvatarId(usedAvatars)
+  const accessory = isValidAccessoryId(options.accessory)
+    ? options.accessory
+    : pickRandomAccessoryId(true)
   const trimmedName = options.username?.trim()
   const bot: MinigamePlayer = {
     id: botId,
@@ -131,6 +150,7 @@ const appendSandboxBot = (
         : `Bot ${session.botSeq}`,
     connected: true,
     avatar,
+    accessory,
     ...(options.teamId ? { teamId: options.teamId } : {}),
   }
 
@@ -802,11 +822,17 @@ class SandboxService {
 
     socket.join(session.sandboxId)
 
+    const usedAvatars = [...session.bots, ...session.livePlayers]
+      .map((p) => p.avatar)
+      .filter((id): id is string => typeof id === "string" && id.length > 0)
+
     const player: MinigamePlayer = {
       id: socket.id,
       clientId,
       username: trimmedUsername,
       connected: true,
+      avatar: pickRandomAvatarId(usedAvatars),
+      accessory: DEFAULT_ACCESSORY_ID,
     }
 
     session.livePlayers.push(player)

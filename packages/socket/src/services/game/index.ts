@@ -180,6 +180,18 @@ class Game {
     }
   }
 
+  updatePlayerAvatar(
+    socket: Socket,
+    avatar?: string,
+    accessory?: string,
+  ): void {
+    if (this.started) {
+      return
+    }
+
+    this.playerManager.updateAvatar(socket, avatar, accessory)
+  }
+
   // Reconnect
 
   reconnectManager(socket: Socket) {
@@ -315,7 +327,12 @@ class Game {
             specialReconnect?.currentQuestion ??
             this.round.getReconnectInfo(player.username),
           status,
-          player: { username: player.username, points: player.points },
+          player: {
+            username: player.username,
+            points: player.points,
+            avatar: player.avatar,
+            accessory: player.accessory,
+          },
         })
         socket.emit(
           EVENTS.GAME.TOTAL_PLAYERS,
@@ -377,7 +394,12 @@ class Game {
         specialReconnect?.currentQuestion ??
         this.round.getReconnectInfo(player.username),
       status,
-      player: { username: player.username, points: player.points },
+      player: {
+        username: player.username,
+        points: player.points,
+        avatar: player.avatar,
+        accessory: player.accessory,
+      },
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
     this.playerManager.broadcastCount()

@@ -224,6 +224,12 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
     withManagerGame(gameId, (game) => game.kickPlayer(socket, playerId)),
   )
 
+  socket.on(EVENTS.PLAYER.UPDATE_AVATAR, ({ gameId, data }) =>
+    withGame(gameId, socket, (game) =>
+      game.updatePlayerAvatar(socket, data.avatar, data.accessory),
+    ),
+  )
+
   socket.on(EVENTS.MANAGER.START_GAME, ({ gameId, mode, options }) =>
     withManagerGame(gameId, (game) =>
       game.start(socket, (mode as GameMode) || "versus", options),

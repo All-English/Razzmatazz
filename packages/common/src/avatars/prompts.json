@@ -1,0 +1,146 @@
+{
+  "stylePrompt": "2D flat-shaded cartoon game mascot avatar icon, HEAD ONLY (centered round/character head shape, NO body, NO neck, NO arms, NO legs), bold clean dark-navy outlines (#1E293B), vibrant cel-shaded colors with subtle soft highlight and warm shading, big expressive glossy cartoon eyes, playful classroom-friendly personality (quirky and funny, never scary), centered with ~15% breathing room on a clean solid light-neutral background (#F1F5F9), NO borders/frames, NO drop shadow box, square 1:1 composition, zero text, zero watermarks.",
+  "characters": [
+    {
+      "id": "bloop",
+      "name": "Bloop",
+      "category": "alien",
+      "subjectPrompt": "A goofy, cheerful lime-green 3-eyed jelly blob alien head with two tiny curved bobble antennae tipped with bright yellow-green orbs, translucent glossy jelly highlight on the top left, slightly uneven cute/silly big eyes (one slightly bigger in the middle), rosy soft cheeks, and a happy goofy toothy grin with one tiny buck tooth. Fun and quirky, NOT scary.",
+      "createdAt": "2026-12-20"
+    },
+    {
+      "id": "winky",
+      "name": "Winky",
+      "category": "alien",
+      "subjectPrompt": "A goofy round lavender-purple 1-eyed cyclops space critter head with one giant glossy cheerful eye in the center, tiny cute wiggly ear-fins on each side, soft rosy cheeks, a glossy highlight on top, and a huge happy goofy grin. Quirky and friendly, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "zorp",
+      "name": "Zorp",
+      "category": "alien",
+      "subjectPrompt": "A cheerful turquoise-blue Martian alien head with two short curved antennae tipped with bright cyan orbs, two big wide-set goofy glossy eyes, three cute little teal freckles on each cheek, rosy cheeks, and a silly crooked grin with one tiny buck tooth. Fun and quirky, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "squiggles",
+      "name": "Squiggles",
+      "category": "alien",
+      "subjectPrompt": "A goofy coral-pink round space squid/octopus head with cute little curly tentacle swoops framing the bottom sides like hair, huge sparkly wide-set derpy cartoon eyes, rosy cheeks, and a silly surprised tiny 'o' mouth. Playful and quirky, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "nova",
+      "name": "Nova",
+      "category": "alien",
+      "subjectPrompt": "A chubby golden-yellow cosmic star-puff creature head with a soft puffy rounded 5-point star silhouette, glossy warm highlights, big sparkly joyful cartoon eyes, rosy peach cheeks, and a happy giggling open smile. Bright and fun, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "beep",
+      "name": "Beep",
+      "category": "alien",
+      "subjectPrompt": "A friendly retro sky-blue boxy cartoon toaster-robot head with rounded corners, a tiny curled spring antenna with a red glowing orb on top, a dark-navy visor face screen showing bright glowing cyan cartoon eyes and a cute curved happy smile, plus little pink LED cheek dots. Playful and quirky, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "paddles",
+      "name": "Paddles",
+      "category": "odd",
+      "subjectPrompt": "A confused, derpy teal-brown platypus head with a soft rounded dome shape, a cute small tuft of messy hair feathers on top, wide slightly mismatched goofy glossy eyes looking slightly cross-eyed in a funny friendly way, rosy cheeks, and a big wide rounded golden-orange duck bill with two tiny nostrils and a silly half-smile. Friendly and hilarious, NOT scary.",
+      "createdAt": "2026-12-20"
+    },
+    {
+      "id": "axo",
+      "name": "Axo",
+      "category": "odd",
+      "subjectPrompt": "A cheerful bubblegum-pink round axolotl head with three fluffy magenta-pink feathery gill frills sticking out symmetrically from each side, wide-set big sparkly derpy cartoon eyes, rosy cheeks, and a wide goofy happy smile. Friendly and funny, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "blobby",
+      "name": "Blobby",
+      "category": "odd",
+      "subjectPrompt": "A hilarious pastel-pink mildly unimpressed cartoon blobfish head with a soft squishy rounded pear shape, a big goofy round squishy nose in the middle, wide slightly sleepy cartoon eyes with raised eyebrows, rosy cheeks, and a funny tiny grumpy-cute pout. Silly and lovable, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "coo",
+      "name": "Coo",
+      "category": "odd",
+      "subjectPrompt": "A goofy blue-grey round cartoon city pigeon head with a tiny tuft of head feathers, a subtle iridescent teal-purple feather sheen on the cheeks, comically wide-eyed startled-friendly glossy cartoon eyes, rosy cheeks, and a tiny orange beak with a cute awkward smile. Hilarious and friendly, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "mellow",
+      "name": "Mellow",
+      "category": "odd",
+      "subjectPrompt": "An ultra-chill warm-tan round sleepy sloth head with soft chocolate-brown teardrop eye patches, blissful half-closed happy eyes, a cute tiny rounded brown button nose, rosy cheeks, and a peaceful zen smile. Relaxed and goofy, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "poke",
+      "name": "Poke",
+      "category": "odd",
+      "subjectPrompt": "A chubby periwinkle-blue round cartoon narwhal head with a cute short golden-cream spiral unicorn horn sticking up from its forehead, shiny glossy top highlight, big joyful sparkling eyes, rosy cheeks, and a happy little smile. Fun and quirky, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "ribbit",
+      "name": "Ribbit",
+      "category": "odd",
+      "subjectPrompt": "A bright emerald-green chubby cartoon frog head with two big goofy glossy eyes sitting high on top of its head, huge bright pink rosy cheeks, lighter lime belly-chin patch, and a massive cheerful goofy smile. Playful and funny, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "capy",
+      "name": "Capy",
+      "category": "odd",
+      "subjectPrompt": "A chill warm-cinnamon brown round capybara head with tiny rounded ears, blissed-out half-closed smiling eyes, a cute tiny bright-orange tangerine with a green leaf balancing right on top of its head, rosy cheeks, and a peaceful snout smile. Wholesome and funny, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "foxy",
+      "name": "Foxy",
+      "category": "classic",
+      "subjectPrompt": "A bright orange playful cartoon fox head with big pointy ears (dark navy tips and soft peach-cream inner ears), fluffy cream cheek tufts framing the sides, cream lower muzzle with a cute rounded dark-navy nose, a small patch of forehead fur, glossy expressive eyes with a cheerful playful wink on one eye, subtle rosy cheeks, and a friendly confident smile. Classroom-friendly mascot style, NOT scary.",
+      "createdAt": "2026-12-20"
+    },
+    {
+      "id": "bamboo",
+      "name": "Bamboo",
+      "category": "classic",
+      "subjectPrompt": "A cheeky chubby cream-white cartoon panda head with round charcoal-navy ears, expressive tilted dark eye patches, big sparkling glossy cartoon eyes, rosy cheeks, cute dark button nose, and a playful grin with a tiny pink tongue sticking out sideways. Fun and friendly, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "chomp",
+      "name": "Chomp",
+      "category": "classic",
+      "subjectPrompt": "A friendly bright-jade baby T-Rex dinosaur head with a soft rounded snout, three tiny rounded yellow head-spikes along the top, big goofy cheerful cartoon eyes, rosy cheeks, and a wide happy grin showing two tiny rounded white teeth. Goofy and friendly, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "mochi",
+      "name": "Mochi",
+      "category": "classic",
+      "subjectPrompt": "A playful ginger-orange chubby tabby cat head with cute dark-orange forehead stripes, pointy ears with peach inner ears, tiny side whiskers, big sparkly glossy cartoon eyes, rosy cheeks, tiny pink triangle nose, and a cheerful ':3' cat smile. Friendly and fun, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "prickles",
+      "name": "Prickles",
+      "category": "classic",
+      "subjectPrompt": "A smiling round desert-green cartoon cactus head with subtle vertical cactus ribs, a few cute tiny dark-navy dot prickles, a bright cheerful magenta flower with a yellow center blooming on top, big glossy happy eyes, rosy cheeks, and a cheerful grin. Playful and quirky, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "crumb",
+      "name": "Crumb",
+      "category": "classic",
+      "subjectPrompt": "A happy golden-brown slice of cartoon toast bread face with a puffy toasted crust rim, lighter warm cream bread center with a couple subtle toasted speckles, a slightly tilted melting square yellow butter pat on the upper side with one little glossy drip, big expressive glossy cartoon eyes, rosy cheeks, and a wide cheerful goofy smile. Charming and playful, NOT scary.",
+      "createdAt": "2026-12-20"
+    }
+  ],
+  "plannedCharacters": []
+}

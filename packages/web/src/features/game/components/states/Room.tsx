@@ -36,6 +36,7 @@ import useSound from "use-sound"
 import { SFX } from "@razzia/web/features/game/utils/constants"
 import toast from "react-hot-toast"
 import clsx from "clsx"
+import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import KickConfirmDialog from "@razzia/web/components/AlertDialog"
 
 interface Props {
@@ -210,15 +211,23 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
   useOnClickOutside({ ref: qrContentRef, handler: () => setQrOpen(false) })
 
   useEvent(EVENTS.MANAGER.NEW_PLAYER, (player) => {
-    setPlayerList([...playerList, player])
+    setPlayerList((prev) =>
+      prev.some((p) => p.clientId === player.clientId) ? prev : [...prev, player],
+    )
+  })
+
+  useEvent(EVENTS.MANAGER.UPDATE_PLAYER, (updated) => {
+    setPlayerList((prev) =>
+      prev.map((p) => (p.clientId === updated.clientId ? updated : p)),
+    )
   })
 
   useEvent(EVENTS.MANAGER.REMOVE_PLAYER, (playerId) => {
-    setPlayerList(playerList.filter((p) => p.id !== playerId))
+    setPlayerList((prev) => prev.filter((p) => p.id !== playerId))
   })
 
   useEvent(EVENTS.MANAGER.PLAYER_KICKED, (playerId) => {
-    setPlayerList(playerList.filter((p) => p.id !== playerId))
+    setPlayerList((prev) => prev.filter((p) => p.id !== playerId))
   })
 
   useEvent(EVENTS.GAME.TOTAL_PLAYERS, (total) => {
@@ -402,10 +411,16 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
               {playerList.map((player) => (
                 <div
                   key={player.id}
-                  className="bg-primary group cursor-pointer rounded-xl px-4 py-2 font-bold text-white shadow-md transition-all hover:scale-95 hover:bg-rose-500"
+                  className="bg-primary group flex cursor-pointer items-center gap-2 rounded-xl py-1.5 pr-4 pl-2 font-bold text-white shadow-md transition-all hover:scale-95 hover:bg-rose-500"
                   onClick={handleRemoveClick(player)}
                   title={t("game:clickToRemove", "Click to remove player")}
                 >
+                  <AvatarCharacter
+                    avatar={player.avatar}
+                    accessory={player.accessory}
+                    size={42}
+                    pose="idle"
+                  />
                   <span className="text-xl drop-shadow-sm group-hover:line-through group-hover:decoration-2">
                     {player.username}
                   </span>

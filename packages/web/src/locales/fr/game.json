@@ -151,5 +151,19 @@
     "title": "Sprint d'objectif de classe",
     "unlockedBanner": "Objectif atteint ! Lancement du mini-jeu !"
   },
-  "studentProgressTitle": "Progression des élèves"
+  "studentProgressTitle": "Progression des élèves",
+  "avatar": {
+    "yourCharacter": "Ton personnage",
+    "customize": "Personnaliser",
+    "pickerTitle": "Personnalise ton personnage",
+    "randomize": "Aléatoire",
+    "charactersTab": "Personnages",
+    "accessoriesTab": "Accessoires",
+    "categoryAll": "Tous",
+    "categoryAlien": "Aliens",
+    "categoryOdd": "Animaux drôles",
+    "categoryClassic": "Classiques",
+    "noneAccessory": "Aucun",
+    "done": "Terminé"
+  }
 }

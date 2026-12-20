@@ -222,7 +222,12 @@ describe("Game service and handlers", () => {
       expect(statusPayload.data.top.length).toBe(2)
 
       for (const entry of statusPayload.data.top) {
-        expect(Object.keys(entry).sort()).toEqual(["points", "username"])
+        expect(Object.keys(entry).sort()).toEqual([
+          "accessory",
+          "avatar",
+          "points",
+          "username",
+        ])
         expect("id" in entry).toBe(false)
         expect("clientId" in entry).toBe(false)
       }

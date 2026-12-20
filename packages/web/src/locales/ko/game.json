@@ -150,5 +150,19 @@
     "title": "학급 목표 스프린트",
     "unlockedBanner": "목표 달성! 미니게임을 시작합니다!"
   },
-  "studentProgressTitle": "학생 진행 상황"
+  "studentProgressTitle": "학생 진행 상황",
+  "avatar": {
+    "yourCharacter": "내 캐릭터",
+    "customize": "꾸미기",
+    "pickerTitle": "내 캐릭터 꾸미기",
+    "randomize": "랜덤",
+    "charactersTab": "캐릭터",
+    "accessoriesTab": "액세서리",
+    "categoryAll": "전체",
+    "categoryAlien": "외계인",
+    "categoryOdd": "엉뚱한 동물",
+    "categoryClassic": "클래식",
+    "noneAccessory": "없음",
+    "done": "완료"
+  }
 }

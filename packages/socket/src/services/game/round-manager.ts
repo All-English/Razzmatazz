@@ -81,6 +81,7 @@ const toMinigamePlayer = (player: Player): MinigamePlayer => ({
   username: player.username,
   connected: player.connected,
   ...(player.avatar ? { avatar: player.avatar } : {}),
+  ...(player.accessory ? { accessory: player.accessory } : {}),
 })
 
 export interface RoundStartOptions {
@@ -1196,13 +1197,18 @@ export class RoundManager {
 
     const winners = Array.from(this.quizStats.values())
       .filter((stat) => stat.correctCount === maxCorrect)
-      .map((stat) => ({
-        playerId:
-          this.opts.players.findByClientId(stat.clientId)?.id ?? stat.clientId,
-        clientId: stat.clientId,
-        username: stat.username,
-        valueLabel: `${stat.correctCount} correct`,
-      }))
+      .map((stat) => {
+        const livePlayer = this.opts.players.findByClientId(stat.clientId)
+
+        return {
+          playerId: livePlayer?.id ?? stat.clientId,
+          clientId: stat.clientId,
+          username: stat.username,
+          valueLabel: `${stat.correctCount} correct`,
+          ...(livePlayer?.avatar ? { avatar: livePlayer.avatar } : {}),
+          ...(livePlayer?.accessory ? { accessory: livePlayer.accessory } : {}),
+        }
+      })
 
     return {
       id: "quiz:champion",
@@ -1238,7 +1244,12 @@ export class RoundManager {
 
     const top = finalLeaderboard
       .slice(0, 3)
-      .map(({ username, points }) => ({ username, points }))
+      .map(({ username, points, avatar, accessory }) => ({
+        username,
+        points,
+        ...(avatar ? { avatar } : {}),
+        ...(accessory ? { accessory } : {}),
+      }))
     const includeSessionAwards =
       this.usedMinigameMode || this.minigameManager.hasPlayedAny()
 
