@@ -79,6 +79,22 @@ export const BUILTIN_AVATARS: readonly AvatarDefinition[] = [
     bodyColor: "#38BDF8",
     accentColor: "#F43F5E",
   },
+  {
+    id: "blaze",
+    name: "Blaze",
+    category: "alien",
+    imageUrl: "/avatars/blaze.png",
+    bodyColor: "#DC2626",
+    accentColor: "#FACC15",
+  },
+  {
+    id: "glitch",
+    name: "Glitch",
+    category: "alien",
+    imageUrl: "/avatars/glitch.png",
+    bodyColor: "#7C3AED",
+    accentColor: "#4ADE80",
+  },
   // Odd animals
   {
     id: "paddles",
@@ -144,6 +160,22 @@ export const BUILTIN_AVATARS: readonly AvatarDefinition[] = [
     bodyColor: "#B45309",
     accentColor: "#FB923C",
   },
+  {
+    id: "jawsy",
+    name: "Jawsy",
+    category: "odd",
+    imageUrl: "/avatars/jawsy.png",
+    bodyColor: "#2563EB",
+    accentColor: "#DBEAFE",
+  },
+  {
+    id: "spike",
+    name: "Spike",
+    category: "odd",
+    imageUrl: "/avatars/spike.png",
+    bodyColor: "#6366F1",
+    accentColor: "#C7D2FE",
+  },
   // Fun classics & silly things
   {
     id: "foxy",
@@ -192,6 +224,38 @@ export const BUILTIN_AVATARS: readonly AvatarDefinition[] = [
     imageUrl: "/avatars/crumb.png",
     bodyColor: "#D97706",
     accentColor: "#FACC15",
+  },
+  {
+    id: "shinobi",
+    name: "Shinobi",
+    category: "classic",
+    imageUrl: "/avatars/shinobi.png",
+    bodyColor: "#312E81",
+    accentColor: "#EF4444",
+  },
+  {
+    id: "timber",
+    name: "Timber",
+    category: "classic",
+    imageUrl: "/avatars/timber.png",
+    bodyColor: "#475569",
+    accentColor: "#E2E8F0",
+  },
+  {
+    id: "slam",
+    name: "Slam",
+    category: "classic",
+    imageUrl: "/avatars/slam.png",
+    bodyColor: "#EA580C",
+    accentColor: "#1E293B",
+  },
+  {
+    id: "slice",
+    name: "Slice",
+    category: "classic",
+    imageUrl: "/avatars/slice.png",
+    bodyColor: "#F59E0B",
+    accentColor: "#EF4444",
   },
 ]
 

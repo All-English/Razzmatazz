@@ -140,6 +140,62 @@
       "category": "classic",
       "subjectPrompt": "A happy golden-brown slice of cartoon toast bread face with a puffy toasted crust rim, lighter warm cream bread center with a couple subtle toasted speckles, a slightly tilted melting square yellow butter pat on the upper side with one little glossy drip, big expressive glossy cartoon eyes, rosy cheeks, and a wide cheerful goofy smile. Charming and playful, NOT scary.",
       "createdAt": "2026-12-20"
+    },
+    {
+      "id": "jawsy",
+      "name": "Jawsy",
+      "category": "odd",
+      "subjectPrompt": "A cool cobalt-blue cartoon great-white shark head with a sleek rounded snout, tiny dorsal fin peeking up on top, white lower jaw, confident cool eyebrows, big glossy cartoon eyes, and a cheeky friendly toothy grin with cute rounded white teeth. Cool and fun, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "shinobi",
+      "name": "Shinobi",
+      "category": "classic",
+      "subjectPrompt": "A playful midnight-indigo cartoon ninja mascot head wrapped in a sleek ninja hood with a bright crimson headband and fluttering little headband knot on the side, revealing a peach face opening with big determined sparkling cartoon eyes and cool focused eyebrows. Heroic and fun, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "blaze",
+      "name": "Blaze",
+      "category": "alien",
+      "subjectPrompt": "A cool crimson-red cartoon baby dragon head with two stubby curved golden-yellow horns, little jagged side ear-fins, warm golden-amber snout chin, big energetic glossy eyes, a confident adventurous smirk, and one tiny cute puff of white cartoon smoke near its nostril. Cool and friendly, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "glitch",
+      "name": "Glitch",
+      "category": "alien",
+      "subjectPrompt": "A rad electric-purple futuristic gaming cyber-knight helmet head with sleek metallic silver trim, cool neon-lime side ear-pods, and a dark-navy visor screen displaying bright glowing neon-green pixel-arcade eyes and a hyped energetic digital grin. Cool gamer vibe, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "timber",
+      "name": "Timber",
+      "category": "classic",
+      "subjectPrompt": "A cool slate-silver cartoon wolf head with spiky silver-grey cheek fur tufts, tall pointy ears with light-grey inner ears, white lower muzzle, small dark-navy nose, bright sparkling ice-blue cartoon eyes, and a confident cool-kid grin. Friendly and awesome, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "slam",
+      "name": "Slam",
+      "category": "classic",
+      "subjectPrompt": "A hype bright-orange cartoon basketball head with classic bold dark-navy basketball seam curves, cool determined eyebrows, big glossy expressive cartoon eyes, subtle rosy cheeks, and an excited open grin. Energetic sports mascot vibe, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "slice",
+      "name": "Slice",
+      "category": "classic",
+      "subjectPrompt": "An awesome triangular cartoon pepperoni pizza slice mascot head with a puffy golden toasted crust along the top, bubbly melted yellow cheese with a tiny gooey cheese drip at the bottom tip, bright red pepperoni circles, cool confident eyebrows, big glossy eyes, and a cheeky grin. Fun and tasty, NOT scary.",
+      "createdAt": "2026-12-21"
+    },
+    {
+      "id": "spike",
+      "name": "Spike",
+      "category": "odd",
+      "subjectPrompt": "A cool shiny royal-indigo cartoon rhinoceros beetle mascot head with an awesome glossy Y-shaped curved beetle horn rising from the front of its forehead, sleek armored beetle sheen highlights, determined funny eyebrows, big glossy eyes, and a proud grin. Heroic bug-battler vibe, NOT scary.",
+      "createdAt": "2026-12-21"
     }
   ],
   "plannedCharacters": []
