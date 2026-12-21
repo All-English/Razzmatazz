@@ -12,6 +12,7 @@ export const EVENTS = {
     PLAYER_ANSWER: "game:playerAnswer",
     CREATE: "game:create",
     PRACTICE_WRONG: "game:practiceWrong",
+    SESSION_TIMER: "game:sessionTimer",
   },
   PLAYER: {
     SUCCESS_RECONNECT: "player:successReconnect",

@@ -66,6 +66,8 @@ export interface SprintManagerOptions {
     points: number
   }) => void
   onSprintUnlocked: () => void
+  shouldRetryAfterFailure?: () => boolean
+  onSprintEndedAfterFailure?: () => void
 }
 
 export class SprintManager {
@@ -89,6 +91,7 @@ export class SprintManager {
   private remainingSec = DEFAULT_SPRINT_DURATION_SEC
   private status: SprintProgressData["status"] = "active"
   private recentSolver: string | undefined = undefined
+  private endingSession = false
 
   constructor(opts: SprintManagerOptions) {
     this.opts = opts
@@ -148,6 +151,10 @@ export class SprintManager {
 
     if (this.recentSolver !== undefined) {
       progress.recentSolver = this.recentSolver
+    }
+
+    if (this.endingSession) {
+      progress.endingSession = true
     }
 
     return progress
@@ -311,6 +318,7 @@ export class SprintManager {
     this.remainingSec = this.durationSec
     this.status = "active"
     this.recentSolver = undefined
+    this.endingSession = false
     this.playerQuestionIndex.clear()
     this.playerErrors.clear()
   }
@@ -355,6 +363,7 @@ export class SprintManager {
     this.remainingSec = this.durationSec
     this.status = "active"
     this.recentSolver = undefined
+    this.endingSession = false
     this.playerPendingNext.clear()
 
     this.opts.emitProgress(this.getProgress())
@@ -410,8 +419,12 @@ export class SprintManager {
     this.runSeq += 1
 
     const runId = this.runSeq
+    const willRetry = this.opts.shouldRetryAfterFailure
+      ? this.opts.shouldRetryAfterFailure()
+      : true
 
     this.status = "failed"
+    this.endingSession = !willRetry
     this.playerPendingNext.clear()
     this.opts.emitProgress(this.getProgress())
 
@@ -422,7 +435,21 @@ export class SprintManager {
         return
       }
 
-      this.beginSprintRound()
+      const canRetry =
+        willRetry &&
+        (this.opts.shouldRetryAfterFailure
+          ? this.opts.shouldRetryAfterFailure()
+          : true)
+
+      if (canRetry) {
+        this.beginSprintRound()
+
+        return
+      }
+
+      this.active = false
+      this.clearTimers()
+      this.opts.onSprintEndedAfterFailure?.()
     }, FAILED_RETRY_DELAY_MS)
   }
 

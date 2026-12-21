@@ -47,6 +47,8 @@ interface Props {
   data: ManagerStatusDataMap["SHOW_ROOM"]
 }
 
+const TIME_LIMIT_PRESETS: Array<number | null> = [null, 3, 5, 7, 10]
+
 const Room = ({ data: { text, inviteCode } }: Props) => {
   const { gameId, players, activeQuizzId, setActiveQuizzId } = useManagerStore()
   const { socket } = useSocket()
@@ -64,6 +66,8 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
     setMode: setGameMode,
     minigameOptions: savedMinigameOptions,
     setMinigameOptions,
+    timeLimitMin,
+    setTimeLimitMin,
   } = useGameModeStore()
   const availableMinigames = useMemo(() => listClientMinigameManifests(false), [])
   const versusGames = useMemo(
@@ -298,7 +302,7 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
           ...(Number.isFinite(parsedGoal) && parsedGoal > 0
             ? { sprintGoal: parsedGoal }
             : {}),
-          totalRounds: Math.max(0, totalRounds),
+          totalRounds: timeLimitMin !== null ? 0 : Math.max(0, totalRounds),
         }
       } else {
         nextMinigame = {
@@ -320,6 +324,7 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
     const startOptions = {
       shuffle,
       easyMode,
+      ...(timeLimitMin !== null ? { timeLimitSec: timeLimitMin * 60 } : {}),
       ...(isLimitEnabled
         ? { startIndex: startIndex - 1, endIndex: endIndex - 1 }
         : {}),
@@ -505,6 +510,49 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                   📖 {t("game:practiceMode")}
                 </button>
               </div>
+            </div>
+
+            {/* Session Time Limit (Soft Timer, Projector-Only) */}
+            <div className="flex flex-col gap-1.5 border-t border-white/10 pt-3.5">
+              <span className="text-xs font-semibold tracking-wider text-white/60 uppercase">
+                ⏱ {t("game:lobby.timeLimitLabel", "Time Limit")}
+              </span>
+              <div className="grid grid-cols-5 gap-1.5">
+                {TIME_LIMIT_PRESETS.map((minutes) => {
+                  const isSelected = timeLimitMin === minutes
+                  const label =
+                    minutes === null
+                      ? t("game:lobby.timeLimitUnlimited", "Unlimited")
+                      : t("game:lobby.timeLimitMinutes", {
+                          defaultValue: "{{minutes}}m",
+                          minutes,
+                        })
+
+                  return (
+                    <button
+                      key={minutes ?? "unlimited"}
+                      type="button"
+                      onClick={() => setTimeLimitMin(minutes)}
+                      className={clsx(
+                        "cursor-pointer rounded-lg px-1 py-1.5 text-[11px] font-bold transition-all",
+                        isSelected
+                          ? "bg-amber-400 text-slate-950 shadow"
+                          : "bg-white/10 text-white/75 hover:bg-white/15",
+                      )}
+                    >
+                      {label}
+                    </button>
+                  )
+                })}
+              </div>
+              {timeLimitMin !== null && (
+                <p className="text-[11px] leading-snug text-amber-200/80">
+                  {t(
+                    "game:lobby.timeLimitSoftHint",
+                    "Soft timer — wraps up cleanly after the current round.",
+                  )}
+                </p>
+              )}
             </div>
 
             {/* Shuffle & Limit Range Options */}
@@ -773,28 +821,45 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                             />
                           </label>
 
-                          <label className="flex items-center justify-between gap-2">
-                            <span>
-                              {t(
-                                "game:lobby.totalRoundsLabel",
-                                "Rounds (0 = endless)",
-                              )}
-                            </span>
-                            <input
-                              type="number"
-                              min={0}
-                              value={totalRounds}
-                              onChange={(e) => {
-                                const parsed = parseInt(e.target.value, 10)
-                                setTotalRounds(
-                                  Number.isFinite(parsed) && parsed >= 0
-                                    ? parsed
-                                    : 0,
-                                )
-                              }}
-                              className="focus:ring-primary w-18 rounded-lg border border-white/20 bg-white/10 p-1 text-center text-white focus:ring-1 focus:outline-none"
-                            />
-                          </label>
+                          {timeLimitMin !== null ? (
+                            <div className="flex items-center justify-between gap-2">
+                              <span>
+                                {t(
+                                  "game:lobby.totalRoundsLabel",
+                                  "Rounds (0 = endless)",
+                                )}
+                              </span>
+                              <span className="rounded-lg border border-amber-300/30 bg-amber-400/15 px-2 py-1 text-[11px] font-bold text-amber-200">
+                                {t(
+                                  "game:lobby.roundsUntilTimer",
+                                  "Until timer ends",
+                                )}
+                              </span>
+                            </div>
+                          ) : (
+                            <label className="flex items-center justify-between gap-2">
+                              <span>
+                                {t(
+                                  "game:lobby.totalRoundsLabel",
+                                  "Rounds (0 = endless)",
+                                )}
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                value={totalRounds}
+                                onChange={(e) => {
+                                  const parsed = parseInt(e.target.value, 10)
+                                  setTotalRounds(
+                                    Number.isFinite(parsed) && parsed >= 0
+                                      ? parsed
+                                      : 0,
+                                  )
+                                }}
+                                className="focus:ring-primary w-18 rounded-lg border border-white/20 bg-white/10 p-1 text-center text-white focus:ring-1 focus:outline-none"
+                              />
+                            </label>
+                          )}
                         </div>
                       )}
                     </div>

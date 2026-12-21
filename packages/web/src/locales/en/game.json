@@ -21,7 +21,9 @@
   "hud": {
     "answers": "Players",
     "time": "Time",
-    "endNow": "End now"
+    "endNow": "End now",
+    "finalRound": "Final Round",
+    "timesUp": "Time's Up"
   },
   "joinInstruction": "Join the game at",
   "leaderboard": "Leaderboard",
@@ -123,8 +125,13 @@
     "partyMix": "Party Mix (Random)",
     "projectorGameLabel": "Projector Game",
     "projectorNone": "None (Progress List)",
+    "roundsUntilTimer": "Until timer ends",
     "sprintDurationLabel": "Duration (sec)",
     "sprintGoalLabel": "Goal (blank = auto)",
+    "timeLimitLabel": "Time Limit",
+    "timeLimitMinutes": "{{minutes}}m",
+    "timeLimitSoftHint": "Soft timer — wraps up cleanly after the current round.",
+    "timeLimitUnlimited": "Unlimited",
     "totalRoundsLabel": "Rounds (0 = endless)",
     "triggerEveryN": "Every N Questions",
     "triggerModeLabel": "Trigger",
@@ -145,10 +152,12 @@
     "quizAccuracy": "Quiz Accuracy",
     "yourAwards": "Your Awards"
   },
+  "practiceTimeUpBanner": "Time's up! Students can finish their current round, or head back to the lobby anytime.",
   "showProgressList": "Show Progress",
   "sprint": {
     "badge": "Sprint Mode",
     "failedBanner": "Time's up! Resetting for another try…",
+    "failedEndingBanner": "Time's up! Wrapping up the game…",
     "goalProgress": "Class Goal",
     "recentSolver": "{{username}} solved one!",
     "roundOf": "Round {{round}} / {{total}}",

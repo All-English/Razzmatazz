@@ -31,7 +31,9 @@
   "hud": {
     "answers": "플레이어 수",
     "time": "시간",
-    "endNow": "지금 종료"
+    "endNow": "지금 종료",
+    "finalRound": "마지막 라운드",
+    "timesUp": "시간 종료"
   },
   "joinInstruction": "게임 참여 링크:",
   "leaderboard": "리더보드",
@@ -120,8 +122,13 @@
     "partyMix": "파티 믹스 (무작위)",
     "projectorGameLabel": "프로젝터 게임",
     "projectorNone": "없음 (진행 목록)",
+    "roundsUntilTimer": "타이머 종료 시까지",
     "sprintDurationLabel": "제한 시간 (초)",
     "sprintGoalLabel": "목표 개수 (비우면 자동)",
+    "timeLimitLabel": "제한 시간",
+    "timeLimitMinutes": "{{minutes}}분",
+    "timeLimitSoftHint": "소프트 타이머 — 현재 라운드가 끝나면 깔끔하게 마무리됩니다.",
+    "timeLimitUnlimited": "무제한",
     "totalRoundsLabel": "라운드 (0 = 무제한)",
     "triggerEveryN": "N문제마다",
     "triggerModeLabel": "시작 조건",
@@ -142,10 +149,12 @@
     "quizAccuracy": "퀴즈 정답률",
     "yourAwards": "내가 받은 상"
   },
+  "practiceTimeUpBanner": "시간이 종료되었습니다! 학생들은 현재 라운드를 마칠 수 있으며 언제든 로비로 돌아갈 수 있습니다.",
   "showProgressList": "진행 상황 보기",
   "sprint": {
     "badge": "스프린트 모드",
     "failedBanner": "시간 종료! 다시 도전하도록 초기화하는 중…",
+    "failedEndingBanner": "시간이 종료되었습니다! 게임을 마무리하는 중…",
     "goalProgress": "학급 목표",
     "recentSolver": "{{username}} 님이 해결했습니다!",
     "roundOf": "라운드 {{round}} / {{total}}",

@@ -62,6 +62,7 @@ export interface CommonStatusDataMap {
     top: Array<Pick<Player, "username" | "points" | "avatar" | "accessory">>
     rank?: number
     practiceTime?: number
+    practiceSessionEnded?: boolean
     quizStats?: QuizPlayerStat[]
     awards?: SessionAward[]
     playerStats?: Record<string, Record<string, string | number>>
@@ -114,6 +115,7 @@ interface ManagerExtraStatus {
     durationSec: number
     status: "active" | "unlocked" | "failed"
     recentSolver?: string
+    endingSession?: boolean
   }
 }
 

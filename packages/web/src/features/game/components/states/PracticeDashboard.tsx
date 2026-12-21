@@ -31,7 +31,7 @@ const PracticeDashboard = ({
 }: Props) => {
   const { t } = useTranslation()
   const { socket } = useSocket()
-  const { gameId, players: managerPlayers } = useManagerStore()
+  const { gameId, players: managerPlayers, sessionTimer } = useManagerStore()
   const [liveStudents, setLiveStudents] = useState<{
     base: PracticeProgress[]
     value: PracticeProgress[]
@@ -136,6 +136,7 @@ const PracticeDashboard = ({
 
   const allComplete =
     students.length > 0 && students.every((s) => s.completed === s.total)
+  const isTimeUp = Boolean(sessionTimer?.expired)
 
   const handleBackToLobby = () => {
     if (gameId) {
@@ -242,6 +243,18 @@ const PracticeDashboard = ({
           </MinigameErrorBoundary>
         </div>
 
+        {isTimeUp && (
+          <div className="w-full rounded-2xl border border-amber-300/40 bg-amber-500/25 px-6 py-3 text-center backdrop-blur-sm">
+            <p className="text-lg font-bold text-amber-100 md:text-xl">
+              ⏱{" "}
+              {t(
+                "game:practiceTimeUpBanner",
+                "Time's up! Students can finish their current round, or head back to the lobby anytime.",
+              )}
+            </p>
+          </div>
+        )}
+
         {allComplete && (
           <div className="w-full rounded-2xl bg-emerald-500/30 px-6 py-3 text-center backdrop-blur-sm">
             <p className="text-xl font-bold text-white">
@@ -269,7 +282,7 @@ const PracticeDashboard = ({
             type="button"
             onClick={handleBackToLobby}
             className={`cursor-pointer rounded-2xl border px-8 py-3 text-base font-black shadow-lg transition-all active:scale-95 ${
-              allComplete
+              allComplete || isTimeUp
                 ? "border-white/30 bg-white text-black hover:bg-gray-100"
                 : "border-white/20 bg-white/10 text-white hover:bg-white/20"
             }`}
@@ -355,6 +368,18 @@ const PracticeDashboard = ({
 
       {renderProgressList()}
 
+      {isTimeUp && (
+        <div className="mt-8 w-full rounded-2xl border border-amber-300/40 bg-amber-500/25 px-8 py-4 text-center backdrop-blur-sm">
+          <p className="text-xl font-bold text-amber-100 md:text-2xl">
+            ⏱{" "}
+            {t(
+              "game:practiceTimeUpBanner",
+              "Time's up! Students can finish their current round, or head back to the lobby anytime.",
+            )}
+          </p>
+        </div>
+      )}
+
       {allComplete && (
         <div className="mt-8 rounded-2xl bg-emerald-500/30 px-8 py-4 text-center backdrop-blur-sm">
           <p className="text-2xl font-bold text-white">
@@ -369,7 +394,7 @@ const PracticeDashboard = ({
           type="button"
           onClick={handleBackToLobby}
           className={`rounded-2xl border px-8 py-3 text-lg font-black shadow-lg transition-all active:scale-95 ${
-            allComplete
+            allComplete || isTimeUp
               ? "border-white/30 bg-white text-black hover:bg-gray-100"
               : "border-white/20 bg-white/10 text-white hover:bg-white/20"
           }`}

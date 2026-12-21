@@ -31,7 +31,9 @@
   "hud": {
     "answers": "Giocatori",
     "time": "Tempo",
-    "endNow": "Termina ora"
+    "endNow": "Termina ora",
+    "finalRound": "Ultimo round",
+    "timesUp": "Tempo scaduto"
   },
   "joinInstruction": "Unisciti al gioco su",
   "leaderboard": "Classifica",
@@ -121,8 +123,13 @@
     "partyMix": "Party Mix (Casuale)",
     "projectorGameLabel": "Gioco proiettore",
     "projectorNone": "Nessuno (Elenco progressi)",
+    "roundsUntilTimer": "Fino a fine tempo",
     "sprintDurationLabel": "Durata (sec)",
     "sprintGoalLabel": "Obiettivo (vuoto = auto)",
+    "timeLimitLabel": "Limite di tempo",
+    "timeLimitMinutes": "{{minutes}} min",
+    "timeLimitSoftHint": "Timer flessibile: termina al termine del round in corso.",
+    "timeLimitUnlimited": "Illimitato",
     "totalRoundsLabel": "Round (0 = infinito)",
     "triggerEveryN": "Ogni N domande",
     "triggerModeLabel": "Attivazione",
@@ -143,10 +150,12 @@
     "quizAccuracy": "Precisione quiz",
     "yourAwards": "I tuoi premi"
   },
+  "practiceTimeUpBanner": "Tempo scaduto! Gli studenti possono completare il round corrente o tornare alla lobby quando vuoi.",
   "showProgressList": "Mostra progressi",
   "sprint": {
     "badge": "Modalità Sprint",
     "failedBanner": "Tempo scaduto! Ripristino per un altro tentativo…",
+    "failedEndingBanner": "Tempo scaduto! Chiusura del gioco…",
     "goalProgress": "Obiettivo di classe",
     "recentSolver": "{{username}} ne ha risolta una!",
     "roundOf": "Round {{round}} / {{total}}",

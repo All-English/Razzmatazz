@@ -36,6 +36,7 @@ const ManagerGamePage = () => {
     config,
     setConfig,
     setActiveQuizzId,
+    setSessionTimer,
   } = useManagerStore()
   const { setQuestionStates } = useQuestionStore()
   const { mode, setMode } = useGameModeStore()
@@ -44,7 +45,15 @@ const ManagerGamePage = () => {
   useEvent(EVENTS.GAME.STATUS, ({ name, data }) => {
     if (name in GAME_STATE_COMPONENTS_MANAGER) {
       setStatus(name, data)
+
+      if (name === STATUS.SHOW_ROOM || name === STATUS.FINISHED) {
+        setSessionTimer(null)
+      }
     }
+  })
+
+  useEvent(EVENTS.GAME.SESSION_TIMER, (timer) => {
+    setSessionTimer(timer)
   })
 
   useEffect(() => {
@@ -73,6 +82,7 @@ const ManagerGamePage = () => {
       currentQuestion,
       quizzId,
       mode: reconnectMode,
+      sessionTimer,
     }) => {
       setGameId(reconnectGameId)
       setInviteCode(inviteCode)
@@ -80,6 +90,7 @@ const ManagerGamePage = () => {
       setPlayers(players)
       setQuestionStates(currentQuestion)
       setActiveQuizzId(quizzId)
+      setSessionTimer(sessionTimer ?? null)
       if (reconnectMode) {
         setMode(reconnectMode)
       }

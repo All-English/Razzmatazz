@@ -31,7 +31,9 @@
   "hud": {
     "answers": "Joueurs",
     "time": "Temps",
-    "endNow": "Terminer maintenant"
+    "endNow": "Terminer maintenant",
+    "finalRound": "Dernière manche",
+    "timesUp": "Temps écoulé"
   },
   "joinInstruction": "Rejoins la partie sur",
   "leaderboard": "Classement",
@@ -121,8 +123,13 @@
     "partyMix": "Mix Party (Aléatoire)",
     "projectorGameLabel": "Jeu projecteur",
     "projectorNone": "Aucun (Liste de progression)",
+    "roundsUntilTimer": "Jusqu'à la fin du chrono",
     "sprintDurationLabel": "Durée (s)",
     "sprintGoalLabel": "Objectif (vide = auto)",
+    "timeLimitLabel": "Limite de temps",
+    "timeLimitMinutes": "{{minutes}} min",
+    "timeLimitSoftHint": "Chrono souple — se termine proprement après la manche en cours.",
+    "timeLimitUnlimited": "Illimité",
     "totalRoundsLabel": "Manches (0 = illimité)",
     "triggerEveryN": "Toutes les N questions",
     "triggerModeLabel": "Déclencheur",
@@ -143,10 +150,12 @@
     "quizAccuracy": "Précision du quiz",
     "yourAwards": "Tes prix"
   },
+  "practiceTimeUpBanner": "Temps écoulé ! Les élèves peuvent finir leur manche en cours ou retourner au lobby quand vous le souhaitez.",
   "showProgressList": "Afficher la progression",
   "sprint": {
     "badge": "Mode Sprint",
     "failedBanner": "Temps écoulé ! Réinitialisation pour un nouvel essai…",
+    "failedEndingBanner": "Temps écoulé ! Fin de la partie…",
     "goalProgress": "Objectif de classe",
     "recentSolver": "{{username}} en a résolu une !",
     "roundOf": "Manche {{round}} / {{total}}",

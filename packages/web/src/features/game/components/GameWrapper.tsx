@@ -1,9 +1,10 @@
 import { EVENTS } from "@razzia/common/constants"
+import type { SessionTimerState } from "@razzia/common/types/game"
 import { type Status, STATUS } from "@razzia/common/types/game/status"
 import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import background from "@razzia/web/assets/background.png"
 import Button from "@razzia/web/components/Button"
-import { Flag, Maximize2, X } from "lucide-react"
+import { Clock, Flag, Maximize2, X } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import * as RadixAlertDialog from "@radix-ui/react-alert-dialog"
 import Loader from "@razzia/web/components/Loader"
@@ -30,6 +31,14 @@ type Props = PropsWithChildren & {
   manager?: boolean
 }
 
+const formatSessionTimer = (totalSeconds: number): string => {
+  const safeSec = Math.max(0, totalSeconds)
+  const mins = Math.floor(safeSec / 60)
+  const secs = safeSec % 60
+
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
+}
+
 const GameWrapper = ({
   children,
   statusName,
@@ -41,7 +50,11 @@ const GameWrapper = ({
 }: Props) => {
   const { isConnected } = useSocket()
   const { player, inviteCode: playerInviteCode } = usePlayerStore()
-  const { inviteCode: managerInviteCode, status } = useManagerStore()
+  const {
+    inviteCode: managerInviteCode,
+    status,
+    sessionTimer,
+  } = useManagerStore()
   const { questionStates, setQuestionStates } = useQuestionStore()
   const { t } = useTranslation()
   const [isDisabled, setIsDisabled] = useState(false)
@@ -49,6 +62,41 @@ const GameWrapper = ({
   const [qrOpen, setQrOpen] = useState(false)
   const next = statusName ? MANAGER_SKIP_BTN[statusName] : null
   const [audioSuspended, setAudioSuspended] = useState(false)
+  const [timerTick, setTimerTick] = useState<{
+    source: SessionTimerState
+    sec: number
+  } | null>(null)
+
+  useEffect(() => {
+    if (!manager || !sessionTimer || sessionTimer.expired) {
+      return
+    }
+
+    const anchorEndsAt = Date.now() + sessionTimer.remainingMs
+    const interval = setInterval(() => {
+      const nextSec = Math.max(0, Math.ceil((anchorEndsAt - Date.now()) / 1000))
+
+      setTimerTick({ source: sessionTimer, sec: nextSec })
+    }, 250)
+
+    return () => clearInterval(interval)
+  }, [manager, sessionTimer])
+
+  const remainingSec = (() => {
+    if (!manager || !sessionTimer) {
+      return null
+    }
+
+    if (sessionTimer.expired) {
+      return 0
+    }
+
+    if (timerTick?.source === sessionTimer) {
+      return timerTick.sec
+    }
+
+    return Math.max(0, Math.ceil(sessionTimer.remainingMs / 1000))
+  })()
 
   const { volume, muted, syncHowler } = useAudioStore()
   const hasSyncedHowlerRef = useRef(false)
@@ -204,6 +252,25 @@ const GameWrapper = ({
         ? t(next)
         : ""
 
+  const showSessionTimer = Boolean(
+    manager &&
+    sessionTimer &&
+    statusName !== STATUS.SHOW_ROOM &&
+    statusName !== STATUS.FINISHED &&
+    statusName !== STATUS.SHOW_START,
+  )
+  const isTimerExpired = Boolean(
+    sessionTimer?.expired || (remainingSec !== null && remainingSec <= 0),
+  )
+  const isTimerCritical =
+    !isTimerExpired && remainingSec !== null && remainingSec <= 15
+  const isTimerWarning =
+    !isTimerExpired && !isTimerCritical && remainingSec !== null && remainingSec <= 60
+  const expiredTimerLabel =
+    statusName === STATUS.PRACTICE_PROGRESS
+      ? t("game:hud.timesUp", "Time's Up")
+      : t("game:hud.finalRound", "Final Round")
+
   return (
     <section className="relative flex min-h-dvh">
       <div className="fixed top-0 left-0 h-full w-full">
@@ -278,6 +345,33 @@ const GameWrapper = ({
                         </RadixAlertDialog.Content>
                       </RadixAlertDialog.Portal>
                     </RadixAlertDialog.Root>
+                  </div>
+                )}
+
+                {showSessionTimer && (
+                  <div
+                    className={clsx(
+                      "flex h-11 items-center gap-2 rounded-md border px-3.5 text-lg font-black tabular-nums shadow-md backdrop-blur-md transition-colors",
+                      isTimerExpired &&
+                        "animate-pulse border-rose-300/60 bg-rose-600/90 text-white",
+                      isTimerCritical &&
+                        "animate-pulse border-rose-300/60 bg-rose-500/85 text-white",
+                      isTimerWarning &&
+                        "border-amber-300/60 bg-amber-400/90 text-slate-950",
+                      !isTimerExpired &&
+                        !isTimerCritical &&
+                        !isTimerWarning &&
+                        "border-white/20 bg-slate-900/85 text-white",
+                    )}
+                  >
+                    <Clock className="size-5 shrink-0" />
+                    <span>
+                      {isTimerExpired
+                        ? expiredTimerLabel
+                        : formatSessionTimer(
+                            remainingSec ?? sessionTimer?.totalSec ?? 0,
+                          )}
+                    </span>
                   </div>
                 )}
               </div>

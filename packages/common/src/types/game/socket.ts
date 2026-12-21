@@ -11,6 +11,7 @@ import type {
   PracticeProgress,
   QuizzWithId,
   SessionAward,
+  SessionTimerState,
 } from "@razzia/common/types/game"
 import type { Status, StatusDataMap } from "@razzia/common/types/game/status"
 import type { ManagerConfig } from "@razzia/common/types/manager"
@@ -84,6 +85,7 @@ export interface ServerToClientEvents {
   ) => void
   [EVENTS.GAME.PLAYER_ANSWER]: (_count: number) => void
   [EVENTS.GAME.PRACTICE_WRONG]: () => void
+  [EVENTS.GAME.SESSION_TIMER]: (_timer: SessionTimerState | null) => void
 
   // Player events
   [EVENTS.PLAYER.CHECK_PIN_RESULT]: (_data: { valid: boolean }) => void
@@ -111,6 +113,7 @@ export interface ServerToClientEvents {
     currentQuestion: GameUpdateQuestion
     quizzId: string
     mode?: GameMode
+    sessionTimer?: SessionTimerState | null
   }) => void
   [EVENTS.MANAGER.CONFIG]: (_config: ManagerConfig) => void
   [EVENTS.QUIZZ.DATA]: (_quizz: QuizzWithId) => void
@@ -177,6 +180,7 @@ export interface ClientToServerEvents {
         endIndex?: number
         shuffle?: boolean
         easyMode?: boolean
+        timeLimitSec?: number
         minigame?: MinigameSessionOptions
       }
     },

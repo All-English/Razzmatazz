@@ -16,7 +16,7 @@ interface Props {
 }
 
 const PlayerFinished = ({
-  data: { rank, subject, practiceTime, quizStats, awards },
+  data: { rank, subject, practiceTime, practiceSessionEnded, quizStats, awards },
 }: Props) => {
   const { clientId } = useSocket()
   const {
@@ -219,12 +219,20 @@ const PlayerFinished = ({
           )}
 
           {/* Action Buttons */}
-          <Button
-            onClick={handleRestart}
-            className="w-full rounded-xl border-b-4 border-gray-300 bg-white px-10 py-3.5 text-xl font-extrabold text-black shadow-2xl transition-all hover:bg-gray-200 active:mt-1 active:border-b-0 sm:w-auto"
-          >
-            {t("game:startRoundN", { round: (player?.practiceRound ?? 1) + 1 })}
-          </Button>
+          {practiceSessionEnded ? (
+            <p className="animate-pulse text-base font-semibold text-white/70">
+              {t("game:waitingForHost")}
+            </p>
+          ) : (
+            <Button
+              onClick={handleRestart}
+              className="w-full rounded-xl border-b-4 border-gray-300 bg-white px-10 py-3.5 text-xl font-extrabold text-black shadow-2xl transition-all hover:bg-gray-200 active:mt-1 active:border-b-0 sm:w-auto"
+            >
+              {t("game:startRoundN", {
+                round: (player?.practiceRound ?? 1) + 1,
+              })}
+            </Button>
+          )}
         </div>
       ) : (
         <>

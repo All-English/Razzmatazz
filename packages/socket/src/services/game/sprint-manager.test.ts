@@ -55,6 +55,8 @@ const createSprintHarness = (players: Player[]) => {
     points: number
   }> = []
   let unlockedCount = 0
+  let endedAfterFailureCount = 0
+  let allowRetryAfterFailure = true
 
   const sprint = new SprintManager({
     getQuestions: () => SAMPLE_QUESTIONS,
@@ -78,6 +80,10 @@ const createSprintHarness = (players: Player[]) => {
     onSprintUnlocked: () => {
       unlockedCount += 1
     },
+    shouldRetryAfterFailure: () => allowRetryAfterFailure,
+    onSprintEndedAfterFailure: () => {
+      endedAfterFailureCount += 1
+    },
   })
 
   return {
@@ -88,6 +94,10 @@ const createSprintHarness = (players: Player[]) => {
     questionUpdates,
     quizAttempts,
     getUnlockedCount: () => unlockedCount,
+    getEndedAfterFailureCount: () => endedAfterFailureCount,
+    setAllowRetryAfterFailure: (value: boolean) => {
+      allowRetryAfterFailure = value
+    },
   }
 }
 
@@ -275,5 +285,32 @@ describe("SprintManager", () => {
     sprint.reset()
     expect(sprint.isActive()).toBe(false)
     expect(sprint.getRoundNumber()).toBe(0)
+  })
+
+  it("stops instead of retrying when shouldRetryAfterFailure returns false", () => {
+    const players = [makePlayer("a", "Alice")]
+    const {
+      sprint,
+      progressEvents,
+      getEndedAfterFailureCount,
+      setAllowRetryAfterFailure,
+    } = createSprintHarness(players)
+
+    setAllowRetryAfterFailure(false)
+    sprint.configure({ durationSec: 2, goal: 5, totalRounds: 0 })
+    sprint.startNextRound()
+
+    vi.advanceTimersByTime(2000)
+    expect(progressEvents[progressEvents.length - 1]).toMatchObject({
+      roundNumber: 1,
+      status: "failed",
+      endingSession: true,
+    })
+    expect(getEndedAfterFailureCount()).toBe(0)
+
+    vi.advanceTimersByTime(3000)
+    expect(getEndedAfterFailureCount()).toBe(1)
+    expect(sprint.isActive()).toBe(false)
+    expect(progressEvents[progressEvents.length - 1]?.status).toBe("failed")
   })
 })

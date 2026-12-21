@@ -192,10 +192,15 @@ const SprintProgress = ({ data }: Props) => {
             >
               <RotateCcw className="size-6 text-rose-200" />
               <p className="text-lg font-black text-white md:text-xl">
-                {t(
-                  "game:sprint.failedBanner",
-                  "Time's up! Resetting for another try…",
-                )}
+                {progress.endingSession
+                  ? t(
+                      "game:sprint.failedEndingBanner",
+                      "Time's up! Wrapping up the game…",
+                    )
+                  : t(
+                      "game:sprint.failedBanner",
+                      "Time's up! Resetting for another try…",
+                    )}
               </p>
             </motion.div>
           )}

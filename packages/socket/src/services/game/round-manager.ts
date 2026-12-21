@@ -20,6 +20,7 @@ import type {
   PracticeRoundResult,
   PracticePlayerRoundResult,
   SessionAward,
+  SessionTimerState,
 } from "@razzia/common/types/game"
 import type {
   Server,
@@ -89,6 +90,7 @@ export interface RoundStartOptions {
   startIndex?: number
   endIndex?: number
   easyMode?: boolean
+  timeLimitSec?: number
   minigame?: MinigameSessionOptions
 }
 
@@ -142,6 +144,12 @@ export class RoundManager {
   >() // username -> history
   private practiceTimeouts = new Set<any>()
 
+  // Session soft timer state (projector-only)
+  private sessionTimerTotalSec: number | null = null
+  private sessionEndsAt: number | null = null
+  private sessionTimeExpired = false
+  private sessionTimerTimeout: ReturnType<typeof setTimeout> | null = null
+
   private originalQuizz: Quizz
 
   constructor(opts: RoundManagerOptions) {
@@ -192,6 +200,12 @@ export class RoundManager {
       onSprintUnlocked: () => {
         this.handleSprintUnlocked()
       },
+      shouldRetryAfterFailure: () => !this.sessionTimeExpired,
+      onSprintEndedAfterFailure: () => {
+        if (this.started) {
+          this.finishGame()
+        }
+      },
     })
   }
 
@@ -231,6 +245,20 @@ export class RoundManager {
 
   getLastSprintProgress(): SprintProgressData | null {
     return this.lastSprintProgress
+  }
+
+  getSessionTimerState(): SessionTimerState | null {
+    if (this.sessionTimerTotalSec === null || this.sessionEndsAt === null) {
+      return null
+    }
+
+    return {
+      totalSec: this.sessionTimerTotalSec,
+      remainingMs: this.sessionTimeExpired
+        ? 0
+        : Math.max(0, this.sessionEndsAt - Date.now()),
+      expired: this.sessionTimeExpired,
+    }
   }
 
   isMinigameActiveOrPractice(): boolean {
@@ -450,6 +478,7 @@ export class RoundManager {
     this.quizStats.clear()
 
     this.clearMinigameIntroTimeout()
+    this.clearSessionTimer()
     this.phaseSeq += 1
     this.sprintManager.reset()
     this.minigameManager.resetSession()
@@ -545,6 +574,8 @@ export class RoundManager {
     if (!this.started) {
       return
     }
+
+    this.startSessionTimer(options?.timeLimitSec)
 
     if (mode === "practice") {
       this.startPracticeMode()
@@ -791,20 +822,23 @@ export class RoundManager {
       return
     }
 
-    if (!this.opts.quizz.questions[this.currentQuestion + 1]) {
+    if (
+      this.isMinigameDueAfterQuestion() &&
+      this.opts.quizz.questions[this.currentQuestion + 1]
+    ) {
+      this.questionsSinceLastMinigame = 0
+      this.launchMinigame(this.minigameOptions?.selection ?? "random")
+
       return
     }
 
-    const everyN = this.minigameOptions?.everyNQuestions ?? 2
+    if (this.sessionTimeExpired) {
+      this.finishGame()
 
-    if (
-      this.minigameOptions?.trigger === "every-n-questions" &&
-      this.minigameOptions.selection !== "none" &&
-      this.questionsSinceLastMinigame >= everyN
-    ) {
-      this.questionsSinceLastMinigame = 0
-      this.launchMinigame(this.minigameOptions.selection)
+      return
+    }
 
+    if (!this.opts.quizz.questions[this.currentQuestion + 1]) {
       return
     }
 
@@ -827,8 +861,10 @@ export class RoundManager {
   showLeaderboard(): void {
     const isLastRound =
       this.currentQuestion + 1 === this.opts.quizz.questions.length
+    const shouldEndForTimer =
+      this.sessionTimeExpired && !this.isMinigameDueAfterQuestion()
 
-    if (isLastRound) {
+    if (isLastRound || shouldEndForTimer) {
       this.finishGame()
 
       return
@@ -905,6 +941,18 @@ export class RoundManager {
     const player = this.opts.players.findById(socket.id)
 
     if (!player) {
+      return
+    }
+
+    if (this.sessionTimeExpired) {
+      const finishedStatus = this.getPracticeNextQuestionStatus(player.username)
+
+      if (finishedStatus.name === STATUS.FINISHED) {
+        this.opts.send(socket.id, STATUS.FINISHED, finishedStatus.data)
+      } else {
+        this.opts.send(socket.id, STATUS.BUILD_SENTENCE, finishedStatus.data)
+      }
+
       return
     }
 
@@ -1053,6 +1101,7 @@ export class RoundManager {
             top: [],
             rank: 0,
             practiceTime,
+            ...(this.sessionTimeExpired ? { practiceSessionEnded: true } : {}),
           })
         }
 
@@ -1224,6 +1273,8 @@ export class RoundManager {
     this.started = false
     this.opts.cooldown.abort()
     this.clearMinigameIntroTimeout()
+    this.clearSessionTimer()
+    this.emitSessionTimer()
     this.phaseSeq += 1
     this.sprintManager.abort()
 
@@ -1450,6 +1501,12 @@ export class RoundManager {
       return
     }
 
+    if (this.sessionTimeExpired) {
+      this.finishGame()
+
+      return
+    }
+
     if (this.minigameOptions?.trigger === "class-sprint") {
       if (this.sprintManager.hasMoreRounds()) {
         this.minigamePhase = "sprint"
@@ -1474,6 +1531,96 @@ export class RoundManager {
       clearTimeout(this.minigameIntroTimeout)
       this.minigameIntroTimeout = null
     }
+  }
+
+  private emitSessionTimer(): void {
+    this.opts.io
+      .to(this.opts.getManagerId())
+      .emit(EVENTS.GAME.SESSION_TIMER, this.getSessionTimerState())
+  }
+
+  private clearSessionTimer(): void {
+    if (this.sessionTimerTimeout) {
+      clearTimeout(this.sessionTimerTimeout)
+      this.sessionTimerTimeout = null
+    }
+
+    this.sessionTimerTotalSec = null
+    this.sessionEndsAt = null
+    this.sessionTimeExpired = false
+  }
+
+  private startSessionTimer(timeLimitSec?: number): void {
+    this.clearSessionTimer()
+
+    if (
+      typeof timeLimitSec === "number" &&
+      Number.isFinite(timeLimitSec) &&
+      timeLimitSec > 0
+    ) {
+      const totalSec = Math.floor(timeLimitSec)
+
+      this.sessionTimerTotalSec = totalSec
+      this.sessionEndsAt = Date.now() + totalSec * 1000
+      this.sessionTimeExpired = false
+      this.emitSessionTimer()
+
+      this.sessionTimerTimeout = setTimeout(() => {
+        this.handleSessionTimeExpired()
+      }, totalSec * 1000)
+
+      return
+    }
+
+    this.emitSessionTimer()
+  }
+
+  private handleSessionTimeExpired(): void {
+    this.sessionTimerTimeout = null
+
+    if (!this.started) {
+      return
+    }
+
+    this.sessionTimeExpired = true
+    this.emitSessionTimer()
+
+    if (this.mode !== "practice") {
+      return
+    }
+
+    const totalQuestions = this.opts.quizz.questions.length
+
+    for (const player of this.opts.players.getAll()) {
+      const completed = this.practiceProgress.get(player.username) ?? 0
+      const roundNum = player.practiceRound ?? 1
+      const finishedRun = this.practiceHistory
+        .get(player.username)
+        ?.find((entry) => entry.round === roundNum)
+
+      if (completed >= totalQuestions && finishedRun) {
+        this.opts.send(player.id, STATUS.FINISHED, {
+          subject: this.opts.quizz.subject,
+          top: [],
+          rank: 0,
+          practiceTime: finishedRun.time,
+          practiceSessionEnded: true,
+        })
+      }
+    }
+  }
+
+  private isMinigameDueAfterQuestion(): boolean {
+    if (
+      this.minigameOptions?.trigger !== "every-n-questions" ||
+      this.minigameOptions.selection === "none"
+    ) {
+      return false
+    }
+
+    const everyN = this.minigameOptions.everyNQuestions ?? 2
+
+    return this.questionsSinceLastMinigame >= everyN
   }
 
   private emitPracticeProgress(): void {
@@ -1536,7 +1683,15 @@ export class RoundManager {
     return this.opts.quizz.subject
   }
 
-  getPracticeNextQuestionStatus(username: string): { name: Status; data: any } {
+  getPracticeNextQuestionStatus(username: string):
+    | {
+        name: typeof STATUS.BUILD_SENTENCE
+        data: StatusDataMap[typeof STATUS.BUILD_SENTENCE]
+      }
+    | {
+        name: typeof STATUS.FINISHED
+        data: StatusDataMap[typeof STATUS.FINISHED]
+      } {
     const completed = this.practiceProgress.get(username) ?? 0
     const nextQuestion = this.opts.quizz.questions[completed]
 
@@ -1587,6 +1742,7 @@ export class RoundManager {
           top: [],
           rank: 0,
           practiceTime,
+          ...(this.sessionTimeExpired ? { practiceSessionEnded: true } : {}),
         },
       }
     }

@@ -31,7 +31,9 @@
   "hud": {
     "answers": "プレイヤー",
     "time": "時間",
-    "endNow": "今すぐ終了"
+    "endNow": "今すぐ終了",
+    "finalRound": "最終ラウンド",
+    "timesUp": "終了時間"
   },
   "joinInstruction": "以下でゲームに参加してください",
   "leaderboard": "リーダーボード",
@@ -119,8 +121,13 @@
     "partyMix": "パーティーミックス（ランダム）",
     "projectorGameLabel": "プロジェクターゲーム",
     "projectorNone": "なし（進捗リスト）",
+    "roundsUntilTimer": "制限時間まで",
     "sprintDurationLabel": "制限時間（秒）",
     "sprintGoalLabel": "目標数（空欄＝自動）",
+    "timeLimitLabel": "制限時間",
+    "timeLimitMinutes": "{{minutes}}分",
+    "timeLimitSoftHint": "ソフトタイマー：現在のラウンド終了後に自動で締めくくります。",
+    "timeLimitUnlimited": "無制限",
     "totalRoundsLabel": "ラウンド数（0＝無制限）",
     "triggerEveryN": "N問ごと",
     "triggerModeLabel": "開始条件",
@@ -141,10 +148,12 @@
     "quizAccuracy": "クイズ正答率",
     "yourAwards": "あなたの賞"
   },
+  "practiceTimeUpBanner": "時間になりました！生徒は現在のラウンドを終えることができ、いつでもロビーに戻れます。",
   "showProgressList": "進捗を表示",
   "sprint": {
     "badge": "スプリントモード",
     "failedBanner": "時間切れ！もう一度挑戦するためリセット中…",
+    "failedEndingBanner": "時間になりました！ゲームを締めくくっています…",
     "goalProgress": "クラス目標",
     "recentSolver": "{{username}} が1問クリア！",
     "roundOf": "ラウンド {{round}} / {{total}}",

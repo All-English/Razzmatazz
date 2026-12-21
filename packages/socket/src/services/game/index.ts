@@ -224,6 +224,7 @@ class Game {
           players: this.playerManager.getAll(),
           quizzId: this.quizzId,
           mode: this.mode,
+          sessionTimer: this.round.getSessionTimerState(),
         })
         socket.emit(
           EVENTS.GAME.TOTAL_PLAYERS,
@@ -253,6 +254,7 @@ class Game {
       players: this.playerManager.getAll(),
       quizzId: this.quizzId,
       mode: this.mode,
+      sessionTimer: this.round.getSessionTimerState(),
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
     this.syncManagerAfterReconnect(socket)
@@ -624,6 +626,7 @@ class Game {
       text: "game:waitingForPlayers",
       inviteCode: this.inviteCode,
     })
+    this.io.to(this._manager.id).emit(EVENTS.GAME.SESSION_TIMER, null)
     this.io.to(this._manager.id).emit(EVENTS.MANAGER.SUCCESS_RECONNECT, {
       gameId: this.gameId,
       inviteCode: this.inviteCode,
@@ -632,6 +635,7 @@ class Game {
       players,
       quizzId: this.quizzId,
       mode: this.mode,
+      sessionTimer: null,
     })
 
     // Refresh counts for everyone

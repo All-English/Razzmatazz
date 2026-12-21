@@ -31,7 +31,9 @@
   "hud": {
     "answers": "Spieler",
     "time": "Zeit",
-    "endNow": "Jetzt beenden"
+    "endNow": "Jetzt beenden",
+    "finalRound": "Letzte Runde",
+    "timesUp": "Zeit abgelaufen"
   },
   "joinInstruction": "Tritt dem Spiel bei auf",
   "leaderboard": "Bestenliste",
@@ -120,8 +122,13 @@
     "partyMix": "Party-Mix (Zufällig)",
     "projectorGameLabel": "Projektorspiel",
     "projectorNone": "Keines (Fortschrittsliste)",
+    "roundsUntilTimer": "Bis Zeit abläuft",
     "sprintDurationLabel": "Dauer (Sek.)",
     "sprintGoalLabel": "Ziel (leer = auto)",
+    "timeLimitLabel": "Zeitlimit",
+    "timeLimitMinutes": "{{minutes}} Min.",
+    "timeLimitSoftHint": "Weicher Timer – endet sauber nach der aktuellen Runde.",
+    "timeLimitUnlimited": "Unbegrenzt",
     "totalRoundsLabel": "Runden (0 = endlos)",
     "triggerEveryN": "Alle N Fragen",
     "triggerModeLabel": "Auslöser",
@@ -142,10 +149,12 @@
     "quizAccuracy": "Quiz-Genauigkeit",
     "yourAwards": "Deine Auszeichnungen"
   },
+  "practiceTimeUpBanner": "Zeit abgelaufen! Schüler können ihre aktuelle Runde beenden oder jederzeit zur Lobby zurückkehren.",
   "showProgressList": "Fortschritt anzeigen",
   "sprint": {
     "badge": "Sprint-Modus",
     "failedBanner": "Zeit abgelaufen! Neuer Versuch wird vorbereitet…",
+    "failedEndingBanner": "Zeit abgelaufen! Spiel wird beendet…",
     "goalProgress": "Klassenziel",
     "recentSolver": "{{username}} hat einen gelöst!",
     "roundOf": "Runde {{round}} / {{total}}",

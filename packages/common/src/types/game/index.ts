@@ -108,6 +108,12 @@ export interface GameResultMeta {
 
 export type GameMode = "versus" | "practice"
 
+export interface SessionTimerState {
+  totalSec: number
+  remainingMs: number
+  expired: boolean
+}
+
 export interface PracticeProgress {
   playerId: string
   username: string
