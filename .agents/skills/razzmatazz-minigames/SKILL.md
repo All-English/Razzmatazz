@@ -54,10 +54,11 @@ Before writing any code:
   long as avatars stay high-contrast and readable with no photorealistic or busy
   clutter behind them (see Section 4.7 of `MINIGAME_SDK.md`). Cut out isolated
   sprites from `#F1F5F9` to compact transparent PNGs in
-  `packages/web/public/minigames/<game-id>/` and visually inspect with
+  `packages/web/public/images/<game-id>/` and visually inspect with
   `read_file`. Use `lucide-react` or crisp SVG only for simple utility controls
-  (mute, close, arrows). Keep `manifest.icon` / `award.icon` empty `""` rather
-  than emojis until host components support image icons.
+  (mute, close, arrows). Use `"/images/<game-id>/<badge>.png"` for `award.icon`
+  (rendered via `AwardBadgeIcon`), and keep `manifest.icon` empty `""` rather
+  than emojis or raw image paths (native `<select>` options render it as text).
 - **Projector + Phone/Tablet split:**
   - `HostView`: designed for a classroom projector (high contrast, large HUD,
     readable from the back of the room).

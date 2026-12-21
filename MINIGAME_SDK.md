@@ -110,7 +110,7 @@ Defined in `packages/common/src/types/game/index.ts`.
 | `id` | `string` | Yes | Unique ID matching your folder name (e.g. `"tap-relay"`). |
 | `name` | `string` | Yes | Display name shown in the lobby, intro banner, and sandbox. |
 | `description` | `string` | Yes | One-sentence description shown to teachers and students. |
-| `icon` | `string` | Yes | Emoji or short badge string (e.g. `"🎯"`). |
+| `icon` | `string` | Yes | Plain-text badge string; keep `""` rather than using emojis or image paths (native `<select>` `<option>` tags render it as text). Use `/images/<game-id>/<badge>.png` on `award.icon` instead. |
 | `kind` | `"intermission" \| "persistent"` | Yes | `"intermission"` for standalone rounds; `"persistent"` when state carries across rounds. |
 | `supportsVersus` | `boolean` | Yes | If `true`, available in Versus mode (joins Party Mix according to `partyMixEligible` / `kind` when not `devOnly`). |
 | `supportsPractice` | `boolean` | Yes | If `true`, selectable as a Practice Mode live projector widget. |
@@ -1540,11 +1540,11 @@ Do **not** use Unicode emojis anywhere in Razzmatazz mini-games. Aim for **visua
   - Generate isolated sprites/icons on a clean solid `#F1F5F9` backdrop for easy cutout.
 - **Tool & billing rule:** Always default to the built-in `image-generator` subagent (zero API billing). Never call paid `gemini-api` without explicit user permission.
 - **Asset storage, cutout & PWA budget:**
-  - Save transparent PNG cutouts under `packages/web/public/minigames/<game-id>/` (served at `/minigames/<game-id>/<asset>.png`).
+  - Save transparent PNG cutouts under `packages/web/public/images/<game-id>/` (served at `/images/<game-id>/<asset>.png`).
   - Strip the solid `#F1F5F9` backdrop cleanly (reuse `.agents/skills/razzmatazz-avatars/scripts/process_avatar.py` for 256×256 square sprites/icons, or an equivalent flood-fill cutout for non-square props/backgrounds) and visually inspect each cutout with `read_file` on a dark background to confirm zero grey halo.
   - Keep PNGs reasonably sized (e.g., 128–256px for icons/props, ≤ 1024px for full-arena textures/backdrops) because `packages/web/vite.config.ts` precaches `**/*.png` via Workbox.
 - **Simple UI chrome icons:** For plain utility controls (mute/unmute, arrows, play/pause, close), use `lucide-react` icons or clean custom SVG — never emojis.
-- **Note on `manifest.icon` / `award.icon`:** The host app currently renders `manifest.icon` and `award.icon` as plain text strings (including inside native `<select>` `<option>` tags), so do not put raw image paths into those fields. Keep `icon: ""` (or only use image paths if host icon rendering is upgraded to support them) and render Nano Banana artwork inside your game's own views.
+- **Note on `award.icon` vs. `manifest.icon`:** `award.icon` **does** support image paths starting with `"/"` (e.g., `"/images/<game-id>/trophy.png"`), rendered via `AwardBadgeIcon`. `manifest.icon` is still rendered as plain text (including inside native `<select>` `<option>` tags), so keep `manifest.icon: ""` rather than emojis or raw image paths.
 
 ---
 
@@ -1578,7 +1578,7 @@ Keep these rules front and center whenever you or an AI writes a mini-game:
 8. **Respect the equal-footing rule.**
    Never read or request quiz scores, streaks, or response speed to give gameplay advantages inside a Versus mini-game.
 9. **No emojis — use Nano Banana artwork (or `lucide-react` for UI chrome).**
-   Default props/icons next to avatars to Razzmatazz's chunky `#1E293B`-outlined cartoon style, while allowing each game its own cohesive world theme as long as avatars stand out cleanly with no photorealistic/noisy clutter behind them (Section 4.7). Generate with the `image-generator` subagent and store clean PNGs under `packages/web/public/minigames/<game-id>/`.
+   Default props/icons next to avatars to Razzmatazz's chunky `#1E293B`-outlined cartoon style, while allowing each game its own cohesive world theme as long as avatars stand out cleanly with no photorealistic/noisy clutter behind them (Section 4.7). Generate with the `image-generator` subagent and store clean PNGs under `packages/web/public/images/<game-id>/`.
 
 ---
 
