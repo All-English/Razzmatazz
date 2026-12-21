@@ -1,0 +1,126 @@
+---
+name: razzmatazz-minigames
+description: >-
+  Create, design, build, vibe-code, modify, debug, test, or graduate Razzmatazz
+  classroom mini-games (Versus intermissions, persistent multi-round games,
+  Class Sprint games, Practice Mode live projector widgets, or anything inside
+  packages/minigames/). Trigger whenever the user asks to add or update a game
+  or mini-game in Razzmatazz.
+---
+
+# Razzmatazz Mini-Game Workflow
+
+Every Razzmatazz mini-game is an isolated plugin folder under
+`packages/minigames/src/games/<kebab-id>/` that rides the existing Socket.IO
+bridge (`minigame:event`, `minigame:playerAction`, `minigame:hostAction`) and
+ships inside the single Docker container.
+
+This skill is the concise checklist. Keep full API signatures and starter
+templates in `MINIGAME_SDK.md` — do not duplicate them here.
+
+## Step 1: Read the SDK & Reference Template First
+
+Before writing any code:
+1. Read `MINIGAME_SDK.md`:
+   - Sections 1–3 (overview, folder layout, SDK types & lifecycle)
+   - The matching starter in Section 4 (choice/tap, 20 Hz Canvas arcade, team/co-op, or Practice widget)
+   - Section 4.5 (`drawAvatar` & `preloadAvatarAssets`)
+   - Section 5 (build & runtime guardrails)
+2. Inspect `packages/minigames/src/games/_template/` (`manifest.ts`, `server.ts`, `client.tsx`) for exact repo conventions.
+
+## Step 2: Follow Razzmatazz Classroom Design Rules
+
+- **Equal-footing rule (non-negotiable):** Quiz points, accuracy, and streaks
+  NEVER grant extra speed, ammo, damage, or head starts inside a mini-game.
+  Quiz stats and mini-game awards are celebrated separately.
+- **Use the built-in player avatar system:** Every `MinigamePlayer` carries
+  `avatar` and `accessory`.
+  - **Moving HTML5 Canvas games** (e.g., side-scrollers, runners, arenas):
+    import `drawAvatar` and `preloadAvatarAssets` from
+    `../../sdk/client-types` (never from `server.ts`!), call
+    `preloadAvatarAssets(...)` on mount, and render players with `drawAvatar()`
+    so they show their chosen Nano Banana head, accessory, and chunky animated
+    limbs (`run`, `jump`, `duck`, `stumble`, `celebrate`, `idle`).
+  - **Static HTML/React UI:** do not draw stick arms/legs; keep static UI
+    portraits head + accessory only.
+- **Projector + Phone/Tablet split:**
+  - `HostView`: designed for a classroom projector (high contrast, large HUD,
+    readable from the back of the room).
+  - `PlayerView`: designed for portrait student phones/tablets (big
+    thumb-friendly controls, scroll-safe / `touch-action` friendly, minimal text).
+- **Start in Sandbox mode:** Set `devOnly: true` and `minPlayers: 1` (unless
+  the user explicitly asks to publish live immediately) so the teacher can test
+  solo or with bots in `/manager/sandbox` before flipping `devOnly` to `false`.
+- **Zero extra npm packages** by default (`pnpm-workspace.yaml` enforces
+  `minimumReleaseAge` and `blockExoticSubdeps`). Stick to TypeScript, React 19,
+  Tailwind CSS, and HTML5 Canvas.
+
+## Step 3: Create Plugin Folder & Register in Both Registries
+
+1. Create `packages/minigames/src/games/<kebab-id>/`:
+   - `manifest.ts` — metadata (`id`, `name`, `description`, `icon`, `kind`, `supportsVersus`, `supportsPractice`, `minPlayers`, `defaultDurationSec`, `devOnly`)
+   - `server.ts` — pure Node/TypeScript game logic (`MinigameServerPlugin`)
+   - `client.tsx` — React views (`HostView`, `PlayerView`, optional `PracticeHostView`)
+   - Optional pure-TS helper modules and `*.test.ts` server unit tests
+2. Register the plugin in **both** registries:
+   - `packages/minigames/src/server-registry.ts` using `eraseServerPlugin(...)`
+   - `packages/minigames/src/client-registry.ts`
+3. Keep `manifest.id` identical across `manifest.ts`, `server.ts`, and `client.tsx`.
+4. Do NOT add custom Socket.IO events to `packages/common` or `packages/socket`
+   — use `ctx.emitToHost`, `ctx.emitToPlayer`, `ctx.broadcast`, and
+   `playerAction` / `hostAction`.
+5. If you ever modify shared UI strings outside the plugin folder, update all
+   7 locales (`en`, `de`, `es`, `fr`, `it`, `ja`, `ko`) and run
+   `pnpm check-locales`.
+
+## Step 4: Hard Technical Guardrails
+
+- **Strict Node vs. Browser split:** NEVER import React, `.tsx`,
+  `client-registry.ts`, or `avatar-canvas.ts` from `server.ts` or
+  `server-registry.ts`. `@razzia/socket` bundles with esbuild for Node.
+- **Managed timers only:** NEVER call raw `setInterval` or `setTimeout` inside
+  `server.ts`. Always use `ctx.startLoop`, `ctx.setTimer`, and `ctx.setTimeout`
+  so timers clean up cleanly on end, skip, or sandbox reset.
+- **Guaranteed termination:** Every Versus mini-game must call
+  `ctx.endRound(...)` from a `ctx.setTimer(...)` callback or win condition so
+  students can never get stuck on `MINIGAME_ACTIVE`.
+- **Validate & clamp `action.payload`:** Treat payloads from student devices
+  as untrusted `unknown`. Check field types with `typeof` and clamp numbers.
+- **Reconnect safety:** Implement `onPlayerReconnect` (send snapshot to
+  `player.id`) and `onHostReconnect` (send snapshot via `ctx.emitToHost`).
+- **Strict TypeScript & `.oxlintrc.json` rules:**
+  - `verbatimModuleSyntax` (`import type` for type-only imports)
+  - `erasableSyntaxOnly` (no `enum` or constructor parameter properties)
+  - `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`
+  - Double quotes, no semicolons, Unix line endings
+  - `max-params: 3`, `max-nested-callbacks: 3`
+  - No `any`, no `!` non-null assertions, no `i++` (use `i += 1`)
+  - Braces `{}` on all `if`/`for` bodies, prefer `??` over `||`
+  - Comments on their own line above code, starting with a capital letter
+
+## Step 5: Verify & Sandbox Handoff
+
+1. Add Vitest unit tests (`packages/minigames/src/games/<id>/server.test.ts`)
+   covering state init, payload validation/clamping, scoring/win conditions,
+   and multi-round persistence (for `kind: "persistent"`).
+2. Run verification from the repo root:
+   ```bash
+   pnpm exec oxlint packages/minigames/src/games/<id> packages/minigames/src/server-registry.ts packages/minigames/src/client-registry.ts
+   pnpm -r --parallel run types
+   pnpm test
+   pnpm build
+   ```
+   (Root `pnpm lint` currently has pre-existing errors in untouched legacy
+   files, so check 0 warnings/errors on all touched files. Run
+   `pnpm check-locales` too if any locale JSON changed. `pnpm build` must pass
+   for both `@razzia/web` Vite and `@razzia/socket/dist/index.cjs` esbuild.)
+3. Point the user to `/manager/sandbox` to test:
+   - Spawn 4–8 bots and inspect `HostView` + `PlayerView` side by side
+   - Multi-round persistence & **Reset Session** (if `kind: "persistent"`)
+   - Practice answer simulation (if `supportsPractice: true`)
+   - **Preview Awards** layout and tie handling
+   - Real phone join via the Sandbox PIN/QR code
+   Once verified, flip `devOnly: true` to `false` (or remove it) and rebuild.
+4. **Repo hygiene:** Never stage or commit the pre-existing untracked
+   `skills.md` file at repo root. Only run `./deploy.sh` (HTPC deploy) or
+   `git push` when the user explicitly asks.

@@ -32,5 +32,6 @@ export interface MinigameClientPlugin {
 export {
   drawAvatar,
   preloadAvatarAssets,
+  type AvatarOutfit,
   type DrawAvatarOptions,
 } from "./avatar-canvas"

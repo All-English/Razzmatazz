@@ -1489,16 +1489,20 @@ drawAvatar(ctx, {
   accessoryId: player.accessory,
   x: screenX,
   y: screenY,
-  size: 72,
+  size: 84,
   pose: "run", // "idle" | "run" | "jump" | "duck" | "stumble" | "celebrate"
+  outfit: "spacesuit", // "spacesuit" (default) | "sporty"
+  // outfitColor: "#6366F1", // Optional team/trim accent override
   timeSec: elapsedSec,
   facing: 1, // 1 = right, -1 = left
   label: player.username,
   // showLimbs defaults to true for moving poses and false for "idle"
+  // showShadow / showDust default to true when the body is shown
+  // labelPosition defaults to "top" with a body and "bottom" when head-only
 })
 ```
 
-For **HTML/React UI** (lobbies, pickers, leaderboards, award badges), `<AvatarCharacter avatar={player.avatar} accessory={player.accessory} size={56} pose="celebrate" />` from `@razzia/web/components/AvatarCharacter` renders the clean head + accessory only (no limbs); cartoon mitten/sneaker limbs are reserved strictly for moving Canvas games via `drawAvatar()`.
+For **HTML/React UI** (lobbies, pickers, leaderboards, award badges), `<AvatarCharacter avatar={player.avatar} accessory={player.accessory} size={56} pose="celebrate" />` from `@razzia/web/components/AvatarCharacter` renders the clean head + accessory only (no limbs); the animated chibi runner body (`"spacesuit"` or `"sporty"` with bent-knee legs, boots, chest pack, puffy fists, shadow, and dust puffs) is reserved strictly for moving Canvas games via `drawAvatar()`.
 
 To add new built-in Nano Banana characters later without duplicating existing concepts, invoke the project skill `.agents/skills/razzmatazz-avatars/SKILL.md`.
 
