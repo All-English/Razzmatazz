@@ -275,6 +275,10 @@ class SandboxService {
     return undefined
   }
 
+  getByManagerClientId(clientId: string): SandboxSessionInternal | undefined {
+    return this.sessionsByManagerClient.get(clientId)
+  }
+
   getByPlayerSocketId(socketId: string): SandboxSessionInternal | undefined {
     for (const session of this.sessionsById.values()) {
       if (session.livePlayers.some((player) => player.id === socketId)) {

@@ -19,6 +19,8 @@ const WS_PORT = 3001
 
 const io: Server = new ServerIO({
   path: "/ws",
+  pingInterval: 25_000,
+  pingTimeout: 60_000,
 })
 initConfig()
 purgeExpiredTrash()

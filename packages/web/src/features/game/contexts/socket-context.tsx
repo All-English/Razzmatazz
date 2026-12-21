@@ -18,6 +18,7 @@ type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 interface SocketContextValue {
   socket: TypedSocket
   isConnected: boolean
+  hasConnected: boolean
   clientId: string
   connect: () => void
   disconnect: () => void
@@ -50,12 +51,14 @@ export const socketClient: TypedSocket = io("/", {
   reconnection: true,
   reconnectionAttempts: Infinity,
   reconnectionDelay: 1000,
+  reconnectionDelayMax: 5000,
   auth: { clientId },
 })
 
 const SocketContext = createContext<SocketContextValue>({
   socket: socketClient,
   isConnected: false,
+  hasConnected: false,
   clientId,
   connect: () => {
     /* Empty */
@@ -69,16 +72,35 @@ const SocketContext = createContext<SocketContextValue>({
 })
 
 export const SocketProvider = ({ children }: { children: React.ReactNode }) => {
-  const [isConnected, setIsConnected] = useState(false)
+  const [isConnected, setIsConnected] = useState(socketClient.connected)
+  const [hasConnected, setHasConnected] = useState(socketClient.connected)
 
   useEffect(() => {
-    socketClient.on("connect", () => setIsConnected(true))
-    socketClient.on("disconnect", () => setIsConnected(false))
-    socketClient.on("connect_error", (err) => {
+    const handleConnect = () => {
+      setIsConnected(true)
+      setHasConnected(true)
+    }
+
+    const handleDisconnect = () => {
+      setIsConnected(false)
+    }
+
+    const handleConnectError = (err: Error) => {
       console.error("Connection error:", err.message)
-    })
+    }
+
+    socketClient.on("connect", handleConnect)
+    socketClient.on("disconnect", handleDisconnect)
+    socketClient.on("connect_error", handleConnectError)
+
+    if (socketClient.connected) {
+      handleConnect()
+    }
 
     return () => {
+      socketClient.off("connect", handleConnect)
+      socketClient.off("disconnect", handleDisconnect)
+      socketClient.off("connect_error", handleConnectError)
       socketClient.disconnect()
     }
   }, [])
@@ -105,6 +127,7 @@ export const SocketProvider = ({ children }: { children: React.ReactNode }) => {
       value={{
         socket: socketClient,
         isConnected,
+        hasConnected,
         clientId,
         connect,
         disconnect,

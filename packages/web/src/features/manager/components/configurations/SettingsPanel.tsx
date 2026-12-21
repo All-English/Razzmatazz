@@ -12,8 +12,7 @@ interface Props {
 
 const SettingsPanel = ({ theme, onChangeTheme }: Props) => {
   const { t } = useTranslation()
-  const { socket } = useSocket()
-  const isConnected = socket?.connected ?? false
+  const { isConnected } = useSocket()
 
   const THEMES = [
     { code: "system", label: t("manager:settings.themeOptions.system") },

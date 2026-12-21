@@ -9,6 +9,15 @@ export const sandboxSocketHandlers = ({ io, socket }: SocketContext) => {
 
   sandboxService.attachServer(io)
 
+  if (manager.isLogged(socket)) {
+    const existingSession = sandboxService.getByManagerClientId(clientId)
+
+    if (existingSession) {
+      sandboxService.syncManagerSocket(existingSession, socket)
+      sandboxService.emitState(io, existingSession)
+    }
+  }
+
   const withOwnedSandbox = (
     sandboxId: string,
     callback: (

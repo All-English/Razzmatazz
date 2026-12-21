@@ -15,6 +15,7 @@
   },
   "loading": "로딩 중...",
   "next": "다음",
+  "reconnecting": "다시 연결 중...",
   "save": "저장",
   "seconds": "초",
   "skip": "건너뛰기",

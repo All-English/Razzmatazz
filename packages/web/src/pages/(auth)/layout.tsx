@@ -11,12 +11,12 @@ const searchSchema = z.object({
 })
 
 const AuthLayout = () => {
-  const { isConnected } = useSocket()
+  const { isConnected, hasConnected } = useSocket()
   const { t } = useTranslation()
   const location = useLocation()
   const showFooter = location.pathname.startsWith("/manager")
 
-  if (!isConnected) {
+  if (!isConnected && !hasConnected) {
     return (
       <Background showFooter={showFooter}>
         <Loader className="h-23" />

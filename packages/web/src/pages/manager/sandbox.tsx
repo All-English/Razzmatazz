@@ -7,17 +7,41 @@ import {
 } from "@razzia/web/features/game/contexts/socket-context"
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
 import { SandboxWorkspace } from "@razzia/web/features/sandbox"
-import { createFileRoute, Navigate } from "@tanstack/react-router"
+import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router"
+import { useEffect, useRef } from "react"
 
 const ManagerSandboxPage = () => {
-  const { isConnected } = useSocket()
-  const { config, setConfig } = useManagerStore()
+  const { socket, isConnected, hasConnected } = useSocket()
+  const { config, setConfig, reset } = useManagerStore()
+  const navigate = useNavigate()
+  const wasDisconnectedRef = useRef(false)
+
+  useEffect(() => {
+    if (!isConnected) {
+      wasDisconnectedRef.current = true
+
+      return
+    }
+
+    if (wasDisconnectedRef.current) {
+      wasDisconnectedRef.current = false
+
+      if (config) {
+        socket.emit(EVENTS.MANAGER.GET_CONFIG)
+      }
+    }
+  }, [isConnected, config, socket])
 
   useEvent(EVENTS.MANAGER.CONFIG, (data) => {
     setConfig(data)
   })
 
-  if (!isConnected) {
+  useEvent(EVENTS.MANAGER.UNAUTHORIZED, () => {
+    reset()
+    navigate({ to: "/manager" })
+  })
+
+  if (!isConnected && !hasConnected) {
     return (
       <Background>
         <Loader className="h-23" />

@@ -8,7 +8,7 @@ import {
 } from "@razzia/web/features/game/contexts/socket-context"
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
 import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 export const Route = createFileRoute("/manager/quizz")({
@@ -17,9 +17,10 @@ export const Route = createFileRoute("/manager/quizz")({
 
 function RouteComponent() {
   const { socket, isConnected } = useSocket()
-  const { config, setConfig } = useManagerStore()
+  const { config, setConfig, reset } = useManagerStore()
   const navigate = useNavigate()
   const { t } = useTranslation()
+  const wasDisconnectedRef = useRef(false)
 
   const [isUnsupportedScreen, setIsUnsupportedScreen] = useState(false)
 
@@ -41,11 +42,28 @@ function RouteComponent() {
     }
   }, [isConnected, config, socket])
 
+  useEffect(() => {
+    if (!isConnected) {
+      wasDisconnectedRef.current = true
+
+      return
+    }
+
+    if (wasDisconnectedRef.current) {
+      wasDisconnectedRef.current = false
+
+      if (config) {
+        socket.emit(EVENTS.MANAGER.GET_CONFIG)
+      }
+    }
+  }, [isConnected, config, socket])
+
   useEvent(EVENTS.MANAGER.CONFIG, (data) => {
     setConfig(data)
   })
 
   useEvent(EVENTS.MANAGER.UNAUTHORIZED, () => {
+    reset()
     navigate({ to: "/manager" })
   })
 
@@ -73,7 +91,7 @@ function RouteComponent() {
     )
   }
 
-  if (!isConnected || !config) {
+  if (!config) {
     return (
       <div className="flex h-svh items-center justify-center bg-gray-50">
         <Loader className="text-background max-h-23" />

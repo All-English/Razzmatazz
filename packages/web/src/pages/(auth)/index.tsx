@@ -12,15 +12,13 @@ import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 
 const PlayerAuthPage = () => {
-  const { isConnected, connect } = useSocket()
+  const { connect } = useSocket()
   const { player } = usePlayerStore()
   const { t } = useTranslation()
 
   useEffect(() => {
-    if (!isConnected) {
-      connect()
-    }
-  }, [connect, isConnected])
+    connect()
+  }, [connect])
 
   useEvent("game:errorMessage", (message) => {
     toast.error(t(message))
