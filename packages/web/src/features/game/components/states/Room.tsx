@@ -69,7 +69,10 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
     timeLimitMin,
     setTimeLimitMin,
   } = useGameModeStore()
-  const availableMinigames = useMemo(() => listClientMinigameManifests(false), [])
+  const availableMinigames = useMemo(
+    () => listClientMinigameManifests(false),
+    [],
+  )
   const versusGames = useMemo(
     () => availableMinigames.filter((g) => g.supportsVersus),
     [availableMinigames],
@@ -79,9 +82,7 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
     [availableMinigames],
   )
   const [minigameSelection, setMinigameSelection] =
-    useState<MinigameSelectionMode>(
-      savedMinigameOptions?.selection ?? "none",
-    )
+    useState<MinigameSelectionMode>(savedMinigameOptions?.selection ?? "none")
   const [minigameTrigger, setMinigameTrigger] = useState<MinigameTriggerMode>(
     savedMinigameOptions?.trigger ?? "every-n-questions",
   )
@@ -228,7 +229,9 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
 
   useEvent(EVENTS.MANAGER.NEW_PLAYER, (player) => {
     setPlayerList((prev) =>
-      prev.some((p) => p.clientId === player.clientId) ? prev : [...prev, player],
+      prev.some((p) => p.clientId === player.clientId)
+        ? prev
+        : [...prev, player],
     )
   })
 
@@ -354,8 +357,10 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                   {webUrl}
                 </p>
                 {isLocalhost && (
-                  <p className="mt-1.5 text-[10px] leading-snug font-medium text-amber-600 max-w-xs">
-                    ⚠️ <strong>LAN Play:</strong> Open the lobby using your local IP address instead of <em>localhost</em> so players can join.
+                  <p className="mt-1.5 max-w-xs text-[10px] leading-snug font-medium text-amber-600">
+                    ⚠️ <strong>LAN Play:</strong> Open the lobby using your
+                    local IP address instead of <em>localhost</em> so players
+                    can join.
                   </p>
                 )}
               </div>
@@ -699,7 +704,7 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                       </option>
                       {versusGames.map((game) => (
                         <option key={game.id} value={game.id}>
-                          {`${game.icon} ${game.name}`}
+                          {game.icon ? `${game.icon} ${game.name}` : game.name}
                         </option>
                       ))}
                     </select>
@@ -733,10 +738,7 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                                 : "bg-white/10 text-white/70 hover:bg-white/15",
                             )}
                           >
-                            {t(
-                              "game:lobby.triggerEveryN",
-                              "Every N Questions",
-                            )}
+                            {t("game:lobby.triggerEveryN", "Every N Questions")}
                           </button>
                           <button
                             type="button"
@@ -814,7 +816,10 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                             <input
                               type="number"
                               min={0}
-                              placeholder={t("game:lobby.autoPlaceholder", "Auto")}
+                              placeholder={t(
+                                "game:lobby.autoPlaceholder",
+                                "Auto",
+                              )}
                               value={sprintGoal}
                               onChange={(e) => setSprintGoal(e.target.value)}
                               className="focus:ring-primary w-18 rounded-lg border border-white/20 bg-white/10 p-1 text-center text-white placeholder-white/40 focus:ring-1 focus:outline-none"
@@ -869,8 +874,7 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                 <>
                   <label className="flex flex-col gap-1.5">
                     <span className="text-xs font-semibold tracking-wider text-white/60 uppercase">
-                      🖥️{" "}
-                      {t("game:lobby.projectorGameLabel", "Projector Game")}
+                      🖥️ {t("game:lobby.projectorGameLabel", "Projector Game")}
                     </span>
                     <select
                       value={practiceMinigameId}
@@ -878,14 +882,11 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                       className="focus:border-primary focus:ring-primary w-full rounded-xl border border-white/20 bg-slate-900/70 px-3 py-2 text-sm font-semibold text-white focus:ring-1 focus:outline-none"
                     >
                       <option value="">
-                        {t(
-                          "game:lobby.projectorNone",
-                          "None (Progress List)",
-                        )}
+                        {t("game:lobby.projectorNone", "None (Progress List)")}
                       </option>
                       {practiceGames.map((game) => (
                         <option key={game.id} value={game.id}>
-                          {`${game.icon} ${game.name}`}
+                          {game.icon ? `${game.icon} ${game.name}` : game.name}
                         </option>
                       ))}
                     </select>

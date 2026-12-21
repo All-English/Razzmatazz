@@ -1,8 +1,12 @@
 import type { MinigameManifest } from "@razzia/common/types/game"
 import { templateClientPlugin } from "./games/_template/client"
+import { floorIsLavaClientPlugin } from "./games/floor-is-lava/client"
 import type { MinigameClientPlugin } from "./sdk/client-types"
 
-const CLIENT_PLUGINS: MinigameClientPlugin[] = [templateClientPlugin]
+const CLIENT_PLUGINS: MinigameClientPlugin[] = [
+  templateClientPlugin,
+  floorIsLavaClientPlugin,
+]
 
 const CLIENT_PLUGIN_MAP = new Map<string, MinigameClientPlugin>(
   CLIENT_PLUGINS.map((plugin) => [plugin.manifest.id, plugin]),

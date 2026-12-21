@@ -86,7 +86,7 @@ const MinigamePlayer = ({ data }: Props) => {
   const { PlayerView } = plugin
 
   return (
-    <section className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-4">
+    <section className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col items-center justify-center px-2 py-2 sm:px-4 sm:py-3">
       <MinigameErrorBoundary
         minigameName={plugin.manifest.name}
         resetKey={`${data.minigameId}-${data.roundNumber}`}

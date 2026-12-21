@@ -146,6 +146,8 @@
   "minigameSkip": "Passer le mini-jeu",
   "minigameStartingIn": "Démarrage dans",
   "minigameSyncingPlayer": "Synchronisation du joueur…",
+  "minigameYourAwards": "Tes prix",
+  "minigameYourRank": "Ton rang",
   "playerFinished": {
     "quizAccuracy": "Précision du quiz",
     "yourAwards": "Tes prix"

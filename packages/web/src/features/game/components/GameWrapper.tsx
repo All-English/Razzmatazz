@@ -265,14 +265,26 @@ const GameWrapper = ({
   const isTimerCritical =
     !isTimerExpired && remainingSec !== null && remainingSec <= 15
   const isTimerWarning =
-    !isTimerExpired && !isTimerCritical && remainingSec !== null && remainingSec <= 60
+    !isTimerExpired &&
+    !isTimerCritical &&
+    remainingSec !== null &&
+    remainingSec <= 60
   const expiredTimerLabel =
     statusName === STATUS.PRACTICE_PROGRESS
       ? t("game:hud.timesUp", "Time's Up")
       : t("game:hud.finalRound", "Final Round")
+  const isMobileMinigameActive =
+    !manager && statusName === STATUS.MINIGAME_ACTIVE
 
   return (
-    <section className="relative flex min-h-dvh">
+    <section
+      className={clsx(
+        "relative flex",
+        isMobileMinigameActive
+          ? "h-dvh overflow-hidden overscroll-none"
+          : "min-h-dvh",
+      )}
+    >
       <div className="fixed top-0 left-0 h-full w-full">
         <img
           className="pointer-events-none h-full w-full object-cover select-none"
@@ -291,126 +303,130 @@ const GameWrapper = ({
           </div>
         ) : (
           <>
-            <div className="flex w-full justify-between p-4">
-              <div className="flex gap-2">
-                {questionStates &&
-                  statusName !== STATUS.SHOW_ROOM &&
-                  statusName !== STATUS.WAIT &&
-                  statusName !== STATUS.SPRINT_PROGRESS &&
-                  statusName !== STATUS.MINIGAME_INTRO &&
-                  statusName !== STATUS.MINIGAME_ACTIVE &&
-                  statusName !== STATUS.MINIGAME_SUMMARY &&
-                  (!manager || statusName !== STATUS.PRACTICE_PROGRESS) && (
-                    <div className="flex items-center rounded-md bg-white p-2 px-4 text-lg font-bold text-black shadow-md">
-                      {`${questionStates.current} / ${questionStates.total}`}
+            {!isMobileMinigameActive && (
+              <div className="flex w-full justify-between p-4">
+                <div className="flex gap-2">
+                  {questionStates &&
+                    statusName !== STATUS.SHOW_ROOM &&
+                    statusName !== STATUS.WAIT &&
+                    statusName !== STATUS.SPRINT_PROGRESS &&
+                    statusName !== STATUS.MINIGAME_INTRO &&
+                    statusName !== STATUS.MINIGAME_ACTIVE &&
+                    statusName !== STATUS.MINIGAME_SUMMARY &&
+                    (!manager || statusName !== STATUS.PRACTICE_PROGRESS) && (
+                      <div className="flex items-center rounded-md bg-white p-2 px-4 text-lg font-bold text-black shadow-md">
+                        {`${questionStates.current} / ${questionStates.total}`}
+                      </div>
+                    )}
+
+                  {inviteCode && manager && statusName !== STATUS.SHOW_ROOM && (
+                    <div className="flex items-center gap-2">
+                      <div className="flex h-11 items-center rounded-md border border-white/20 bg-white/90 px-4 text-lg font-bold text-black shadow-md backdrop-blur-md">
+                        {t("game:pinLabel")}:{" "}
+                        <span className="ml-1 tracking-widest">
+                          {inviteCode}
+                        </span>
+                      </div>
+
+                      <RadixAlertDialog.Root
+                        open={qrOpen}
+                        onOpenChange={setQrOpen}
+                      >
+                        <RadixAlertDialog.Trigger asChild>
+                          <button className="group relative flex aspect-square h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-white/20 bg-white/90 p-1 shadow-md backdrop-blur-md transition-all hover:scale-105">
+                            <QRCodeSVG
+                              className="h-full w-full"
+                              value={`${typeof window !== "undefined" ? window.location.origin : ""}?pin=${inviteCode}`}
+                            />
+                            <div className="absolute inset-0 flex items-center justify-center rounded-md bg-black/45 opacity-0 transition-opacity group-hover:opacity-100">
+                              <Maximize2 className="size-4 text-white" />
+                            </div>
+                          </button>
+                        </RadixAlertDialog.Trigger>
+
+                        <RadixAlertDialog.Portal>
+                          <RadixAlertDialog.Overlay className="data-[state=open]:animate-fade-in fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" />
+                          <RadixAlertDialog.Content className="data-[state=open]:animate-scale-in fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-white p-8 shadow-2xl">
+                            <button
+                              onClick={() => setQrOpen(false)}
+                              className="absolute -top-3 -right-3 rounded-full bg-white p-2 shadow-lg transition-colors hover:bg-gray-100"
+                            >
+                              <X className="size-6 text-gray-700" />
+                            </button>
+                            <QRCodeSVG
+                              className="size-64 md:size-80 lg:size-[400px]"
+                              value={`${typeof window !== "undefined" ? window.location.origin : ""}?pin=${inviteCode}`}
+                            />
+                          </RadixAlertDialog.Content>
+                        </RadixAlertDialog.Portal>
+                      </RadixAlertDialog.Root>
                     </div>
                   )}
 
-                {inviteCode && manager && statusName !== STATUS.SHOW_ROOM && (
-                  <div className="flex items-center gap-2">
-                    <div className="flex h-11 items-center rounded-md border border-white/20 bg-white/90 px-4 text-lg font-bold text-black shadow-md backdrop-blur-md">
-                      {t("game:pinLabel")}:{" "}
-                      <span className="ml-1 tracking-widest">{inviteCode}</span>
-                    </div>
-
-                    <RadixAlertDialog.Root
-                      open={qrOpen}
-                      onOpenChange={setQrOpen}
+                  {showSessionTimer && (
+                    <div
+                      className={clsx(
+                        "flex h-11 items-center gap-2 rounded-md border px-3.5 text-lg font-black tabular-nums shadow-md backdrop-blur-md transition-colors",
+                        isTimerExpired &&
+                          "animate-pulse border-rose-300/60 bg-rose-600/90 text-white",
+                        isTimerCritical &&
+                          "animate-pulse border-rose-300/60 bg-rose-500/85 text-white",
+                        isTimerWarning &&
+                          "border-amber-300/60 bg-amber-400/90 text-slate-950",
+                        !isTimerExpired &&
+                          !isTimerCritical &&
+                          !isTimerWarning &&
+                          "border-white/20 bg-slate-900/85 text-white",
+                      )}
                     >
-                      <RadixAlertDialog.Trigger asChild>
-                        <button className="group relative flex aspect-square h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-white/20 bg-white/90 p-1 shadow-md backdrop-blur-md transition-all hover:scale-105">
-                          <QRCodeSVG
-                            className="h-full w-full"
-                            value={`${typeof window !== "undefined" ? window.location.origin : ""}?pin=${inviteCode}`}
-                          />
-                          <div className="absolute inset-0 flex items-center justify-center rounded-md bg-black/45 opacity-0 transition-opacity group-hover:opacity-100">
-                            <Maximize2 className="size-4 text-white" />
-                          </div>
-                        </button>
-                      </RadixAlertDialog.Trigger>
+                      <Clock className="size-5 shrink-0" />
+                      <span>
+                        {isTimerExpired
+                          ? expiredTimerLabel
+                          : formatSessionTimer(
+                              remainingSec ?? sessionTimer?.totalSec ?? 0,
+                            )}
+                      </span>
+                    </div>
+                  )}
+                </div>
 
-                      <RadixAlertDialog.Portal>
-                        <RadixAlertDialog.Overlay className="data-[state=open]:animate-fade-in fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" />
-                        <RadixAlertDialog.Content className="data-[state=open]:animate-scale-in fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-white p-8 shadow-2xl">
-                          <button
-                            onClick={() => setQrOpen(false)}
-                            className="absolute -top-3 -right-3 rounded-full bg-white p-2 shadow-lg transition-colors hover:bg-gray-100"
-                          >
-                            <X className="size-6 text-gray-700" />
-                          </button>
-                          <QRCodeSVG
-                            className="size-64 md:size-80 lg:size-[400px]"
-                            value={`${typeof window !== "undefined" ? window.location.origin : ""}?pin=${inviteCode}`}
-                          />
-                        </RadixAlertDialog.Content>
-                      </RadixAlertDialog.Portal>
-                    </RadixAlertDialog.Root>
-                  </div>
-                )}
+                <div className="flex gap-2">
+                  {manager && next && (
+                    <Button
+                      className={clsx(
+                        "bg-white px-4 text-black shadow-md hover:bg-gray-200",
+                        {
+                          "pointer-events-none": isDisabled,
+                        },
+                      )}
+                      onClick={handleNext}
+                    >
+                      {buttonText}
+                    </Button>
+                  )}
 
-                {showSessionTimer && (
-                  <div
-                    className={clsx(
-                      "flex h-11 items-center gap-2 rounded-md border px-3.5 text-lg font-black tabular-nums shadow-md backdrop-blur-md transition-colors",
-                      isTimerExpired &&
-                        "animate-pulse border-rose-300/60 bg-rose-600/90 text-white",
-                      isTimerCritical &&
-                        "animate-pulse border-rose-300/60 bg-rose-500/85 text-white",
-                      isTimerWarning &&
-                        "border-amber-300/60 bg-amber-400/90 text-slate-950",
-                      !isTimerExpired &&
-                        !isTimerCritical &&
-                        !isTimerWarning &&
-                        "border-white/20 bg-slate-900/85 text-white",
-                    )}
-                  >
-                    <Clock className="size-5 shrink-0" />
-                    <span>
-                      {isTimerExpired
-                        ? expiredTimerLabel
-                        : formatSessionTimer(
-                            remainingSec ?? sessionTimer?.totalSec ?? 0,
-                          )}
-                    </span>
-                  </div>
-                )}
-              </div>
+                  {/* Exit button shown alongside Play Again on the FINISHED screen */}
+                  {manager && statusName === STATUS.FINISHED && onExit && (
+                    <Button
+                      className="border border-white/20 bg-white/10 px-4 text-white shadow-md backdrop-blur-md hover:bg-white/20"
+                      onClick={onExit}
+                    >
+                      {t("common:exit")}
+                    </Button>
+                  )}
+                </div>
 
-              <div className="flex gap-2">
-                {manager && next && (
+                {manager && onBack && (
                   <Button
-                    className={clsx(
-                      "bg-white px-4 text-black shadow-md hover:bg-gray-200",
-                      {
-                        "pointer-events-none": isDisabled,
-                      },
-                    )}
-                    onClick={handleNext}
-                  >
-                    {buttonText}
-                  </Button>
-                )}
-
-                {/* Exit button shown alongside Play Again on the FINISHED screen */}
-                {manager && statusName === STATUS.FINISHED && onExit && (
-                  <Button
-                    className="border border-white/20 bg-white/10 px-4 text-white shadow-md backdrop-blur-md hover:bg-white/20"
-                    onClick={onExit}
+                    onClick={onBack}
+                    className="bg-white px-4 text-black shadow-md hover:bg-gray-200"
                   >
                     {t("common:exit")}
                   </Button>
                 )}
               </div>
-
-              {manager && onBack && (
-                <Button
-                  onClick={onBack}
-                  className="bg-white px-4 text-black shadow-md hover:bg-gray-200"
-                >
-                  {t("common:exit")}
-                </Button>
-              )}
-            </div>
+            )}
 
             {children}
 
@@ -472,7 +488,7 @@ const GameWrapper = ({
         )}
       </div>
       {audioSuspended && (
-        <div className="pointer-events-none fixed top-4 left-1/2 z-[999] flex -translate-x-1/2 items-center justify-center animate-bounce">
+        <div className="pointer-events-none fixed top-4 left-1/2 z-[999] flex -translate-x-1/2 animate-bounce items-center justify-center">
           <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs font-bold text-amber-500 shadow-xl backdrop-blur-md">
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />

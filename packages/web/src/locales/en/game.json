@@ -148,6 +148,8 @@
   "minigameSkip": "Skip Mini-Game",
   "minigameStartingIn": "Starting in",
   "minigameSyncingPlayer": "Syncing player state…",
+  "minigameYourAwards": "Your Awards",
+  "minigameYourRank": "Your Rank",
   "playerFinished": {
     "quizAccuracy": "Quiz Accuracy",
     "yourAwards": "Your Awards"

@@ -145,6 +145,8 @@
   "minigameSkip": "미니게임 건너뛰기",
   "minigameStartingIn": "시작까지",
   "minigameSyncingPlayer": "플레이어 상태 동기화 중…",
+  "minigameYourAwards": "내가 받은 상",
+  "minigameYourRank": "내 순위",
   "playerFinished": {
     "quizAccuracy": "퀴즈 정답률",
     "yourAwards": "내가 받은 상"

@@ -1,6 +1,7 @@
 import type { CommonStatusDataMap } from "@razzia/common/types/game/status"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
 import { useTranslation } from "react-i18next"
+import AwardBadgeIcon from "@razzia/web/components/AwardBadgeIcon"
 import Button from "@razzia/web/components/Button"
 import {
   socketClient,
@@ -16,7 +17,14 @@ interface Props {
 }
 
 const PlayerFinished = ({
-  data: { rank, subject, practiceTime, practiceSessionEnded, quizStats, awards },
+  data: {
+    rank,
+    subject,
+    practiceTime,
+    practiceSessionEnded,
+    quizStats,
+    awards,
+  },
 }: Props) => {
   const { clientId } = useSocket()
   const {
@@ -293,7 +301,9 @@ const PlayerFinished = ({
             <div className="rounded-2xl border border-amber-300/30 bg-amber-500/10 p-4 text-white shadow-xl backdrop-blur-md">
               <div className="mb-2.5 flex items-center gap-2 text-xs font-black tracking-widest text-amber-200 uppercase">
                 <Award className="size-4" />
-                <span>{t("game:playerFinished.yourAwards", "Your Awards")}</span>
+                <span>
+                  {t("game:playerFinished.yourAwards", "Your Awards")}
+                </span>
               </div>
               <div className="flex flex-col gap-2">
                 {myAwards.map((award) => {
@@ -311,9 +321,11 @@ const PlayerFinished = ({
                       className="flex items-center justify-between gap-2 rounded-xl bg-black/30 px-3 py-2"
                     >
                       <div className="flex min-w-0 items-center gap-2">
-                        <span className="text-2xl" aria-hidden="true">
-                          {award.icon}
-                        </span>
+                        <AwardBadgeIcon
+                          icon={award.icon}
+                          className="text-2xl"
+                          imgClassName="h-10 w-10 shrink-0"
+                        />
                         <div className="min-w-0">
                           <p className="truncate text-sm font-black text-white">
                             {award.title}

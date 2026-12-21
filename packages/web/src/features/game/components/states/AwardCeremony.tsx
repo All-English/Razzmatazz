@@ -1,5 +1,6 @@
 import type { QuizPlayerStat, SessionAward } from "@razzia/common/types/game"
 import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
+import AwardBadgeIcon from "@razzia/web/components/AwardBadgeIcon"
 import { SFX } from "@razzia/web/features/game/utils/constants"
 import useScreenSize from "@razzia/web/hooks/useScreenSize"
 import clsx from "clsx"
@@ -56,7 +57,10 @@ const AwardCeremony = ({
   const { t } = useTranslation()
   const { width: screenWidth, height: screenHeight } = useScreenSize()
   const containerRef = useRef<HTMLDivElement>(null)
-  const [containerSize, setContainerSize] = useState({ width: 640, height: 420 })
+  const [containerSize, setContainerSize] = useState({
+    width: 640,
+    height: 420,
+  })
   const [ceremonyState, setCeremonyState] = useState<{
     awardsRef: SessionAward[]
     step: number
@@ -194,9 +198,7 @@ const AwardCeremony = ({
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [embedded, isSummary, handleAdvance])
 
-  const handleEmbeddedKeyDown = (
-    event: ReactKeyboardEvent<HTMLDivElement>,
-  ) => {
+  const handleEmbeddedKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!embedded || isSummary) {
       return
     }
@@ -332,7 +334,14 @@ const AwardCeremony = ({
                 )}
                 aria-hidden="true"
               >
-                {currentAward.icon}
+                <AwardBadgeIcon
+                  icon={currentAward.icon}
+                  imgClassName={
+                    embedded
+                      ? "h-24 w-24 drop-shadow-2xl"
+                      : "h-32 w-32 drop-shadow-2xl md:h-40 md:w-40"
+                  }
+                />
               </motion.div>
 
               <div className="space-y-1">
@@ -411,7 +420,9 @@ const AwardCeremony = ({
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-2 text-xs font-black tracking-widest text-amber-300 uppercase">
                     <Trophy className="size-4" />
-                    <span>{t("game:awards.quizChampion", "Quiz Champion")}</span>
+                    <span>
+                      {t("game:awards.quizChampion", "Quiz Champion")}
+                    </span>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     {quizAwards.map((award) => (
@@ -420,9 +431,11 @@ const AwardCeremony = ({
                         className="flex flex-col gap-2 rounded-2xl border border-amber-300/40 bg-gradient-to-r from-amber-500/20 to-orange-500/10 p-4"
                       >
                         <div className="flex items-center gap-3">
-                          <span className="text-4xl" aria-hidden="true">
-                            {award.icon}
-                          </span>
+                          <AwardBadgeIcon
+                            icon={award.icon}
+                            className="text-4xl"
+                            imgClassName="h-12 w-12 shrink-0"
+                          />
                           <div className="min-w-0">
                             <h3 className="truncate text-xl font-black text-white">
                               {award.title}
@@ -473,9 +486,11 @@ const AwardCeremony = ({
                         className="flex flex-col gap-2 rounded-2xl border border-white/15 bg-white/5 p-4"
                       >
                         <div className="flex items-start gap-2.5">
-                          <span className="text-3xl leading-none" aria-hidden="true">
-                            {award.icon}
-                          </span>
+                          <AwardBadgeIcon
+                            icon={award.icon}
+                            className="text-3xl leading-none"
+                            imgClassName="h-11 w-11 shrink-0"
+                          />
                           <div className="min-w-0">
                             <p className="truncate text-base font-black text-white">
                               {award.title}
@@ -541,10 +556,7 @@ const AwardCeremony = ({
                       </thead>
                       <tbody className="divide-y divide-white/10">
                         {sortedStats.map((stat) => (
-                          <tr
-                            key={stat.clientId}
-                            className="hover:bg-white/5"
-                          >
+                          <tr key={stat.clientId} className="hover:bg-white/5">
                             <td className="px-4 py-2.5 font-bold text-white">
                               {stat.username}
                             </td>

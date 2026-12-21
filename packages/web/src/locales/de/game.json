@@ -145,6 +145,8 @@
   "minigameSkip": "Minispiel überspringen",
   "minigameStartingIn": "Startet in",
   "minigameSyncingPlayer": "Spielerstatus wird synchronisiert…",
+  "minigameYourAwards": "Deine Auszeichnungen",
+  "minigameYourRank": "Dein Rang",
   "playerFinished": {
     "quizAccuracy": "Quiz-Genauigkeit",
     "yourAwards": "Deine Auszeichnungen"

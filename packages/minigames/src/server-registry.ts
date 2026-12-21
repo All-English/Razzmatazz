@@ -1,5 +1,6 @@
 import type { MinigameManifest } from "@razzia/common/types/game"
 import { templateServerPlugin } from "./games/_template/server"
+import { floorIsLavaServerPlugin } from "./games/floor-is-lava/server"
 import type { MinigameServerContext, MinigameServerPlugin } from "./sdk/types"
 
 const eraseServerPlugin = <TSession>(
@@ -57,6 +58,7 @@ const eraseServerPlugin = <TSession>(
 
 const SERVER_PLUGINS: Array<MinigameServerPlugin<unknown>> = [
   eraseServerPlugin(templateServerPlugin),
+  eraseServerPlugin(floorIsLavaServerPlugin),
 ]
 
 const SERVER_PLUGIN_MAP = new Map<string, MinigameServerPlugin<unknown>>(

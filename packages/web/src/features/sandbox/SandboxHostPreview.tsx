@@ -4,6 +4,7 @@ import type {
   MinigameClientPlugin,
   MinigameEventHandler,
 } from "@razzia/minigames/sdk/client-types"
+import AwardBadgeIcon from "@razzia/web/components/AwardBadgeIcon"
 import AwardCeremony from "@razzia/web/features/game/components/states/AwardCeremony"
 import clsx from "clsx"
 import { Monitor, Play, Trophy } from "lucide-react"
@@ -59,9 +60,15 @@ export const SandboxHostPreview = ({
     if (phase === "idle") {
       return (
         <div className="flex flex-1 flex-col items-center justify-center gap-5 rounded-2xl border border-dashed border-white/15 bg-gradient-to-b from-white/[0.04] to-transparent p-8 text-center">
-          <div className="flex size-20 items-center justify-center rounded-3xl border border-white/15 bg-white/5 text-5xl shadow-xl">
-            {manifest.icon}
-          </div>
+          {manifest.icon && (
+            <div className="flex size-20 items-center justify-center rounded-3xl border border-white/15 bg-white/5 text-5xl shadow-xl">
+              <AwardBadgeIcon
+                icon={manifest.icon}
+                imgClassName="h-14 w-14"
+                className="text-5xl"
+              />
+            </div>
+          )}
           <div className="max-w-md space-y-1.5">
             <h3 className="text-2xl font-extrabold text-white">
               {manifest.name}
@@ -188,9 +195,15 @@ export const SandboxHostPreview = ({
               <p className="text-[11px] font-bold tracking-wider text-amber-300 uppercase">
                 {t("manager:sandbox.summaryLabel", "Round Summary")}
               </p>
-              <h3 className="text-xl font-extrabold text-white">
-                {lastResult?.summaryTitle ??
-                  `${manifest.icon} ${manifest.name}`}
+              <h3 className="flex items-center gap-2 text-xl font-extrabold text-white">
+                {!lastResult?.summaryTitle && manifest.icon && (
+                  <AwardBadgeIcon
+                    icon={manifest.icon}
+                    imgClassName="h-7 w-7 shrink-0"
+                    className="text-xl"
+                  />
+                )}
+                <span>{lastResult?.summaryTitle ?? manifest.name}</span>
               </h3>
             </div>
             <div className="flex items-center gap-2">
@@ -263,7 +276,11 @@ export const SandboxHostPreview = ({
                     className="rounded-xl border border-amber-400/25 bg-amber-500/10 p-3.5"
                   >
                     <div className="flex items-center gap-2">
-                      <span className="text-2xl">{award.icon}</span>
+                      <AwardBadgeIcon
+                        icon={award.icon}
+                        imgClassName="h-10 w-10 shrink-0"
+                        className="text-2xl"
+                      />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold text-amber-100">
                           {award.title}

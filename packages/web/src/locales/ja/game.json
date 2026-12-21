@@ -144,6 +144,8 @@
   "minigameSkip": "ミニゲームをスキップ",
   "minigameStartingIn": "開始まで",
   "minigameSyncingPlayer": "プレイヤー状態を同期中…",
+  "minigameYourAwards": "あなたの賞",
+  "minigameYourRank": "あなたの順位",
   "playerFinished": {
     "quizAccuracy": "クイズ正答率",
     "yourAwards": "あなたの賞"

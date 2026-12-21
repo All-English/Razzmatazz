@@ -146,6 +146,8 @@
   "minigameSkip": "Omitir minijuego",
   "minigameStartingIn": "Comienza en",
   "minigameSyncingPlayer": "Sincronizando estado del jugador…",
+  "minigameYourAwards": "Tus premios",
+  "minigameYourRank": "Tu puesto",
   "playerFinished": {
     "quizAccuracy": "Precisión del cuestionario",
     "yourAwards": "Tus premios"

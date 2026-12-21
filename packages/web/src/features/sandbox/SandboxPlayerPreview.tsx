@@ -1,4 +1,5 @@
 import type {
+  MinigameAward,
   MinigameManifest,
   MinigamePlayer,
 } from "@razzia/common/types/game"
@@ -8,8 +9,10 @@ import type {
   MinigameEventHandler,
 } from "@razzia/minigames/sdk/client-types"
 import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
+import AwardBadgeIcon from "@razzia/web/components/AwardBadgeIcon"
 import clsx from "clsx"
 import {
+  Award,
   Bot,
   CheckCircle2,
   Columns2,
@@ -23,6 +26,11 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { SandboxErrorBoundary } from "./SandboxErrorBoundary"
 import { getTeamBadgeClass } from "./teamBadge"
+
+const findWinnerByClientId = (
+  winners: MinigameAward["winners"],
+  clientId: string,
+) => winners.find((winner) => winner.clientId === clientId)
 
 interface SandboxPlayerPreviewProps {
   manifest: MinigameManifest | null
@@ -124,6 +132,112 @@ export const SandboxPlayerPreview = ({
     )
   }
 
+  const renderBotSummaryCard = (bot: MinigamePlayer) => {
+    const freshBot = resolveFreshPlayer(bot)
+    const botEntry = state?.lastResult?.leaderboard?.find(
+      (entry) => entry.clientId === bot.clientId,
+    )
+    const botAwards = (state?.lastResult?.awards ?? []).filter(
+      (award) =>
+        findWinnerByClientId(award.winners, bot.clientId) !== undefined,
+    )
+
+    return (
+      <div
+        key={bot.id}
+        className="flex min-w-0 flex-1 flex-col gap-3 rounded-2xl border border-white/10 bg-black/30 p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <AvatarCharacter
+              avatar={freshBot.avatar}
+              accessory={freshBot.accessory}
+              size={28}
+              animated={false}
+            />
+            <span className="truncate text-sm font-bold text-white">
+              {freshBot.username}
+            </span>
+            {freshBot.teamId && (
+              <span
+                className={clsx(
+                  "shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-bold",
+                  getTeamBadgeClass(freshBot.teamId),
+                )}
+              >
+                {freshBot.teamId}
+              </span>
+            )}
+          </div>
+          {botEntry && (
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-cyan-300/40 bg-cyan-400/15 px-2.5 py-0.5 text-xs font-black text-cyan-100 tabular-nums">
+              <span>#{botEntry.rank}</span>
+              <span className="text-white/80">
+                {botEntry.scoreLabel ?? botEntry.score}
+              </span>
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 text-xs font-bold text-zinc-300">
+          {manifest?.icon ? (
+            <AwardBadgeIcon
+              icon={manifest.icon}
+              imgClassName="h-10 w-10"
+              className="text-4xl"
+            />
+          ) : null}
+          <span>{t("manager:sandbox.playerRoundOver", "Round Complete")}</span>
+        </div>
+
+        <div className="space-y-2 rounded-xl border border-amber-300/25 bg-amber-500/10 p-3">
+          <div className="flex items-center gap-1.5 text-[11px] font-black tracking-wider text-amber-200 uppercase">
+            <Award className="size-3.5 text-amber-300" />
+            <span>{t("manager:sandbox.playerYourAwards", "Your Awards")}</span>
+          </div>
+
+          {botAwards.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              {botAwards.map((award) => {
+                const winner = findWinnerByClientId(award.winners, bot.clientId)
+
+                return (
+                  <div
+                    key={`${bot.id}-${award.id}`}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-amber-200/20 bg-black/35 px-3 py-2"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <AwardBadgeIcon
+                        icon={award.icon}
+                        imgClassName="h-10 w-10 shrink-0"
+                        className="text-2xl"
+                      />
+                      <span className="truncate text-xs font-black text-white">
+                        {award.title}
+                      </span>
+                    </div>
+                    {winner && (
+                      <span className="shrink-0 rounded-full border border-cyan-300/35 bg-cyan-400/20 px-2 py-0.5 text-[11px] font-bold text-cyan-100">
+                        {winner.valueLabel}
+                      </span>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            <p className="text-xs text-zinc-300">
+              {t(
+                "manager:sandbox.playerNoAwards",
+                "Nice effort — ready for the next round!",
+              )}
+            </p>
+          )}
+        </div>
+      </div>
+    )
+  }
+
   const renderVersusBody = () => {
     if (bots.length === 0) {
       return (
@@ -168,26 +282,22 @@ export const SandboxPlayerPreview = ({
     }
 
     if (phase === "summary" || phase === "awards") {
-      const botEntry = primaryBot
-        ? state?.lastResult?.leaderboard?.find(
-            (entry) => entry.clientId === primaryBot.clientId,
-          )
-        : undefined
+      if (!primaryBot) {
+        return null
+      }
+
+      if (secondaryBot) {
+        return (
+          <div className="grid min-h-0 flex-1 gap-3 xl:grid-cols-2">
+            {renderBotSummaryCard(primaryBot)}
+            {renderBotSummaryCard(secondaryBot)}
+          </div>
+        )
+      }
 
       return (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-white/10 bg-black/30 p-6 text-center">
-          <span className="text-4xl">{manifest?.icon ?? "🏁"}</span>
-          <p className="text-base font-bold text-white">
-            {t("manager:sandbox.playerRoundOver", "Round Complete")}
-          </p>
-          {primaryBot && (
-            <p className="text-xs text-zinc-400">
-              {primaryBot.username}
-              {botEntry
-                ? ` · #${botEntry.rank} (${botEntry.scoreLabel ?? botEntry.score})`
-                : ""}
-            </p>
-          )}
+        <div className="flex min-h-0 flex-1 flex-col">
+          {renderBotSummaryCard(primaryBot)}
         </div>
       )
     }
