@@ -18,6 +18,7 @@ How a Razzmatazz mini-game works:
 - **Two classroom modes**:
   - **Versus triggers** (`supportsVersus: true`): Launched every N questions or whenever the class unlocks a **Class Sprint** goal.
   - **Practice widget** (`supportsPractice: true`): Runs silently alongside untimed Practice Mode and updates a shared projector widget (`PracticeHostView`) whenever students answer sentences.
+- **Host-owned soft session timer**: The lobby already provides a projector-only soft time limit (`Unlimited`, `3m`, `5m`, `7m`, `10m`) for both Versus and Practice modes that finishes cleanly after the current round wraps up. Mini-games should **not** build their own overall session timer or hard-code a fixed total round count — only manage per-round duration (`ctx.setTimer(...)` → `ctx.endRound(...)`).
 - **Single Docker deploy**: The `Dockerfile` already copies `packages/minigames/package.json` and runs `pnpm build`, bundling client views into `@razzia/web` (Vite) and server plugins into `@razzia/socket/dist/index.cjs` (esbuild).
 - **Zero extra npm packages needed**: Pure TypeScript + React 19 + Tailwind CSS + HTML5 Canvas gives you almost any 2D arcade, party, vote, or co-op game without changing `pnpm-lock.yaml`.
 
@@ -1508,6 +1509,24 @@ To add new built-in Nano Banana characters later without duplicating existing co
 
 ---
 
+## 4.6 Music & Sound Effects
+
+Mini-games can optionally include background music and arcade SFX following these conventions:
+
+- **Asset location:** Store per-game audio under `packages/web/public/sounds/<game-id>/` (served at `/sounds/<game-id>/<file>.mp3`), for example `bgm.mp3` plus short named SFX files (such as `warning.mp3`, `splash.mp3`, `celebrate.mp3`).
+- **Projector-only playback:** Play music and SFX **only** in `HostView` (never in `PlayerView`, so classroom student devices stay silent and don't clash). For `PracticeHostView`, stick to short SFX only — `PracticeDashboard` already loops `/sounds/answersMusic.mp3`.
+- **Zero-dependency audio pool & volume sync:**
+  - Use native `HTMLAudioElement` (no new npm packages; keep audio code strictly client-side, never imported from `server.ts`).
+  - Read initial `{ volume, muted }` from `window.localStorage.getItem("razzia_audio_settings")` and expose a quick mute/unmute toggle in the `HostView` HUD.
+  - Apply a short anti-spam cooldown (~80–150 ms) on rapid SFX triggers, catch autoplay rejections (`audio.play().catch(() => {})`), and pause/clean up all audio elements on unmount.
+- **PWA size budget & loudness normalization:** `packages/web/vite.config.ts` precaches `**/*.mp3` via Workbox, so always loudness-normalize and compress audio assets with `ffmpeg` (~96–128 kbps MP3; keep looping `bgm.mp3` around 30–60s / ≤ 1 MB and each SFX trimmed / ≤ 60 KB).
+- **Generation tools:**
+  - Looping instrumental BGM: Suno (`audio-create` + `audio-download`) or Gemini API music generation (`gemini-api music`, via the `gemini-api-cli` skill).
+  - Cartoon/arcade SFX: ElevenLabs (`sound-effects` skill, `mp3_44100_128`).
+  - Confirm with the user before spending paid API or download credits if audio generation was not already approved for the task.
+
+---
+
 ## 5. Guardrails (Avoid Broken Builds)
 
 Keep these rules front and center whenever you or an AI writes a mini-game:
@@ -1530,7 +1549,7 @@ Keep these rules front and center whenever you or an AI writes a mini-game:
    - Put comments on their own line above code, starting with a capital letter
    - Always use `{}` around `if` / `for` bodies, and prefer `??` over `||` for nullish defaults
 5. **Always terminate rounds cleanly.**
-   Every Versus mini-game must call `ctx.endRound(...)` from a `ctx.setTimer(...)` callback or a win condition — never leave students stuck on `MINIGAME_ACTIVE`.
+   Every Versus mini-game must call `ctx.endRound(...)` from a `ctx.setTimer(...)` callback or a win condition — never leave students stuck on `MINIGAME_ACTIVE`. Razzmatazz's host-owned soft session timer relies on each round ending cleanly via `ctx.endRound(...)` (do not implement an internal multi-minute session timer inside the mini-game).
 6. **Validate and clamp all `action.payload` inputs on the server.**
    Treat `action.payload` as untrusted `unknown` from student phones. Check field types with `typeof` and clamp numbers (see `getTapAmount` in `_template/server.ts`).
 7. **Support reconnects.**

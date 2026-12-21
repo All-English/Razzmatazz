@@ -24,7 +24,7 @@ Before writing any code:
 1. Read `MINIGAME_SDK.md`:
    - Sections 1–3 (overview, folder layout, SDK types & lifecycle)
    - The matching starter in Section 4 (choice/tap, 20 Hz Canvas arcade, team/co-op, or Practice widget)
-   - Section 4.5 (`drawAvatar` & `preloadAvatarAssets`)
+   - Sections 4.5–4.6 (`drawAvatar`, `preloadAvatarAssets`, and projector-only music & SFX)
    - Section 5 (build & runtime guardrails)
 2. Inspect `packages/minigames/src/games/_template/` (`manifest.ts`, `server.ts`, `client.tsx`) for exact repo conventions.
 
@@ -48,6 +48,21 @@ Before writing any code:
     readable from the back of the room).
   - `PlayerView`: designed for portrait student phones/tablets (big
     thumb-friendly controls, scroll-safe / `touch-action` friendly, minimal text).
+- **Host-owned soft session timer:** The lobby handles overall session time
+  limits (`Unlimited / 3m / 5m / 7m / 10m`) for both Versus and Practice modes
+  and wraps up after the active round ends. Only manage your game's per-round
+  duration (`ctx.setTimer` → `ctx.endRound`); do not add a separate session
+  timer or hard-coded total round cap.
+- **Projector-only music & SFX (optional):** Put assets in
+  `packages/web/public/sounds/<game-id>/` (`bgm.mp3` + short SFX,
+  loudness-normalized & compact with `ffmpeg` since VitePWA precaches
+  `**/*.mp3`). Play audio **only** in `HostView` via native `HTMLAudioElement`
+  synced with `localStorage["razzia_audio_settings"]` + a HUD mute toggle (keep
+  `PlayerView` silent; in `PracticeHostView`, avoid looping BGM since
+  `PracticeDashboard` already plays music). Generate BGM via Suno or Gemini
+  API music generation (`gemini-api-cli` skill) and SFX via ElevenLabs
+  (`sound-effects` skill), confirming with the user before spending paid
+  credits if not already approved.
 - **Start in Sandbox mode:** Set `devOnly: true` and `minPlayers: 1` (unless
   the user explicitly asks to publish live immediately) so the teacher can test
   solo or with bots in `/manager/sandbox` before flipping `devOnly` to `false`.
