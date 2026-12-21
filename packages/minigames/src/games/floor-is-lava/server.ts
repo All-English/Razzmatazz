@@ -1186,11 +1186,9 @@ export function spawnWaveGems(options: {
   }
 
   const distToSafe = computeBfsDistances(safeSet, barrierSet)
-  const escapableWarning = warningTiles.filter((tile) => {
-    const dist = distToSafe.get(tile)
-
-    return dist !== undefined && dist >= 1 && dist <= 2
-  })
+  const escapableWarning = warningTiles.filter(
+    (tile) => distToSafe.get(tile) === 1,
+  )
   const goldBasePool =
     escapableWarning.length > 0 ? escapableWarning : warningTiles
 
@@ -1203,11 +1201,10 @@ export function spawnWaveGems(options: {
       const farFromPrev = distanceFromTargets(tile, previousSafeTiles)
       const spreadFromChosen =
         chosenTiles.length > 0 ? distanceFromTargets(tile, chosenTiles) : 0
-      const stepBonus = distToSafe.get(tile) === 2 ? 0.45 : 0
 
       return {
         tile,
-        score: farFromPrev + spreadFromChosen * 0.75 + stepBonus,
+        score: farFromPrev + spreadFromChosen * 0.75,
       }
     })
     const pickedGoldTile = pickTopScoredTile(scoredGold)

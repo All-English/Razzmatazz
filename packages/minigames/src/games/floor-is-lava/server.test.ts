@@ -1236,8 +1236,7 @@ describe("Floor Is Lava server plugin", () => {
       }
     }
 
-    expect(goldDist).toBeGreaterThanOrEqual(1)
-    expect(goldDist).toBeLessThanOrEqual(2)
+    expect(goldDist).toBe(1)
   })
 
   it("awards first-come gem pickups to the closest player and banks points even on lava fall", () => {
