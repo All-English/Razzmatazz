@@ -88,7 +88,7 @@ Before writing any code:
 ## Step 3: Create Plugin Folder & Register in Both Registries
 
 1. Create `packages/minigames/src/games/<kebab-id>/`:
-   - `manifest.ts` — metadata (`id`, `name`, `description`, `icon`, `kind`, `supportsVersus`, `supportsPractice`, `minPlayers`, `defaultDurationSec`, `devOnly`)
+   - `manifest.ts` — metadata (`id`, `name`, `description`, `icon`, `kind`, `supportsVersus`, `supportsPractice`, `minPlayers`, `defaultDurationSec`, optional `partyMixEligible` defaulting to `kind === "intermission"`, `devOnly`)
    - `server.ts` — pure Node/TypeScript game logic (`MinigameServerPlugin`)
    - `client.tsx` — React views (`HostView`, `PlayerView`, optional `PracticeHostView`)
    - Optional pure-TS helper modules and `*.test.ts` server unit tests

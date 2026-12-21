@@ -13,8 +13,8 @@ How a Razzmatazz mini-game works:
 - **One shared Socket.IO pipe**: The server runs your game inside the Node backend (`@razzia/socket`) and routes your custom events over `minigame:event`, `minigame:playerAction`, and `minigame:hostAction`. You never touch socket rooms, PIN codes, or reconnection plumbing.
 - **Equal-footing rule (critical)**: Quiz points, accuracy, and streaks **never** grant extra ammo, damage, speed boosts, or head starts inside a mini-game. Every student plays each mini-game on equal footing, while quiz stats are tracked separately and celebrated alongside mini-game awards in the end-of-session Award Ceremony.
 - **Two game lifecycles**:
-  - `kind: "intermission"` — Fresh state every round (ideal for quick 15–30 second palate cleansers and random **Party Mix** rotation).
-  - `kind: "persistent"` — Keeps `sessionState` alive across Round 1 → Round 2 → Round 3 (tug-of-war progress, team totals, running boss HP, multi-round quests) and can return whole-session awards via `getSessionAwards`.
+  - `kind: "intermission"` — Fresh state every round (ideal for quick 15–30 second palate cleansers). Included in **Party Mix (Random)** by default.
+  - `kind: "persistent"` — Keeps `sessionState` alive across Round 1 → Round 2 → Round 3 (tug-of-war progress, team totals, running boss HP, multi-round quests) and can return whole-session awards via `getSessionAwards`. Excluded from **Party Mix (Random)** by default so campaign games aren't interrupted after one round. Override either default with `partyMixEligible?: boolean`; Party Mix also automatically respects `minPlayers`.
 - **Two classroom modes**:
   - **Versus triggers** (`supportsVersus: true`): Launched every N questions or whenever the class unlocks a **Class Sprint** goal.
   - **Practice widget** (`supportsPractice: true`): Runs silently alongside untimed Practice Mode and updates a shared projector widget (`PracticeHostView`) whenever students answer sentences.
@@ -112,10 +112,11 @@ Defined in `packages/common/src/types/game/index.ts`.
 | `description` | `string` | Yes | One-sentence description shown to teachers and students. |
 | `icon` | `string` | Yes | Emoji or short badge string (e.g. `"🎯"`). |
 | `kind` | `"intermission" \| "persistent"` | Yes | `"intermission"` for standalone rounds; `"persistent"` when state carries across rounds. |
-| `supportsVersus` | `boolean` | Yes | If `true`, available in Versus mode (and random Party Mix when not `devOnly`). |
+| `supportsVersus` | `boolean` | Yes | If `true`, available in Versus mode (joins Party Mix according to `partyMixEligible` / `kind` when not `devOnly`). |
 | `supportsPractice` | `boolean` | Yes | If `true`, selectable as a Practice Mode live projector widget. |
-| `minPlayers` | `number` | No | Optional minimum player hint. Keep `1` so Sandbox solo testing works smoothly. |
+| `minPlayers` | `number` | No | Optional minimum player hint. Keep `1` so Sandbox solo testing works smoothly; Party Mix skips games when fewer players are connected. |
 | `defaultDurationSec` | `number` | No | Optional default round duration hint in seconds. |
+| `partyMixEligible` | `boolean` | No | Optional override for **Party Mix (Random)**. Defaults to `true` for `"intermission"` and `false` for `"persistent"`. |
 | `devOnly` | `boolean` | No | When `true`, hidden from live classroom lobbies and only visible in `/manager/sandbox`. |
 
 ---

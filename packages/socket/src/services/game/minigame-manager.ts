@@ -14,8 +14,9 @@ import {
   type PracticeAnswerEvent,
 } from "@razzia/minigames/sdk"
 import {
+  getPartyMixMinigameIds,
   getServerMinigame,
-  getVersusMinigameIds,
+  isPartyMixEligible,
 } from "@razzia/minigames/server-registry"
 
 export interface MinigameEventPacket {
@@ -55,6 +56,7 @@ export interface MinigameManagerOptions {
   includeDevOnly?: boolean
   resolvePlugin?: (_id: string) => MinigameServerPlugin<unknown> | undefined
   getVersusIds?: (_includeDevOnly: boolean) => string[]
+  getPartyMixIds?: (_includeDevOnly: boolean, _playerCount?: number) => string[]
 }
 
 type ActiveMode = "idle" | "versus" | "practice"
@@ -172,11 +174,29 @@ export class MinigameManager {
     }
 
     if (selection === "random") {
-      const getIds = this.opts.getVersusIds ?? getVersusMinigameIds
-      const pool = getIds(this.opts.includeDevOnly ?? false)
+      const includeDevOnly = this.opts.includeDevOnly ?? false
+      const allPlayers = this.opts.getPlayers()
+      const connectedCount = allPlayers.filter((p) => p.connected).length
+      const playerCount =
+        connectedCount > 0 ? connectedCount : allPlayers.length
+      let pool: string[] = []
+
+      if (this.opts.getPartyMixIds) {
+        pool = this.opts.getPartyMixIds(includeDevOnly, playerCount)
+      } else if (this.opts.getVersusIds) {
+        pool = this.opts.getVersusIds(includeDevOnly).filter((id) => {
+          const plugin = this.resolvePlugin(id)
+
+          return plugin
+            ? isPartyMixEligible(plugin.manifest, playerCount)
+            : true
+        })
+      } else {
+        pool = getPartyMixMinigameIds(includeDevOnly, playerCount)
+      }
 
       if (pool.length === 0) {
-        this.opts.onError?.("No versus mini-games available")
+        this.opts.onError?.("No versus mini-games available for Party Mix")
 
         return null
       }

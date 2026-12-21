@@ -134,6 +134,8 @@ export interface MinigameManifest {
   supportsPractice: boolean
   minPlayers?: number
   defaultDurationSec?: number
+  // Defaults to true for "intermission" and false for "persistent"
+  partyMixEligible?: boolean
   devOnly?: boolean
 }
 

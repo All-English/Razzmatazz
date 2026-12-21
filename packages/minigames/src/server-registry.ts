@@ -1,6 +1,7 @@
 import type { MinigameManifest } from "@razzia/common/types/game"
 import { templateServerPlugin } from "./games/_template/server"
 import { floorIsLavaServerPlugin } from "./games/floor-is-lava/server"
+import { isPartyMixEligible } from "./sdk/party-mix"
 import type { MinigameServerContext, MinigameServerPlugin } from "./sdk/types"
 
 const eraseServerPlugin = <TSession>(
@@ -79,8 +80,19 @@ export function listMinigameManifests(
   )
 }
 
+export { isPartyMixEligible }
+
 export function getVersusMinigameIds(includeDevOnly = false): string[] {
   return listMinigameManifests(includeDevOnly)
     .filter((manifest) => manifest.supportsVersus)
+    .map((manifest) => manifest.id)
+}
+
+export function getPartyMixMinigameIds(
+  includeDevOnly = false,
+  playerCount?: number,
+): string[] {
+  return listMinigameManifests(includeDevOnly)
+    .filter((manifest) => isPartyMixEligible(manifest, playerCount))
     .map((manifest) => manifest.id)
 }

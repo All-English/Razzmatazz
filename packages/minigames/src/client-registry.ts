@@ -1,6 +1,7 @@
 import type { MinigameManifest } from "@razzia/common/types/game"
 import { templateClientPlugin } from "./games/_template/client"
 import { floorIsLavaClientPlugin } from "./games/floor-is-lava/client"
+import { isPartyMixEligible } from "./sdk/party-mix"
 import type { MinigameClientPlugin } from "./sdk/client-types"
 
 const CLIENT_PLUGINS: MinigameClientPlugin[] = [
@@ -17,6 +18,8 @@ export function getClientMinigame(
 ): MinigameClientPlugin | undefined {
   return CLIENT_PLUGIN_MAP.get(id)
 }
+
+export { isPartyMixEligible }
 
 export function listClientMinigameManifests(
   includeDevOnly = false,

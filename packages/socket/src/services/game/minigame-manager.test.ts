@@ -155,9 +155,15 @@ describe("MinigameManager", () => {
 
   it("rotates Party Mix without repeating until exhausted, then reshuffles", () => {
     const plugins = [
-      makeFakePlugin("alpha"),
-      makeFakePlugin("beta"),
-      makeFakePlugin("gamma"),
+      makeFakePlugin("alpha", {
+        manifest: makeManifest("alpha", { kind: "intermission" }),
+      }),
+      makeFakePlugin("beta", {
+        manifest: makeManifest("beta", { kind: "intermission" }),
+      }),
+      makeFakePlugin("gamma", {
+        manifest: makeManifest("gamma", { kind: "intermission" }),
+      }),
     ] as Array<MinigameServerPlugin<unknown>>
     const { manager } = createHarness(plugins)
 
@@ -184,6 +190,62 @@ describe("MinigameManager", () => {
     expect(manager.pickNextMinigameId("random")).toBeNull()
     expect(errors).toHaveLength(1)
     expect(errors[0]).toContain("No versus mini-games")
+  })
+
+  it("filters Party Mix by kind default, partyMixEligible override, and minPlayers", () => {
+    const plugins = [
+      makeFakePlugin("quick", {
+        manifest: makeManifest("quick", { kind: "intermission" }),
+      }),
+      makeFakePlugin("campaign", {
+        manifest: makeManifest("campaign", { kind: "persistent" }),
+      }),
+      makeFakePlugin("persistent-opt-in", {
+        manifest: makeManifest("persistent-opt-in", {
+          kind: "persistent",
+          partyMixEligible: true,
+        }),
+      }),
+      makeFakePlugin("seasonal-opt-out", {
+        manifest: makeManifest("seasonal-opt-out", {
+          kind: "intermission",
+          partyMixEligible: false,
+        }),
+      }),
+      makeFakePlugin("squad-only", {
+        manifest: makeManifest("squad-only", {
+          kind: "intermission",
+          minPlayers: 4,
+        }),
+      }),
+    ] as Array<MinigameServerPlugin<unknown>>
+
+    const smallLobby = createHarness(plugins, [
+      makePlayer("a", "Alice"),
+      makePlayer("b", "Bob"),
+    ])
+    const smallCycle = [
+      smallLobby.manager.pickNextMinigameId("random"),
+      smallLobby.manager.pickNextMinigameId("random"),
+    ]
+
+    expect(new Set(smallCycle)).toEqual(new Set(["quick", "persistent-opt-in"]))
+
+    const bigLobby = createHarness(plugins, [
+      makePlayer("a", "Alice"),
+      makePlayer("b", "Bob"),
+      makePlayer("c", "Carol"),
+      makePlayer("d", "Dave"),
+    ])
+    const bigCycle = [
+      bigLobby.manager.pickNextMinigameId("random"),
+      bigLobby.manager.pickNextMinigameId("random"),
+      bigLobby.manager.pickNextMinigameId("random"),
+    ]
+
+    expect(new Set(bigCycle)).toEqual(
+      new Set(["quick", "persistent-opt-in", "squad-only"]),
+    )
   })
 
   it("persists sessionState and team assignments across rounds and resets cleanly", () => {

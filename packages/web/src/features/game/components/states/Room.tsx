@@ -7,7 +7,10 @@ import type {
   Player,
 } from "@razzia/common/types/game"
 import type { ManagerStatusDataMap } from "@razzia/common/types/game/status"
-import { listClientMinigameManifests } from "@razzia/minigames/client-registry"
+import {
+  isPartyMixEligible,
+  listClientMinigameManifests,
+} from "@razzia/minigames/client-registry"
 import {
   useEvent,
   useSocket,
@@ -76,6 +79,10 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
   const versusGames = useMemo(
     () => availableMinigames.filter((g) => g.supportsVersus),
     [availableMinigames],
+  )
+  const partyMixGames = useMemo(
+    () => versusGames.filter((g) => isPartyMixEligible(g)),
+    [versusGames],
   )
   const practiceGames = useMemo(
     () => availableMinigames.filter((g) => g.supportsPractice),
@@ -699,8 +706,16 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                       <option value="none">
                         {t("game:lobby.minigameNone", "None (Classic)")}
                       </option>
-                      <option value="random">
-                        {t("game:lobby.partyMix", "Party Mix (Random)")}
+                      <option
+                        value="random"
+                        disabled={partyMixGames.length === 0}
+                      >
+                        {partyMixGames.length > 0
+                          ? t("game:lobby.partyMixCount", {
+                              defaultValue: "Party Mix (Random · {{count}})",
+                              count: partyMixGames.length,
+                            })
+                          : t("game:lobby.partyMix", "Party Mix (Random)")}
                       </option>
                       {versusGames.map((game) => (
                         <option key={game.id} value={game.id}>
@@ -718,6 +733,17 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                       )}
                     </p>
                   )}
+
+                  {versusGames.length > 0 &&
+                    partyMixGames.length === 0 &&
+                    minigameSelection === "random" && (
+                      <p className="text-[11px] leading-snug text-amber-200/80">
+                        {t(
+                          "game:lobby.noPartyMixMinigames",
+                          "No Party Mix games installed yet. Pick a dedicated game above or Classic mode.",
+                        )}
+                      </p>
+                    )}
 
                   {minigameSelection !== "none" && (
                     <div className="animate-in fade-in slide-in-from-top-1 flex flex-col gap-3 rounded-xl border border-white/10 bg-black/20 p-3 duration-200">
