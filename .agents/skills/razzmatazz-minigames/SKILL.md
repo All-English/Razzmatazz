@@ -24,7 +24,7 @@ Before writing any code:
 1. Read `MINIGAME_SDK.md`:
    - Sections 1–3 (overview, folder layout, SDK types & lifecycle)
    - The matching starter in Section 4 (choice/tap, 20 Hz Canvas arcade, team/co-op, or Practice widget)
-   - Sections 4.5–4.6 (`drawAvatar`, `preloadAvatarAssets`, and projector-only music & SFX)
+   - Sections 4.5–4.7 (`drawAvatar`, projector-only music & SFX, and Nano Banana artwork / no-emoji rule)
    - Section 5 (build & runtime guardrails)
 2. Inspect `packages/minigames/src/games/_template/` (`manifest.ts`, `server.ts`, `client.tsx`) for exact repo conventions.
 
@@ -43,6 +43,21 @@ Before writing any code:
     limbs (`run`, `jump`, `duck`, `stumble`, `celebrate`, `idle`).
   - **Static HTML/React UI:** do not draw stick arms/legs; keep static UI
     portraits head + accessory only.
+- **No emojis — use Nano Banana artwork:** NEVER use Unicode emojis in
+  mini-game UI, Canvas art, buttons, HUD, banners, props, or effects. Generate
+  needed game art, props, badges, and custom icons via the built-in
+  `image-generator` subagent (never call paid `gemini-api` without explicit user
+  permission). Default props/icons sitting right next to avatars to the chunky
+  cel-shaded `#1E293B`-outlined style of `packages/common/src/avatars/prompts.json`,
+  while giving each game freedom to use its own cohesive theme for worlds and
+  backgrounds (e.g., retro sci-fi lab, storybook island, chunky pixel arcade) as
+  long as avatars stay high-contrast and readable with no photorealistic or busy
+  clutter behind them (see Section 4.7 of `MINIGAME_SDK.md`). Cut out isolated
+  sprites from `#F1F5F9` to compact transparent PNGs in
+  `packages/web/public/minigames/<game-id>/` and visually inspect with
+  `read_file`. Use `lucide-react` or crisp SVG only for simple utility controls
+  (mute, close, arrows). Keep `manifest.icon` / `award.icon` empty `""` rather
+  than emojis until host components support image icons.
 - **Projector + Phone/Tablet split:**
   - `HostView`: designed for a classroom projector (high contrast, large HUD,
     readable from the back of the room).

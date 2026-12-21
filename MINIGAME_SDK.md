@@ -1527,6 +1527,26 @@ Mini-games can optionally include background music and arcade SFX following thes
 
 ---
 
+## 4.7 Custom Artwork & No-Emoji Rule
+
+Do **not** use Unicode emojis anywhere in Razzmatazz mini-games. Aim for **visual harmony** with the built-in avatars rather than locking every game to one identical look:
+
+- **No emojis in mini-game UI or Canvas:** Never put Unicode emojis (`🔥`, `🏆`, `👏`, `⚡`, etc.) in `HostView`, `PlayerView`, `PracticeHostView`, HUD badges, buttons, banners, props, obstacles, pickups, or particle effects.
+- **Chunky cartoon harmony by default, custom game themes welcome:**
+  - **Props, pickups, badges, and icons** that sit right next to avatars should default to the same friendly, chunky cel-shaded Nano Banana cartoon feel (`#1E293B` outlines, bold readable colors, soft shading, `NOT scary`, zero text/watermarks — see `stylePrompt` in `packages/common/src/avatars/prompts.json` and `.agents/skills/razzmatazz-avatars/SKILL.md`).
+  - **Backgrounds, arenas, tiles, and world themes** are free to match each game's own cohesive art direction (for example, retro sci-fi lab, storybook island, chunky pixel arcade, volcanic stone arena, or tabletop board game).
+  - **Keep avatars popping cleanly:** Whatever style a game chooses, keep strong figure-ground contrast behind players and avoid photorealistic textures or busy visual clutter so the `#1E293B`-outlined avatars read instantly from the back of the classroom.
+  - Generate isolated sprites/icons on a clean solid `#F1F5F9` backdrop for easy cutout.
+- **Tool & billing rule:** Always default to the built-in `image-generator` subagent (zero API billing). Never call paid `gemini-api` without explicit user permission.
+- **Asset storage, cutout & PWA budget:**
+  - Save transparent PNG cutouts under `packages/web/public/minigames/<game-id>/` (served at `/minigames/<game-id>/<asset>.png`).
+  - Strip the solid `#F1F5F9` backdrop cleanly (reuse `.agents/skills/razzmatazz-avatars/scripts/process_avatar.py` for 256×256 square sprites/icons, or an equivalent flood-fill cutout for non-square props/backgrounds) and visually inspect each cutout with `read_file` on a dark background to confirm zero grey halo.
+  - Keep PNGs reasonably sized (e.g., 128–256px for icons/props, ≤ 1024px for full-arena textures/backdrops) because `packages/web/vite.config.ts` precaches `**/*.png` via Workbox.
+- **Simple UI chrome icons:** For plain utility controls (mute/unmute, arrows, play/pause, close), use `lucide-react` icons or clean custom SVG — never emojis.
+- **Note on `manifest.icon` / `award.icon`:** The host app currently renders `manifest.icon` and `award.icon` as plain text strings (including inside native `<select>` `<option>` tags), so do not put raw image paths into those fields. Keep `icon: ""` (or only use image paths if host icon rendering is upgraded to support them) and render Nano Banana artwork inside your game's own views.
+
+---
+
 ## 5. Guardrails (Avoid Broken Builds)
 
 Keep these rules front and center whenever you or an AI writes a mini-game:
@@ -1556,6 +1576,8 @@ Keep these rules front and center whenever you or an AI writes a mini-game:
    Implement `onPlayerReconnect` (send current snapshot to `player.id`) and `onHostReconnect` (send snapshot via `ctx.emitToHost`) so a refreshed phone or projector recovers immediately.
 8. **Respect the equal-footing rule.**
    Never read or request quiz scores, streaks, or response speed to give gameplay advantages inside a Versus mini-game.
+9. **No emojis — use Nano Banana artwork (or `lucide-react` for UI chrome).**
+   Default props/icons next to avatars to Razzmatazz's chunky `#1E293B`-outlined cartoon style, while allowing each game its own cohesive world theme as long as avatars stand out cleanly with no photorealistic/noisy clutter behind them (Section 4.7). Generate with the `image-generator` subagent and store clean PNGs under `packages/web/public/minigames/<game-id>/`.
 
 ---
 
