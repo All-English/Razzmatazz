@@ -111,10 +111,13 @@
   "hideProgressList": "Hide Progress",
   "launchMinigameNow": "Play Mini-Game Now",
   "lobby": {
+    "audioVolumeLabel": "Audio Volume",
     "autoPlaceholder": "Auto",
     "everyNQuestionsLabel": "Every N questions",
     "minigameModeLabel": "Mini-Game Mode",
     "minigameNone": "None (Classic)",
+    "muteAudio": "Mute audio",
+    "muted": "Muted",
     "noPracticeMinigames": "No Practice projector games installed yet.",
     "noVersusMinigames": "No Versus mini-games installed yet. Classic mode is ready; Party Mix will skip mini-games until one is added.",
     "partyMix": "Party Mix (Random)",
@@ -125,7 +128,8 @@
     "totalRoundsLabel": "Rounds (0 = endless)",
     "triggerEveryN": "Every N Questions",
     "triggerModeLabel": "Trigger",
-    "triggerSprint": "Timed Class-Goal Sprint"
+    "triggerSprint": "Timed Class-Goal Sprint",
+    "unmuteAudio": "Unmute audio"
   },
   "minigameAwards": "Round Awards",
   "minigameContinue": "Continue",

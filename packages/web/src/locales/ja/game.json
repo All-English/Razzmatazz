@@ -107,10 +107,13 @@
   "hideProgressList": "進捗を非表示",
   "launchMinigameNow": "今すぐミニゲームを開始",
   "lobby": {
+    "audioVolumeLabel": "音量",
     "autoPlaceholder": "自動",
     "everyNQuestionsLabel": "N問ごと",
     "minigameModeLabel": "ミニゲームモード",
     "minigameNone": "なし（クラシック）",
+    "muteAudio": "ミュート",
+    "muted": "ミュート",
     "noPracticeMinigames": "練習用のプロジェクターゲームはまだインストールされていません。",
     "noVersusMinigames": "対戦用ミニゲームはまだインストールされていません。クラシックモードは利用でき、追加されるまでパーティーミックスではスキップされます。",
     "partyMix": "パーティーミックス（ランダム）",
@@ -121,7 +124,8 @@
     "totalRoundsLabel": "ラウンド数（0＝無制限）",
     "triggerEveryN": "N問ごと",
     "triggerModeLabel": "開始条件",
-    "triggerSprint": "クラス目標タイムスプリント"
+    "triggerSprint": "クラス目標タイムスプリント",
+    "unmuteAudio": "ミュート解除"
   },
   "minigameAwards": "ラウンド表彰",
   "minigameContinue": "続ける",

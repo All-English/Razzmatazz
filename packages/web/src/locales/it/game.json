@@ -109,10 +109,13 @@
   "hideProgressList": "Nascondi progressi",
   "launchMinigameNow": "Gioca il minigioco ora",
   "lobby": {
+    "audioVolumeLabel": "Volume audio",
     "autoPlaceholder": "Auto",
     "everyNQuestionsLabel": "Ogni N domande",
     "minigameModeLabel": "Modalità minigiochi",
     "minigameNone": "Nessuno (Classico)",
+    "muteAudio": "Disattiva audio",
+    "muted": "Muto",
     "noPracticeMinigames": "Nessun gioco proiettore per la Pratica ancora installato.",
     "noVersusMinigames": "Nessun minigioco competitivo ancora installato. La modalità classica è pronta; Party Mix salterà i minigiochi finché non ne viene aggiunto uno.",
     "partyMix": "Party Mix (Casuale)",
@@ -123,7 +126,8 @@
     "totalRoundsLabel": "Round (0 = infinito)",
     "triggerEveryN": "Ogni N domande",
     "triggerModeLabel": "Attivazione",
-    "triggerSprint": "Sprint a tempo per obiettivo classe"
+    "triggerSprint": "Sprint a tempo per obiettivo classe",
+    "unmuteAudio": "Attiva audio"
   },
   "minigameAwards": "Premi del round",
   "minigameContinue": "Continua",

@@ -108,10 +108,13 @@
   "hideProgressList": "진행 상황 숨기기",
   "launchMinigameNow": "지금 미니게임 시작",
   "lobby": {
+    "audioVolumeLabel": "오디오 볼륨",
     "autoPlaceholder": "자동",
     "everyNQuestionsLabel": "N문제마다",
     "minigameModeLabel": "미니게임 모드",
     "minigameNone": "없음 (기본)",
+    "muteAudio": "음소거",
+    "muted": "음소거됨",
     "noPracticeMinigames": "아직 설치된 연습용 프로젝터 게임이 없습니다.",
     "noVersusMinigames": "아직 설치된 대결용 미니게임이 없습니다. 기본 모드는 바로 사용 가능하며, 미니게임이 추가될 때까지 파티 믹스는 건너뜁니다.",
     "partyMix": "파티 믹스 (무작위)",
@@ -122,7 +125,8 @@
     "totalRoundsLabel": "라운드 (0 = 무제한)",
     "triggerEveryN": "N문제마다",
     "triggerModeLabel": "시작 조건",
-    "triggerSprint": "시간제한 학급 목표 스프린트"
+    "triggerSprint": "시간제한 학급 목표 스프린트",
+    "unmuteAudio": "음소거 해제"
   },
   "minigameAwards": "라운드 수상",
   "minigameContinue": "계속하기",

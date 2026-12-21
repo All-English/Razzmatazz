@@ -12,6 +12,7 @@ import {
   useEvent,
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
+import { useAudioStore } from "@razzia/web/features/game/stores/audio"
 import { useGameModeStore } from "@razzia/web/features/game/stores/gameMode"
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
 import { useOnClickOutside } from "@razzia/web/hooks/useOnClickOutside"
@@ -28,6 +29,9 @@ import {
   FolderHeart,
   FolderOpen,
   Search,
+  Volume1,
+  Volume2,
+  VolumeX,
 } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -187,15 +191,23 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
     )
   }
 
+  const { volume, muted, setVolume, toggleMute, syncHowler } = useAudioStore()
+  const isMuted = muted || volume === 0
+  const effectiveVolume = isMuted ? 0 : volume
+
   const [playMusic, { stop: stopMusic }] = useSound(SFX.ANSWERS.MUSIC, {
     volume: 0.2,
     interrupt: true,
     loop: true,
+    onload: () => {
+      useAudioStore.getState().syncHowler()
+    },
   })
 
   useEffect(() => {
+    syncHowler()
     playMusic()
-  }, [playMusic])
+  }, [playMusic, syncHowler])
 
   const stopMusicRef = useRef(stopMusic)
   useEffect(() => {
@@ -322,8 +334,8 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
   }
 
   return (
-    <section className="relative mx-auto flex w-full max-w-7xl flex-1 flex-col items-center justify-start px-4 py-6">
-      <div className="flex w-full max-w-6xl flex-col items-start justify-center gap-6 lg:flex-row">
+    <section className="relative mx-auto flex w-full max-w-[1520px] flex-1 flex-col items-center justify-start px-4 py-4 md:px-6 md:py-5">
+      <div className="flex w-full flex-1 flex-col items-stretch justify-center gap-6 lg:flex-row">
         {/* Left Column: Connection Instructions & Joined Players List */}
         <div className="flex w-full flex-1 flex-col gap-6 self-stretch">
           {/* Join Connection Panel */}
@@ -392,13 +404,13 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
           </div>
 
           {/* Joined Players Monitor Box */}
-          <div className="flex min-h-[350px] w-full flex-1 flex-col items-center rounded-2xl border border-white/10 bg-black/30 p-6 shadow-xl backdrop-blur-md">
-            <h2 className="mb-3 text-2xl font-bold text-white drop-shadow-lg">
+          <div className="flex min-h-[440px] w-full flex-1 flex-col items-center rounded-2xl border border-white/10 bg-black/30 p-6 shadow-xl backdrop-blur-md md:min-h-[500px] md:p-7">
+            <h2 className="mb-3 text-2xl font-bold text-white drop-shadow-lg md:text-3xl">
               {t(text)}
             </h2>
 
-            <div className="mb-4 flex items-center justify-center rounded-xl border border-white/5 bg-black/40 px-4 py-2 shadow-inner">
-              <span className="text-base font-bold text-white drop-shadow-md">
+            <div className="mb-5 flex items-center justify-center rounded-xl border border-white/5 bg-black/40 px-5 py-2.5 shadow-inner">
+              <span className="text-lg font-bold text-white drop-shadow-md md:text-xl">
                 {t("game:playersJoined")}{" "}
                 <span className="text-primary ml-1 font-extrabold">
                   {totalPlayers}
@@ -407,27 +419,27 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
             </div>
 
             {/* Players Grid with Scrollbar */}
-            <div className="flex max-h-[320px] w-full scrollbar-thin flex-wrap justify-center gap-2.5 overflow-y-auto rounded-xl border border-white/5 bg-black/10 p-3">
+            <div className="flex max-h-[540px] min-h-[280px] w-full flex-1 scrollbar-thin flex-wrap content-start items-start justify-center gap-3.5 overflow-y-auto rounded-xl border border-white/10 bg-black/15 p-5 lg:max-h-[58vh]">
               {playerList.map((player) => (
                 <div
                   key={player.id}
-                  className="bg-primary group flex cursor-pointer items-center gap-2 rounded-xl py-1.5 pr-4 pl-2 font-bold text-white shadow-md transition-all hover:scale-95 hover:bg-rose-500"
+                  className="bg-primary group flex max-w-full cursor-pointer items-center gap-3 rounded-2xl py-2.5 pr-6 pl-3.5 font-bold text-white shadow-lg transition-all hover:scale-95 hover:bg-rose-500"
                   onClick={handleRemoveClick(player)}
                   title={t("game:clickToRemove", "Click to remove player")}
                 >
                   <AvatarCharacter
                     avatar={player.avatar}
                     accessory={player.accessory}
-                    size={42}
+                    size={56}
                     pose="idle"
                   />
-                  <span className="text-xl drop-shadow-sm group-hover:line-through group-hover:decoration-2">
+                  <span className="text-2xl font-extrabold tracking-tight break-words drop-shadow-sm group-hover:line-through group-hover:decoration-2 sm:text-3xl md:text-4xl">
                     {player.username}
                   </span>
                 </div>
               ))}
               {playerList.length === 0 && (
-                <p className="animate-pulse py-8 text-sm font-medium text-white/40">
+                <p className="m-auto animate-pulse py-8 text-base font-medium text-white/50 md:text-lg">
                   {t(
                     "game:waitingForPlayersToJoin",
                     "Waiting for players to connect...",
@@ -824,6 +836,58 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                   )}
                 </>
               )}
+            </div>
+
+            {/* Audio Volume Control */}
+            <div className="flex flex-col gap-2 border-t border-white/10 pt-3.5">
+              <div className="flex items-center justify-between text-xs font-semibold tracking-wider text-white/60 uppercase">
+                <span>{t("game:lobby.audioVolumeLabel", "Audio Volume")}</span>
+                <span className="text-white/80 tabular-nums">
+                  {isMuted
+                    ? t("game:lobby.muted", "Muted")
+                    : `${Math.round(effectiveVolume * 100)}%`}
+                </span>
+              </div>
+              <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2">
+                <button
+                  type="button"
+                  onClick={toggleMute}
+                  aria-label={
+                    isMuted
+                      ? t("game:lobby.unmuteAudio", "Unmute audio")
+                      : t("game:lobby.muteAudio", "Mute audio")
+                  }
+                  title={
+                    isMuted
+                      ? t("game:lobby.unmuteAudio", "Unmute audio")
+                      : t("game:lobby.muteAudio", "Mute audio")
+                  }
+                  className={clsx(
+                    "flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors",
+                    isMuted
+                      ? "bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
+                      : "bg-white/10 text-white hover:bg-white/20",
+                  )}
+                >
+                  {isMuted ? (
+                    <VolumeX className="size-5" />
+                  ) : effectiveVolume < 0.5 ? (
+                    <Volume1 className="size-5" />
+                  ) : (
+                    <Volume2 className="size-5" />
+                  )}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={Math.round(effectiveVolume * 100)}
+                  onChange={(e) => setVolume(Number(e.target.value) / 100)}
+                  aria-label={t("game:lobby.audioVolumeLabel", "Audio Volume")}
+                  className="accent-primary h-2 w-full cursor-pointer rounded-lg bg-white/20"
+                />
+              </div>
             </div>
 
             {/* Start Game Action */}

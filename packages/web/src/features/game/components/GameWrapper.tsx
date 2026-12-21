@@ -11,6 +11,7 @@ import {
   useEvent,
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
+import { useAudioStore } from "@razzia/web/features/game/stores/audio"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
 import { useQuestionStore } from "@razzia/web/features/game/stores/question"
@@ -49,9 +50,20 @@ const GameWrapper = ({
   const next = statusName ? MANAGER_SKIP_BTN[statusName] : null
   const [audioSuspended, setAudioSuspended] = useState(false)
 
+  const { volume, muted, syncHowler } = useAudioStore()
+  const hasSyncedHowlerRef = useRef(false)
+
+  useEffect(() => {
+    syncHowler()
+  }, [volume, muted, syncHowler])
+
   useEffect(() => {
     const checkAudio = () => {
       const howlerGlobal = (window as any).Howler
+      if (howlerGlobal && !hasSyncedHowlerRef.current) {
+        hasSyncedHowlerRef.current = true
+        useAudioStore.getState().syncHowler()
+      }
       const ctx = howlerGlobal?.ctx
       if (ctx && ctx.state === "suspended") {
         setAudioSuspended(true)
@@ -71,6 +83,7 @@ const GameWrapper = ({
           .resume()
           .then(() => {
             setAudioSuspended(false)
+            useAudioStore.getState().syncHowler()
           })
           .catch((err: any) =>
             console.warn("Failed to resume AudioContext:", err),

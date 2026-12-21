@@ -109,10 +109,13 @@
   "hideProgressList": "Ocultar progreso",
   "launchMinigameNow": "Jugar minijuego ahora",
   "lobby": {
+    "audioVolumeLabel": "Volumen de audio",
     "autoPlaceholder": "Auto",
     "everyNQuestionsLabel": "Cada N preguntas",
     "minigameModeLabel": "Modo de minijuegos",
     "minigameNone": "Ninguno (Clásico)",
+    "muteAudio": "Silenciar audio",
+    "muted": "Silenciado",
     "noPracticeMinigames": "Aún no hay juegos de proyector para Práctica instalados.",
     "noVersusMinigames": "Aún no hay minijuegos competitivos instalados. El modo clásico está listo; Fiesta Mix omitirá los minijuegos hasta que se añada uno.",
     "partyMix": "Fiesta Mix (Aleatorio)",
@@ -123,7 +126,8 @@
     "totalRoundsLabel": "Rondas (0 = sin límite)",
     "triggerEveryN": "Cada N preguntas",
     "triggerModeLabel": "Activador",
-    "triggerSprint": "Sprint cronometrado por meta"
+    "triggerSprint": "Sprint cronometrado por meta",
+    "unmuteAudio": "Activar audio"
   },
   "minigameAwards": "Premios de la ronda",
   "minigameContinue": "Continuar",

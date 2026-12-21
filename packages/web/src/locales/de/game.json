@@ -108,10 +108,13 @@
   "hideProgressList": "Fortschritt ausblenden",
   "launchMinigameNow": "Minispiel jetzt starten",
   "lobby": {
+    "audioVolumeLabel": "Lautstärke",
     "autoPlaceholder": "Auto",
     "everyNQuestionsLabel": "Alle N Fragen",
     "minigameModeLabel": "Minispiel-Modus",
     "minigameNone": "Keine (Klassisch)",
+    "muteAudio": "Ton stummschalten",
+    "muted": "Stumm",
     "noPracticeMinigames": "Noch keine Projektorspiele für den Übungsmodus installiert.",
     "noVersusMinigames": "Noch keine Wettbewerbs-Minispiele installiert. Der klassische Modus ist bereit; Party-Mix überspringt Minispiele, bis eines hinzugefügt wird.",
     "partyMix": "Party-Mix (Zufällig)",
@@ -122,7 +125,8 @@
     "totalRoundsLabel": "Runden (0 = endlos)",
     "triggerEveryN": "Alle N Fragen",
     "triggerModeLabel": "Auslöser",
-    "triggerSprint": "Klassen-Ziel-Sprint auf Zeit"
+    "triggerSprint": "Klassen-Ziel-Sprint auf Zeit",
+    "unmuteAudio": "Ton einschalten"
   },
   "minigameAwards": "Runden-Auszeichnungen",
   "minigameContinue": "Weiter",

@@ -109,10 +109,13 @@
   "hideProgressList": "Masquer la progression",
   "launchMinigameNow": "Lancer le mini-jeu maintenant",
   "lobby": {
+    "audioVolumeLabel": "Volume audio",
     "autoPlaceholder": "Auto",
     "everyNQuestionsLabel": "Toutes les N questions",
     "minigameModeLabel": "Mode mini-jeux",
     "minigameNone": "Aucun (Classique)",
+    "muteAudio": "Couper le son",
+    "muted": "Muet",
     "noPracticeMinigames": "Aucun jeu projecteur d'entraînement installé pour le moment.",
     "noVersusMinigames": "Aucun mini-jeu compétitif installé pour le moment. Le mode classique est prêt ; Mix Party ignorera les mini-jeux jusqu'à l'ajout d'un jeu.",
     "partyMix": "Mix Party (Aléatoire)",
@@ -123,7 +126,8 @@
     "totalRoundsLabel": "Manches (0 = illimité)",
     "triggerEveryN": "Toutes les N questions",
     "triggerModeLabel": "Déclencheur",
-    "triggerSprint": "Sprint d'objectif de classe chronométré"
+    "triggerSprint": "Sprint d'objectif de classe chronométré",
+    "unmuteAudio": "Activer le son"
   },
   "minigameAwards": "Prix de la manche",
   "minigameContinue": "Continuer",
