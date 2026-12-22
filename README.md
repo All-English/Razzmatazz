@@ -40,6 +40,7 @@ Here are the key improvements and additions in Razzmatazz:
 * **Scrambled Sentence Builder**: Instead of traditional multiple-choice questions, Razzmatazz is custom-built for language reconstruction. Players click or tap scrambled word chunks in sequence to build sentences.
 * **Practice Mode**: A relaxed, untimed study configuration. Timer countdowns are lifted so students can build sentences at their own pace, checking answers as they go.
 * **Versus Mode**: A competitive multiplayer game mode. Students race against each other in real-time to build sentences, tracking points and streaks.
+* **Classroom Mini-Games**: Interactive, equal-footing arcade breaks between quiz rounds in Versus mode (plus support for live Practice mode projector widgets), complete with end-of-session awards.
 
 ### Redesigned Manager Experience
 * **New Manager Dashboard**: A brand new, full-screen dashboard for quiz management.
@@ -50,6 +51,34 @@ Here are the key improvements and additions in Razzmatazz:
 ### Player-Facing Polish
 * **Slideshow Waiting Room**: Instead of a simple spinning loading circle, players waiting in the lobby see a smooth slideshow showing the quiz's sentences one by one so they can start previewing the material.
 * **State Restoration**: Robust reconnection handling that preserves active game modes (e.g., Versus mode and Early End buttons) if the manager or player gets disconnected and rejoins mid-game.
+
+## Classroom Mini-Games
+
+Razzmatazz now includes a built-in mini-game plugin system so classes can break up quiz sessions with fast, real-time arcade rounds. Every student plays on **equal footing** (quiz scores, streaks, and response speed never grant gameplay boosts or advantages), the **projector** renders the shared arena with optional music and sound effects while student phones stay silent as responsive touch controllers, and round winners are celebrated in the end-of-session **Award Ceremony**.
+
+Mini-games can run between quiz questions in **Versus Mode** (including **Party Mix** random rotation) or as live projector widgets alongside **Practice Mode**.
+
+### Available Mini-Games
+
+| Mini-Game | Mode & Type | Summary | Awards |
+| :--- | :--- | :--- | :--- |
+| **Floor Is Lava** | Versus (Intermission) | 3 escalating rounds across 12 crumbling volcanic arenas. Dodge shrinking molten floor tiles and collect Ruby and Gold magma gems to survive. | *Lava Survivor*, *Close Call*, *Marathon Runner*, *Gem Hunter* |
+
+### Build Your Own Mini-Games
+
+You don't need a separate server, a new WebSocket library, or extra npm packages to add a classroom mini-game. Every mini-game lives in a self-contained plugin folder under `packages/minigames/src/games/<your-game-id>/` and rides Razzmatazz's existing Socket.IO bridge and single Docker build:
+
+1. **Create a plugin folder** starting from [`packages/minigames/src/games/_template/`](packages/minigames/src/games/_template/):
+   * `manifest.ts` — Metadata (`id`, `name`, `description`, `kind`, mode flags, `devOnly`).
+   * `server.ts` — Pure Node/TypeScript game loop and authoritative state (no React or browser imports).
+   * `client.tsx` — React views for the projector (`HostView`), student phones (`PlayerView`), and optional `PracticeHostView`.
+2. **Register it in two lines** in [`packages/minigames/src/server-registry.ts`](packages/minigames/src/server-registry.ts) (wrapped with `eraseServerPlugin(...)`) and [`packages/minigames/src/client-registry.ts`](packages/minigames/src/client-registry.ts).
+3. **Test in the built-in Sandbox**: Keep `devOnly: true` while developing, then open `/manager/sandbox` to test solo, spawn bots, simulate Practice answers, preview awards, and join from real phones before flipping `devOnly: false` to publish the game to live classroom lobbies.
+
+**Build by hand or with an AI coding assistant:** You can write a mini-game manually or describe your game idea to an AI coding assistant and have it build one for you. Point your assistant to:
+* [`MINIGAME_SDK.md`](MINIGAME_SDK.md) — Complete SDK reference, starter templates, guardrails, and a ready-to-copy prompt template.
+* [`.agents/skills/razzmatazz-minigames/SKILL.md`](.agents/skills/razzmatazz-minigames/SKILL.md) — Concise repository skill checklist covering classroom design rules, avatar rendering, projector-only audio, and verification steps.
+* [`packages/minigames/src/games/_template/`](packages/minigames/src/games/_template/) — Working reference plugin to copy from.
 
 ## Getting Started
 
