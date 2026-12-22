@@ -15,6 +15,7 @@ import {
   isKeyOf,
 } from "@razzia/web/features/game/utils/constants"
 import { ConfigProvider } from "@razzia/web/features/manager/contexts/config-context"
+import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import { createFileRoute, useNavigate, useParams } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 import toast from "react-hot-toast"
@@ -25,6 +26,7 @@ const ManagerGamePage = () => {
   const navigate = useNavigate()
   const { gameId: gameIdParam } = useParams({ from: "/party/manager/$gameId" })
   const { socket, isConnected } = useSocket()
+  const { mode: backendMode, config } = useManagerApi()
   const {
     gameId,
     status,
@@ -33,8 +35,6 @@ const ManagerGamePage = () => {
     setStatus,
     setPlayers,
     reset,
-    config,
-    setConfig,
     setActiveQuizzId,
     setSessionTimer,
   } = useManagerStore()
@@ -63,14 +63,10 @@ const ManagerGamePage = () => {
   }, [isConnected, gameIdParam, socket])
 
   useEffect(() => {
-    if (socket) {
+    if (backendMode === "local" && isConnected) {
       socket.emit(EVENTS.MANAGER.GET_CONFIG)
     }
-  }, [socket])
-
-  useEvent(EVENTS.MANAGER.CONFIG, (configData) => {
-    setConfig(configData)
-  })
+  }, [backendMode, isConnected, socket])
 
   useEvent(
     EVENTS.MANAGER.SUCCESS_RECONNECT,

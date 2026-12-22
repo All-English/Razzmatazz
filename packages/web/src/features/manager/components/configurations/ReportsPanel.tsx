@@ -1,14 +1,10 @@
-import { EVENTS } from "@razzia/common/constants"
 import type { GameResult } from "@razzia/common/types/game"
 import AlertDialog from "@razzia/web/components/AlertDialog"
-import {
-  useEvent,
-  useSocket,
-} from "@razzia/web/features/game/contexts/socket-context"
 import ResultModal from "@razzia/web/features/manager/components/ResultModal"
 import { useConfig } from "@razzia/web/features/manager/contexts/config-context"
+import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import { Calendar, Trash2, Trophy, Users } from "lucide-react"
-import { useCallback, useState } from "react"
+import { useState } from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 
@@ -22,23 +18,33 @@ const formatDate = (iso: string) => {
 }
 
 const ReportsPanel = () => {
-  const { socket } = useSocket()
+  const { getResult, deleteResult } = useManagerApi()
   const { results } = useConfig()
   const [selectedResult, setSelectedResult] = useState<GameResult | null>(null)
   const { t } = useTranslation()
 
-  useEvent(
-    EVENTS.RESULTS.DATA,
-    useCallback((data) => setSelectedResult(data), []),
-  )
-
   const handleOpen = (id: string) => () => {
-    socket.emit(EVENTS.RESULTS.GET, id)
+    void getResult(id).then(
+      (data) => setSelectedResult(data),
+      (err: unknown) => {
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:game.notFound"),
+        )
+      },
+    )
   }
 
   const handleDelete = (id: string) => () => {
-    socket.emit(EVENTS.RESULTS.DELETE, id)
-    toast.success(t("manager:result.deleted"))
+    void deleteResult(id).then(
+      () => {
+        toast.success(t("manager:result.deleted"))
+      },
+      (err: unknown) => {
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:invalidRequest"),
+        )
+      },
+    )
   }
 
   return (

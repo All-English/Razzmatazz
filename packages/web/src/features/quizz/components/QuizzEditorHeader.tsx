@@ -1,10 +1,6 @@
-import { EVENTS } from "@razzia/common/constants"
 import Button from "@razzia/web/components/Button"
 import Input from "@razzia/web/components/Input"
-import {
-  useEvent,
-  useSocket,
-} from "@razzia/web/features/game/contexts/socket-context"
+import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import BulkImportModal from "@razzia/web/features/quizz/components/BulkImportModal"
 import StoryImportModal from "@razzia/web/features/quizz/components/StoryImportModal"
 import {
@@ -28,7 +24,7 @@ const QuizzEditorHeader = () => {
     hasSaved,
     setHasSaved,
   } = useQuizzEditor()
-  const { socket } = useSocket()
+  const { saveQuiz, updateQuiz } = useManagerApi()
   const navigate = useNavigate()
   const { t } = useTranslation()
   const search = useSearch({ strict: false }) as { folder?: string }
@@ -36,16 +32,35 @@ const QuizzEditorHeader = () => {
 
   const [showMismatchDialog, setShowMismatchDialog] = useState(false)
   const [mismatchedQuestionsList, setMismatchedQuestionsList] = useState("")
+  const [isSaving, setIsSaving] = useState(false)
 
   const handleChangeSubject = (e: ChangeEvent<HTMLInputElement>) => {
     setSubject(e.target.value)
   }
 
-  const executeSave = () => {
-    if (quizzId) {
-      socket.emit(EVENTS.QUIZZ.UPDATE, { id: quizzId, subject, questions })
-    } else {
-      socket.emit(EVENTS.QUIZZ.SAVE, { subject, questions, folder })
+  const executeSave = async () => {
+    if (isSaving) {
+      return
+    }
+
+    setIsSaving(true)
+
+    try {
+      if (quizzId) {
+        await updateQuiz({ id: quizzId, subject, questions })
+        toast.success(t("quizz:quizzUpdated"))
+      } else {
+        await saveQuiz({ subject, questions, folder })
+        toast.success(t("quizz:quizzSaved"))
+      }
+
+      setHasSaved(true)
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "errors:quizz.failedToSave"
+      toast.error(t(message))
+    } finally {
+      setIsSaving(false)
     }
   }
 
@@ -66,7 +81,7 @@ const QuizzEditorHeader = () => {
       return
     }
 
-    executeSave()
+    void executeSave()
   }
 
   const handleBulkImport = (
@@ -144,20 +159,6 @@ const QuizzEditorHeader = () => {
     }
   }, [hasSaved, navigate])
 
-  useEvent(EVENTS.QUIZZ.SAVE_SUCCESS, () => {
-    toast.success(t("quizz:quizzSaved"))
-    setHasSaved(true)
-  })
-
-  useEvent(EVENTS.QUIZZ.UPDATE_SUCCESS, (_data) => {
-    toast.success(t("quizz:quizzUpdated"))
-    setHasSaved(true)
-  })
-
-  useEvent(EVENTS.QUIZZ.ERROR, (message) => {
-    toast.error(t(message))
-  })
-
   return (
     <header className="z-20 flex h-14 items-center justify-between gap-4 bg-white px-4 shadow-sm">
       <div className="flex items-center gap-6">
@@ -185,7 +186,11 @@ const QuizzEditorHeader = () => {
         >
           {t("common:exit")}
         </Button>
-        <Button className="bg-primary text-md px-4 py-2" onClick={handleSave}>
+        <Button
+          className="bg-primary text-md px-4 py-2"
+          disabled={isSaving}
+          onClick={handleSave}
+        >
           {t("common:save")}
         </Button>
       </div>
@@ -200,7 +205,7 @@ const QuizzEditorHeader = () => {
         confirmLabel={t("common:saveAnyway", "Save Anyway")}
         onConfirm={() => {
           setShowMismatchDialog(false)
-          executeSave()
+          void executeSave()
         }}
       />
     </header>

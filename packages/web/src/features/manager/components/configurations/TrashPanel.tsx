@@ -1,7 +1,6 @@
-import { EVENTS } from "@razzia/common/constants"
 import AlertDialog from "@razzia/web/components/AlertDialog"
-import { useSocket } from "@razzia/web/features/game/contexts/socket-context"
 import { useConfig } from "@razzia/web/features/manager/contexts/config-context"
+import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import { Calendar, Trash2, Undo2, X } from "lucide-react"
 import { useState } from "react"
 import toast from "react-hot-toast"
@@ -23,7 +22,7 @@ interface Props {
 
 const TrashPanel = ({ onSelectFolder }: Props) => {
   const { trash, folders } = useConfig()
-  const { socket } = useSocket()
+  const { restoreQuizzes, permanentDeleteQuizzes } = useManagerApi()
   const { t } = useTranslation()
 
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -47,28 +46,62 @@ const TrashPanel = ({ onSelectFolder }: Props) => {
 
   // Row actions
   const handleRestore = (id: string) => {
-    socket.emit(EVENTS.QUIZZ.RESTORE, [id])
-    toast.success(t("manager:trash.restored"))
-    setSelectedIds((prev) => prev.filter((item) => item !== id))
+    void restoreQuizzes([id]).then(
+      () => {
+        toast.success(t("manager:trash.restored"))
+        setSelectedIds((prev) => prev.filter((item) => item !== id))
+      },
+      (err: unknown) => {
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:quizz.failedToUpdate"),
+        )
+      },
+    )
   }
 
   const handlePermanentDelete = (id: string) => {
-    socket.emit(EVENTS.QUIZZ.PERMANENT_DELETE, [id])
-    toast.success(t("manager:quizz.deleted"))
-    setSelectedIds((prev) => prev.filter((item) => item !== id))
+    void permanentDeleteQuizzes([id]).then(
+      () => {
+        toast.success(t("manager:quizz.deleted"))
+        setSelectedIds((prev) => prev.filter((item) => item !== id))
+      },
+      (err: unknown) => {
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:quizz.failedToDelete"),
+        )
+      },
+    )
   }
 
   // Bulk actions
   const handleBulkRestore = () => {
-    socket.emit(EVENTS.QUIZZ.RESTORE, selectedIds)
-    toast.success(t("manager:trash.restored"))
-    setSelectedIds([])
+    const ids = [...selectedIds]
+    void restoreQuizzes(ids).then(
+      () => {
+        toast.success(t("manager:trash.restored"))
+        setSelectedIds([])
+      },
+      (err: unknown) => {
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:quizz.failedToUpdate"),
+        )
+      },
+    )
   }
 
   const handleBulkPermanentDelete = () => {
-    socket.emit(EVENTS.QUIZZ.PERMANENT_DELETE, selectedIds)
-    toast.success(t("manager:quizz.deleted"))
-    setSelectedIds([])
+    const ids = [...selectedIds]
+    void permanentDeleteQuizzes(ids).then(
+      () => {
+        toast.success(t("manager:quizz.deleted"))
+        setSelectedIds([])
+      },
+      (err: unknown) => {
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:quizz.failedToDelete"),
+        )
+      },
+    )
   }
 
   const isAllSelected = trash.length > 0 && selectedIds.length === trash.length

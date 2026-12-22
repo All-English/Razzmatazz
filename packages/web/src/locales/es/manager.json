@@ -147,7 +147,14 @@
       "system": "Predeterminado del sistema",
       "light": "Claro",
       "dark": "Oscuro"
-    }
+    },
+    "storageMode": "Modo de almacenamiento",
+    "localServer": "Servidor local",
+    "convexWorkspace": "Espacio de trabajo Convex",
+    "workspaceCode": "Espacio de trabajo",
+    "gameServerConnection": "Servidor de juego en vivo",
+    "authenticating": "Autenticando...",
+    "offline": "Sin conexión"
   },
   "editor": {
     "unsupportedScreenTitle": "Tamaño o dirección de pantalla no compatible",
@@ -218,6 +225,18 @@
     "summaryLabel": "Resumen de la ronda",
     "title": "Sandbox de minijuegos",
     "waitingForRound": "Esperando a que comience la ronda",
-    "waitingForRoundHint": "Haz clic en Iniciar ronda para montar la vista PlayerView interactiva del bot seleccionado."
+    "waitingForRoundHint": "Haz clic en Iniciar ronda para montar la vista PlayerView interactiva del bot seleccionado.",
+    "offlineTitle": "Se requiere el servidor de juego en vivo",
+    "offlineDesc": "El sandbox de minijuegos requiere una conexión activa con el servidor de juego en vivo."
+  },
+  "workspace": {
+    "title": "Iniciar sesión en el espacio de trabajo",
+    "subtitle": "Introduce tu código de sincronización para acceder a tus cuestionarios e informes",
+    "syncCodeLabel": "Código de sincronización",
+    "syncCodePlaceholder": "Introduce tu código de sincronización",
+    "pinLabel": "PIN (Opcional)",
+    "pinPlaceholder": "PIN de 4 dígitos",
+    "signingIn": "Iniciando sesión...",
+    "signIn": "Iniciar sesión"
   }
 }

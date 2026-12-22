@@ -96,6 +96,8 @@ describe("clientEventValidators", () => {
     const validSamples: Array<[keyof typeof clientEventValidators, unknown]> = [
       [EVENTS.GAME.CREATE, "quiz-1"],
       [EVENTS.MANAGER.AUTH, "secret"],
+      [EVENTS.MANAGER.AUTH, { syncCode: "DEMO-2026" }],
+      [EVENTS.MANAGER.AUTH, { syncCode: "DEMO-2026", pin: "1234" }],
       [EVENTS.MANAGER.RECONNECT, { gameId: "game-1" }],
       [EVENTS.MANAGER.LEAVE, { gameId: "game-1" }],
       [EVENTS.MANAGER.KICK_PLAYER, { gameId: "game-1", playerId: "p-1" }],
@@ -254,6 +256,9 @@ describe("clientEventValidators", () => {
       [
         [EVENTS.GAME.CREATE, null],
         [EVENTS.GAME.CREATE, ""],
+        [EVENTS.MANAGER.AUTH, { syncCode: "" }],
+        [EVENTS.MANAGER.AUTH, { syncCode: "", pin: "1234" }],
+        [EVENTS.MANAGER.AUTH, null],
         [EVENTS.MANAGER.START_GAME, null],
         [EVENTS.MANAGER.START_GAME, { gameId: "g1", mode: "invalid" }],
         [EVENTS.MANAGER.KICK_PLAYER, { gameId: "g1" }],

@@ -22,7 +22,13 @@
     "failedToReadConfig": "ゲーム設定の読み込みに失敗しました",
     "invalidPassword": "パスワードが無効です",
     "passwordNotConfigured": "管理者パスワードが設定されていません",
-    "unauthorized": "権限のない管理者操作です"
+    "unauthorized": "権限のない管理者操作です",
+    "invalidSyncCode": "無効な同期コードです",
+    "workspaceNotFound": "ワークスペースが見つかりません",
+    "invalidWorkspacePin": "ワークスペースのPINが無効です",
+    "forbiddenOrigin": "このドメインはこのワークスペースで許可されていません",
+    "hostOffline": "ライブゲームサーバーがオフラインです。再接続されてからゲームをホストしてください。",
+    "failedToVerifyWorkspace": "ワークスペースの確認に失敗しました"
   },
   "notFound": {
     "back": "ホームに戻る",

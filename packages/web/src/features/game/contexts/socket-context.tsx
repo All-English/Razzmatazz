@@ -10,6 +10,7 @@ import React, {
   useRef,
   useState,
 } from "react"
+import { SOCKET_URL } from "@razzia/web/lib/backend-mode"
 import { io, Socket } from "socket.io-client"
 import { v7 as uuid } from "uuid"
 
@@ -44,7 +45,7 @@ const getClientId = (): string => {
 
 const clientId = getClientId()
 
-export const socketClient: TypedSocket = io("/", {
+export const socketClient: TypedSocket = io(SOCKET_URL, {
   path: "/ws",
   autoConnect: false,
   closeOnBeforeunload: true,

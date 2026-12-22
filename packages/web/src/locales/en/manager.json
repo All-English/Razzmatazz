@@ -147,7 +147,14 @@
       "system": "Follow System",
       "light": "Light",
       "dark": "Dark"
-    }
+    },
+    "storageMode": "Storage Mode",
+    "localServer": "Local Server",
+    "convexWorkspace": "Convex Workspace",
+    "workspaceCode": "Workspace",
+    "gameServerConnection": "Live Game Server",
+    "authenticating": "Authenticating...",
+    "offline": "Offline"
   },
   "editor": {
     "unsupportedScreenTitle": "Screen Size or Orientation Unsupported",
@@ -218,6 +225,18 @@
     "summaryLabel": "Round Summary",
     "title": "Mini-Game Sandbox",
     "waitingForRound": "Waiting for the round to start",
-    "waitingForRoundHint": "Click Start Round to mount the interactive PlayerView for your selected bot."
+    "waitingForRoundHint": "Click Start Round to mount the interactive PlayerView for your selected bot.",
+    "offlineTitle": "Live Game Server Required",
+    "offlineDesc": "The Mini-Game Sandbox requires an active connection to the live game server."
+  },
+  "workspace": {
+    "title": "Workspace Sign In",
+    "subtitle": "Enter your sync code to access your quizzes and reports",
+    "syncCodeLabel": "Sync Code",
+    "syncCodePlaceholder": "Enter your sync code",
+    "pinLabel": "PIN (Optional)",
+    "pinPlaceholder": "4-digit PIN",
+    "signingIn": "Signing in...",
+    "signIn": "Sign In"
   }
 }

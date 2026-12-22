@@ -22,7 +22,13 @@
     "failedToReadConfig": "Impossibile leggere la configurazione del gioco",
     "invalidPassword": "Password non valida",
     "passwordNotConfigured": "La password del gestore non è configurata",
-    "unauthorized": "Azione del gestore non autorizzata"
+    "unauthorized": "Azione del gestore non autorizzata",
+    "invalidSyncCode": "Codice di sincronizzazione non valido",
+    "workspaceNotFound": "Area di lavoro non trovata",
+    "invalidWorkspacePin": "PIN dell’area di lavoro non valido",
+    "forbiddenOrigin": "Questo dominio non è autorizzato per questa area di lavoro",
+    "hostOffline": "Il server di gioco live è offline. Attendi la riconnessione prima di avviare una partita.",
+    "failedToVerifyWorkspace": "Impossibile verificare l’area di lavoro"
   },
   "notFound": {
     "back": "Torna alla home",

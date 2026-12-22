@@ -11,42 +11,92 @@ import { resultsSocketHandlers } from "@razzia/socket/handlers/results"
 import { sandboxSocketHandlers } from "@razzia/socket/handlers/sandbox"
 import type { SocketHandler } from "@razzia/socket/handlers/types"
 import { initConfig, purgeExpiredTrash } from "@razzia/socket/services/config"
+import { isConvexMode } from "@razzia/socket/services/convex"
 import Registry from "@razzia/socket/services/registry"
 import SandboxService from "@razzia/socket/services/sandbox"
+import { isOriginAllowed, parseAllowedOrigins } from "@razzia/socket/utils/cors"
+import http from "http"
 import { Server as ServerIO } from "socket.io"
 
-const WS_PORT = 3001
+const WS_PORT = Number(process.env.PORT) || 3001
+const convexMode = isConvexMode()
+const modeLabel = convexMode ? "convex" : "local"
+const allowedOrigins = parseAllowedOrigins(process.env.ALLOWED_ORIGINS)
 
-const io: Server = new ServerIO({
+const httpServer = http.createServer((req, res) => {
+  const method = req.method ?? "GET"
+  const [pathname] = (req.url ?? "/").split("?")
+
+  if ((method === "GET" || method === "HEAD") && pathname === "/health") {
+    res.writeHead(200, { "Content-Type": "application/json" })
+    res.end(
+      method === "HEAD"
+        ? undefined
+        : JSON.stringify({ ok: true, mode: modeLabel }),
+    )
+
+    return
+  }
+
+  if ((method === "GET" || method === "HEAD") && pathname === "/") {
+    res.writeHead(200, { "Content-Type": "application/json" })
+    res.end(
+      method === "HEAD"
+        ? undefined
+        : JSON.stringify({
+            ok: true,
+            service: "razzmatazz-socket",
+            mode: modeLabel,
+          }),
+    )
+
+    return
+  }
+
+  res.writeHead(404)
+  res.end()
+})
+
+const io: Server = new ServerIO(httpServer, {
   path: "/ws",
   pingInterval: 25_000,
   pingTimeout: 60_000,
-})
-initConfig()
-purgeExpiredTrash()
-
-// Run trash purge every hour
-setInterval(
-  () => {
-    try {
-      purgeExpiredTrash()
-    } catch (error) {
-      console.error("Failed to run periodic trash purge:", error)
-    }
+  cors: {
+    origin: (origin, callback) => {
+      callback(null, isOriginAllowed(origin, allowedOrigins))
+    },
+    credentials: true,
   },
-  60 * 60 * 1000,
-)
+})
 
-console.log(`Socket server running on port ${WS_PORT}`)
-io.listen(WS_PORT)
+let trashPurgeTimer: ReturnType<typeof setInterval> | null = null
 
-const socketHandlers: SocketHandler[] = [
-  managerSocketHandlers,
-  quizzSocketHandlers,
-  gameSocketHandlers,
-  resultsSocketHandlers,
-  sandboxSocketHandlers,
-]
+if (!convexMode) {
+  initConfig()
+  purgeExpiredTrash()
+
+  // Run trash purge every hour
+  trashPurgeTimer = setInterval(
+    () => {
+      try {
+        purgeExpiredTrash()
+      } catch (error) {
+        console.error("Failed to run periodic trash purge:", error)
+      }
+    },
+    60 * 60 * 1000,
+  )
+}
+
+const socketHandlers: SocketHandler[] = convexMode
+  ? [managerSocketHandlers, gameSocketHandlers, sandboxSocketHandlers]
+  : [
+      managerSocketHandlers,
+      quizzSocketHandlers,
+      gameSocketHandlers,
+      resultsSocketHandlers,
+      sandboxSocketHandlers,
+    ]
 
 io.on("connection", (socket) => {
   console.log(
@@ -96,6 +146,38 @@ io.on("connection", (socket) => {
   })
 })
 
+httpServer.listen(WS_PORT, "0.0.0.0", () => {
+  console.log(`Socket server running on port ${WS_PORT} (mode: ${modeLabel})`)
+})
+
+let shuttingDown = false
+
+const shutdown = () => {
+  if (shuttingDown) {
+    return
+  }
+
+  shuttingDown = true
+
+  if (trashPurgeTimer) {
+    clearInterval(trashPurgeTimer)
+    trashPurgeTimer = null
+  }
+
+  SandboxService.getInstance().destroyAll()
+  Registry.getInstance().cleanup()
+
+  const forceExitTimer = setTimeout(() => {
+    process.exit(0)
+  }, 5000)
+  forceExitTimer.unref()
+
+  void io.close(() => {
+    clearTimeout(forceExitTimer)
+    process.exit(0)
+  })
+}
+
 process.on("uncaughtException", (error) => {
   console.error("Uncaught exception:", error)
 })
@@ -104,14 +186,5 @@ process.on("unhandledRejection", (reason) => {
   console.error("Unhandled rejection:", reason)
 })
 
-process.on("SIGINT", () => {
-  SandboxService.getInstance().destroyAll()
-  Registry.getInstance().cleanup()
-  process.exit(0)
-})
-
-process.on("SIGTERM", () => {
-  SandboxService.getInstance().destroyAll()
-  Registry.getInstance().cleanup()
-  process.exit(0)
-})
+process.on("SIGINT", shutdown)
+process.on("SIGTERM", shutdown)

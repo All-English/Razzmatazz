@@ -1,0 +1,33 @@
+# ---- BUILDER ----
+FROM node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f AS builder
+RUN npm install -g pnpm
+WORKDIR /app
+
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
+COPY packages/common/package.json ./packages/common/
+COPY packages/minigames/package.json ./packages/minigames/
+COPY packages/web/package.json ./packages/web/
+COPY packages/socket/package.json ./packages/socket/
+
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
+
+COPY packages/common ./packages/common
+COPY packages/minigames ./packages/minigames
+COPY packages/socket ./packages/socket
+
+RUN pnpm --filter @razzia/socket build
+
+# ---- RUNNER ----
+FROM node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV PORT=8080
+
+COPY --from=builder --chown=node:node /app/packages/socket/dist/index.cjs ./index.cjs
+
+USER node
+
+EXPOSE 8080
+
+CMD ["node", "index.cjs"]

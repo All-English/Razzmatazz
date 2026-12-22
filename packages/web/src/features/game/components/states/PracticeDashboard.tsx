@@ -12,6 +12,7 @@ import {
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
+import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import { SFX } from "@razzia/web/features/game/utils/constants"
 import { ListFilter, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -32,6 +33,8 @@ const PracticeDashboard = ({
   const { t } = useTranslation()
   const { socket } = useSocket()
   const { gameId, players: managerPlayers, sessionTimer } = useManagerStore()
+  const { settings, updateSettings } = useManagerApi()
+  const lastSyncedShowProgressRef = useRef<boolean | undefined>(undefined)
   const [liveStudents, setLiveStudents] = useState<{
     base: PracticeProgress[]
     value: PracticeProgress[]
@@ -55,11 +58,27 @@ const PracticeDashboard = ({
     () => localStorage.getItem("razzia_show_practice_progress") !== "false",
   )
 
+  useEffect(() => {
+    if (
+      settings?.showPracticeProgress !== undefined &&
+      settings.showPracticeProgress !== lastSyncedShowProgressRef.current
+    ) {
+      lastSyncedShowProgressRef.current = settings.showPracticeProgress
+      setShowProgress(settings.showPracticeProgress)
+      localStorage.setItem(
+        "razzia_show_practice_progress",
+        String(settings.showPracticeProgress),
+      )
+    }
+  }, [settings?.showPracticeProgress])
+
   const toggleShowProgress = () => {
     const nextVal = !showProgress
 
+    lastSyncedShowProgressRef.current = nextVal
     setShowProgress(nextVal)
     localStorage.setItem("razzia_show_practice_progress", String(nextVal))
+    void updateSettings({ showPracticeProgress: nextVal })
   }
 
   const [playMusic, { stop: stopMusic }] = useSound(SFX.ANSWERS.MUSIC, {

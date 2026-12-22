@@ -1,9 +1,18 @@
 import { EVENTS } from "@razzia/common/constants"
-import type { GameMode } from "@razzia/common/types/game"
+import type {
+  GameMode,
+  GameResult,
+  QuizzWithId,
+} from "@razzia/common/types/game"
 import { inviteCodeValidator } from "@razzia/common/validators/auth"
 import { listMinigameManifests } from "@razzia/minigames/server-registry"
 import type { SocketContext } from "@razzia/socket/handlers/types"
 import { getQuizz } from "@razzia/socket/services/config"
+import {
+  fetchQuizForGame,
+  isConvexMode,
+  saveGameResult,
+} from "@razzia/socket/services/convex"
 import Game from "@razzia/socket/services/game"
 import manager from "@razzia/socket/services/manager"
 import Registry from "@razzia/socket/services/registry"
@@ -29,9 +38,29 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
     withGame(gameId, socket, (game) => {
       if (game.manager.clientId !== clientId) {
         socket.emit(EVENTS.MANAGER.ERROR_MESSAGE, "errors:manager.unauthorized")
+
         return
       }
-      callback(game)
+
+      try {
+        const result = callback(game)
+
+        if (result instanceof Promise) {
+          result.catch((error: unknown) => {
+            console.error("Unhandled error in manager game handler:", error)
+            socket.emit(
+              EVENTS.GAME.ERROR_MESSAGE,
+              "errors:manager.failedToReadConfig",
+            )
+          })
+        }
+      } catch (error) {
+        console.error("Error in manager game handler:", error)
+        socket.emit(
+          EVENTS.GAME.ERROR_MESSAGE,
+          "errors:manager.failedToReadConfig",
+        )
+      }
     })
   }
 
@@ -47,6 +76,13 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
           EVENTS.GAME.RESET,
           "errors:game.managerDisconnected",
         )
+
+        if (isConvexMode()) {
+          io.to(game.manager.id).emit(EVENTS.MANAGER.ACTIVE_GAME, {
+            activeGameId: null,
+          })
+        }
+
         registry.removeGame(game.gameId)
       }, 60_000)
 
@@ -107,34 +143,85 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
 
   socket.on(
     EVENTS.GAME.CREATE,
-    manager.withAuth(socket, (quizzId: string) => {
-      const quizzList = getQuizz()
-      const quizz = quizzList.find((q) => q.id === quizzId)
+    manager.withAuth(
+      socket,
+      async (quizzId: string) => {
+        const session = manager.getSession(socket)
+        let quizz: QuizzWithId | null = null
 
-      if (!quizz) {
-        socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:quizz.notFound")
+        if (session?.mode === "convex") {
+          try {
+            quizz = await fetchQuizForGame(session.creds, quizzId)
+          } catch (error) {
+            console.error("Failed to fetch quiz from Convex:", error)
+            socket.emit(
+              EVENTS.GAME.ERROR_MESSAGE,
+              "errors:manager.failedToReadConfig",
+            )
 
-        return
-      }
+            return
+          }
 
-      const hasMismatch = quizz.questions.some(
-        (q) =>
-          q.correctSentence.trim() !== "" &&
-          !isDerivationSuccessful(q.correctSentence, q.scrambledChunks),
-      )
+          if (!manager.isLogged(socket)) {
+            return
+          }
+        } else {
+          quizz = getQuizz().find((q) => q.id === quizzId) ?? null
+        }
 
-      if (hasMismatch) {
-        socket.emit(EVENTS.GAME.ERROR_MESSAGE, "manager:quizz.hasMismatchError")
+        if (!quizz) {
+          socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:quizz.notFound")
 
-        return
-      }
+          return
+        }
 
-      // Clone the quizz to prevent mutating any cached copy in memory
-      const quizzCopy = JSON.parse(JSON.stringify(quizz)) as typeof quizz
+        const hasMismatch = quizz.questions.some(
+          (q) =>
+            q.correctSentence.trim() !== "" &&
+            !isDerivationSuccessful(q.correctSentence, q.scrambledChunks),
+        )
 
-      const game = new Game(io, socket, quizzCopy)
-      registry.addGame(game)
-    }),
+        if (hasMismatch) {
+          socket.emit(
+            EVENTS.GAME.ERROR_MESSAGE,
+            "manager:quizz.hasMismatchError",
+          )
+
+          return
+        }
+
+        // Clone the quizz to prevent mutating any cached copy in memory
+        const quizzCopy = JSON.parse(JSON.stringify(quizz)) as QuizzWithId
+        let gameRef: Game | null = null
+        const onSaveResult =
+          session?.mode === "convex"
+            ? (result: GameResult) => {
+                const currentQuizId = gameRef?.getQuizzId()
+                const activeQuizId =
+                  currentQuizId && currentQuizId.length > 0
+                    ? currentQuizId
+                    : quizz.id
+
+                void saveGameResult(
+                  session.creds,
+                  result,
+                  activeQuizId.length > 0 ? activeQuizId : undefined,
+                )
+              }
+            : undefined
+
+        const game = new Game(io, socket, quizzCopy, onSaveResult)
+        gameRef = game
+        registry.addGame(game)
+
+        if (session?.mode === "convex") {
+          socket.emit(EVENTS.MANAGER.ACTIVE_GAME, {
+            activeGameId: game.gameId,
+          })
+        }
+      },
+      EVENTS.GAME.ERROR_MESSAGE,
+    ),
   )
 
   socket.on(EVENTS.PLAYER.CHECK_PIN, (inviteCode) => {
@@ -419,9 +506,29 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   )
 
   socket.on(EVENTS.MANAGER.CHANGE_QUIZ, ({ gameId, quizzId }) =>
-    withManagerGame(gameId, (game) => {
-      const quizzList = getQuizz()
-      const quizz = quizzList.find((q) => q.id === quizzId)
+    withManagerGame(gameId, async (game) => {
+      const session = manager.getSession(socket)
+      let quizz: QuizzWithId | null = null
+
+      if (session?.mode === "convex") {
+        try {
+          quizz = await fetchQuizForGame(session.creds, quizzId)
+        } catch (error) {
+          console.error("Failed to fetch quiz from Convex:", error)
+          socket.emit(
+            EVENTS.GAME.ERROR_MESSAGE,
+            "errors:manager.failedToReadConfig",
+          )
+
+          return
+        }
+
+        if (!manager.isLogged(socket) || game.manager.clientId !== clientId) {
+          return
+        }
+      } else {
+        quizz = getQuizz().find((q) => q.id === quizzId) ?? null
+      }
 
       if (!quizz) {
         socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:quizz.notFound")
@@ -469,6 +576,10 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
       console.log(`Manager explicitly exited game ${game.inviteCode}`)
       io.to(game.gameId).emit(EVENTS.GAME.RESET, "errors:game.ended")
       registry.removeGame(game.gameId)
+
+      if (isConvexMode()) {
+        socket.emit(EVENTS.MANAGER.ACTIVE_GAME, { activeGameId: null })
+      }
     }
   })
 

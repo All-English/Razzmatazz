@@ -1,13 +1,19 @@
 import { EVENTS } from "@razzia/common/constants"
-import Loader from "@razzia/web/components/Loader"
 import Button from "@razzia/web/components/Button"
-import { Tablet } from "lucide-react"
+import Loader from "@razzia/web/components/Loader"
 import {
   useEvent,
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
-import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router"
+import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
+import {
+  createFileRoute,
+  Navigate,
+  Outlet,
+  useNavigate,
+} from "@tanstack/react-router"
+import { Tablet } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -17,7 +23,8 @@ export const Route = createFileRoute("/manager/quizz")({
 
 function RouteComponent() {
   const { socket, isConnected } = useSocket()
-  const { config, setConfig, reset } = useManagerStore()
+  const { mode, authStatus, config } = useManagerApi()
+  const { reset } = useManagerStore()
   const navigate = useNavigate()
   const { t } = useTranslation()
   const wasDisconnectedRef = useRef(false)
@@ -33,16 +40,25 @@ function RouteComponent() {
 
     checkScreen()
     window.addEventListener("resize", checkScreen)
+
     return () => window.removeEventListener("resize", checkScreen)
   }, [])
 
   useEffect(() => {
+    if (mode !== "local") {
+      return
+    }
+
     if (isConnected && !config) {
       socket.emit(EVENTS.MANAGER.GET_CONFIG)
     }
-  }, [isConnected, config, socket])
+  }, [mode, isConnected, config, socket])
 
   useEffect(() => {
+    if (mode !== "local") {
+      return
+    }
+
     if (!isConnected) {
       wasDisconnectedRef.current = true
 
@@ -56,13 +72,13 @@ function RouteComponent() {
         socket.emit(EVENTS.MANAGER.GET_CONFIG)
       }
     }
-  }, [isConnected, config, socket])
-
-  useEvent(EVENTS.MANAGER.CONFIG, (data) => {
-    setConfig(data)
-  })
+  }, [mode, isConnected, config, socket])
 
   useEvent(EVENTS.MANAGER.UNAUTHORIZED, () => {
+    if (mode !== "local") {
+      return
+    }
+
     reset()
     navigate({ to: "/manager" })
   })
@@ -91,7 +107,11 @@ function RouteComponent() {
     )
   }
 
-  if (!config) {
+  if (mode === "convex" && authStatus === "unauthenticated") {
+    return <Navigate to="/manager" />
+  }
+
+  if (authStatus === "loading" || !config) {
     return (
       <div className="flex h-svh items-center justify-center bg-gray-50">
         <Loader className="text-background max-h-23" />

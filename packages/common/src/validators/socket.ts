@@ -47,7 +47,13 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
   [EVENTS.GAME.CREATE]: nonEmptyString,
 
   // Manager actions
-  [EVENTS.MANAGER.AUTH]: z.string(),
+  [EVENTS.MANAGER.AUTH]: z.union([
+    z.string(),
+    z.object({
+      syncCode: nonEmptyString,
+      pin: z.string().optional(),
+    }),
+  ]),
   [EVENTS.MANAGER.RECONNECT]: gameIdObject,
   [EVENTS.MANAGER.LEAVE]: gameIdObject,
   [EVENTS.MANAGER.KICK_PLAYER]: z.object({

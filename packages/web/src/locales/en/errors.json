@@ -22,7 +22,13 @@
     "failedToReadConfig": "Failed to read game config",
     "invalidPassword": "Invalid password",
     "passwordNotConfigured": "Manager password is not configured",
-    "unauthorized": "Unauthorized manager action"
+    "unauthorized": "Unauthorized manager action",
+    "invalidSyncCode": "Invalid sync code",
+    "workspaceNotFound": "Workspace not found",
+    "invalidWorkspacePin": "Invalid workspace PIN",
+    "forbiddenOrigin": "This domain is not authorized for this workspace",
+    "hostOffline": "Live game server is offline. Please wait for it to reconnect before hosting.",
+    "failedToVerifyWorkspace": "Failed to verify workspace"
   },
   "notFound": {
     "back": "Go back home",

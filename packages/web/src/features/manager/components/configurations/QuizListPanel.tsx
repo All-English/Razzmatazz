@@ -6,6 +6,7 @@ import {
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
 import { useConfig } from "@razzia/web/features/manager/contexts/config-context"
+import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import {
   isDerivationSuccessful,
   deriveCorrectChunks,
@@ -28,13 +29,7 @@ import {
   Star,
   Upload,
 } from "lucide-react"
-import {
-  type ChangeEvent,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react"
+import { type ChangeEvent, useEffect, useRef, useState } from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 
@@ -79,12 +74,24 @@ const formatRelativeTime = (isoString?: string, t?: any) => {
 
 const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
   const { quizz, folders } = useConfig()
-  const { socket } = useSocket()
+  const { socket, isConnected } = useSocket()
+  const {
+    mode,
+    socketAuthenticated,
+    getQuiz,
+    saveQuiz,
+    moveQuizzes,
+    toggleFavorite,
+    softDeleteQuizzes,
+    duplicateQuiz,
+    combineQuizzes,
+  } = useManagerApi()
   const navigate = useNavigate()
   const { t } = useTranslation()
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const pendingMismatchedSubjects = useRef<string[]>([])
+  const localSaveInFlightRef = useRef(0)
 
   // Search & Selection State
   const [searchQuery, setSearchQuery] = useState("")
@@ -127,34 +134,12 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
   }, [quizz, navigate])
 
   useEvent(EVENTS.QUIZZ.ERROR, (message) => {
+    if (mode !== "local" || localSaveInFlightRef.current > 0) {
+      return
+    }
+
     toast.error(t(message))
   })
-
-  const pendingExportId = useRef<string | null>(null)
-
-  useEvent(
-    EVENTS.QUIZZ.DATA,
-    useCallback((data) => {
-      if (data.id !== pendingExportId.current) {
-        return
-      }
-
-      pendingExportId.current = null
-
-      const { id: _id, ...quizzData } = data
-      const blob = new Blob([JSON.stringify(quizzData, null, 2)], {
-        type: "application/json",
-      })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement("a")
-
-      a.href = url
-      a.download = `${data.subject}.json`
-      a.click()
-
-      URL.revokeObjectURL(url)
-    }, []),
-  )
 
   // Filter quizzes based on selected folder and search query
   const filteredQuizzes = quizz.filter((q) => {
@@ -201,6 +186,12 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
 
   // Row operations
   const handleHostGame = (id: string) => {
+    if (!isConnected || !socketAuthenticated) {
+      toast.error(t("errors:manager.hostOffline"))
+
+      return
+    }
+
     const q = quizz.find((item) => item.id === id)
     if (q?.hasMismatch) {
       toast.error(t("manager:quizz.hasMismatchError"))
@@ -210,79 +201,172 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
   }
 
   const handleToggleFavorite = (id: string) => {
-    socket.emit(EVENTS.QUIZZ.TOGGLE_FAVORITE, [id])
+    void toggleFavorite([id]).catch((err: unknown) => {
+      toast.error(
+        t(err instanceof Error ? err.message : "errors:quizz.failedToUpdate"),
+      )
+    })
   }
 
   const handleDuplicate = (id: string) => {
-    socket.emit(EVENTS.QUIZZ.DUPLICATE, id)
-    toast.success(t("manager:quizz.duplicated"))
+    void duplicateQuiz(id).then(
+      () => {
+        toast.success(t("manager:quizz.duplicated"))
+      },
+      (err: unknown) => {
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:quizz.failedToSave"),
+        )
+      },
+    )
   }
 
   const handleExport = (id: string) => {
-    pendingExportId.current = id
-    socket.emit(EVENTS.QUIZZ.GET, id)
+    void getQuiz(id).then(
+      (data) => {
+        const { id: _id, ...quizzData } = data
+        const blob = new Blob([JSON.stringify(quizzData, null, 2)], {
+          type: "application/json",
+        })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement("a")
+
+        a.href = url
+        a.download = `${data.subject}.json`
+        a.click()
+
+        URL.revokeObjectURL(url)
+      },
+      (err: unknown) => {
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:quizz.notFound"),
+        )
+      },
+    )
   }
 
   const handleMoveSingle = (folder: string) => {
     if (activeMoveQuizId) {
-      socket.emit(EVENTS.QUIZZ.MOVE, { ids: [activeMoveQuizId], folder })
-      toast.success(
-        folder
-          ? t("manager:quizz.movedToFolder", { folder })
-          : t("manager:quizz.movedToRoot"),
-      )
+      const targetId = activeMoveQuizId
       setActiveMoveQuizId(null)
+      void moveQuizzes([targetId], folder).then(
+        () => {
+          toast.success(
+            folder
+              ? t("manager:quizz.movedToFolder", { folder })
+              : t("manager:quizz.movedToRoot"),
+          )
+        },
+        (err: unknown) => {
+          toast.error(
+            t(
+              err instanceof Error
+                ? err.message
+                : "errors:quizz.failedToUpdate",
+            ),
+          )
+        },
+      )
     }
   }
 
   const handleSoftDelete = (id: string) => {
-    socket.emit(EVENTS.QUIZZ.SOFT_DELETE, [id])
-    toast.success(t("manager:quizz.deleted"))
-    setSelectedIds((prev) => prev.filter((item) => item !== id))
+    void softDeleteQuizzes([id]).then(
+      () => {
+        toast.success(t("manager:quizz.deleted"))
+        setSelectedIds((prev) => prev.filter((item) => item !== id))
+      },
+      (err: unknown) => {
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:quizz.failedToDelete"),
+        )
+      },
+    )
   }
 
   // Bulk operations
   const handleBulkMove = (folder: string) => {
-    socket.emit(EVENTS.QUIZZ.MOVE, { ids: selectedIds, folder })
-    toast.success(
-      folder
-        ? t("manager:quizz.movedToFolder", { folder })
-        : t("manager:quizz.movedToRoot"),
-    )
+    const ids = [...selectedIds]
     setSelectedIds([])
+    void moveQuizzes(ids, folder).then(
+      () => {
+        toast.success(
+          folder
+            ? t("manager:quizz.movedToFolder", { folder })
+            : t("manager:quizz.movedToRoot"),
+        )
+      },
+      (err: unknown) => {
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:quizz.failedToUpdate"),
+        )
+      },
+    )
   }
 
   const handleBulkFavorite = () => {
-    socket.emit(EVENTS.QUIZZ.TOGGLE_FAVORITE, selectedIds)
+    const ids = [...selectedIds]
     setSelectedIds([])
+    void toggleFavorite(ids).catch((err: unknown) => {
+      toast.error(
+        t(err instanceof Error ? err.message : "errors:quizz.failedToUpdate"),
+      )
+    })
   }
 
   const handleBulkDuplicate = () => {
-    selectedIds.forEach((id) => socket.emit(EVENTS.QUIZZ.DUPLICATE, id))
-    toast.success(t("manager:quizz.duplicated"))
+    const ids = [...selectedIds]
     setSelectedIds([])
+    void Promise.all(ids.map((id) => duplicateQuiz(id))).then(
+      () => {
+        toast.success(t("manager:quizz.duplicated"))
+      },
+      (err: unknown) => {
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:quizz.failedToSave"),
+        )
+      },
+    )
   }
 
   const handleBulkSoftDelete = () => {
-    socket.emit(EVENTS.QUIZZ.SOFT_DELETE, selectedIds)
-    toast.success(t("manager:quizz.deleted"))
+    const ids = [...selectedIds]
     setSelectedIds([])
+    void softDeleteQuizzes(ids).then(
+      () => {
+        toast.success(t("manager:quizz.deleted"))
+      },
+      (err: unknown) => {
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:quizz.failedToDelete"),
+        )
+      },
+    )
   }
 
   const handleBulkCombine = (subject: string) => {
+    const ids = [...selectedIds]
     const activeFolder =
       selectedFolder !== "all" &&
       selectedFolder !== "favorites" &&
       selectedFolder !== "trash"
         ? selectedFolder
         : undefined
-    socket.emit(EVENTS.QUIZZ.COMBINE, {
-      ids: selectedIds,
+    setSelectedIds([])
+    void combineQuizzes({
+      ids,
       subject,
       folder: activeFolder,
-    })
-    toast.success(t("manager:quizz.combined"))
-    setSelectedIds([])
+    }).then(
+      () => {
+        toast.success(t("manager:quizz.combined"))
+      },
+      (err: unknown) => {
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:quizz.failedToSave"),
+        )
+      },
+    )
   }
 
   // JSON Import
@@ -390,22 +474,46 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
             selectedFolder !== "trash"
               ? selectedFolder
               : undefined
-          socket.emit(EVENTS.QUIZZ.SAVE, {
+          const normalizedSubject = result.data.subject.toLowerCase().trim()
+          localSaveInFlightRef.current += 1
+          void saveQuiz({
             ...result.data,
             folder: activeFolder,
           })
-
-          if (mismatchedIndices.length > 0) {
-            setTimeout(() => {
-              toast.error(
-                t("quizz:importMismatchWarning", {
-                  subject: result.data.subject,
-                  questions: mismatchedIndices.join(", "),
-                }),
-                { duration: 6000 },
+            .then(
+              () => {
+                if (mismatchedIndices.length > 0) {
+                  setTimeout(() => {
+                    toast.error(
+                      t("quizz:importMismatchWarning", {
+                        subject: result.data.subject,
+                        questions: mismatchedIndices.join(", "),
+                      }),
+                      { duration: 6000 },
+                    )
+                  }, 500)
+                }
+              },
+              (err: unknown) => {
+                pendingMismatchedSubjects.current =
+                  pendingMismatchedSubjects.current.filter(
+                    (s) => s !== normalizedSubject,
+                  )
+                toast.error(
+                  t(
+                    err instanceof Error
+                      ? err.message
+                      : "errors:quizz.failedToSave",
+                  ),
+                )
+              },
+            )
+            .finally(() => {
+              localSaveInFlightRef.current = Math.max(
+                0,
+                localSaveInFlightRef.current - 1,
               )
-            }, 500)
-          }
+            })
         } catch {
           toast.error(`Invalid JSON file: ${file.name}`)
         }

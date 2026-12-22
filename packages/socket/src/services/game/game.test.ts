@@ -1,20 +1,33 @@
 import { EVENTS } from "@razzia/common/constants"
-import type { Quizz } from "@razzia/common/types/game"
+import type { Quizz, QuizzWithId } from "@razzia/common/types/game"
 import type { Server, Socket } from "@razzia/common/types/game/socket"
 import { STATUS, type StatusDataMap } from "@razzia/common/types/game/status"
 import { gameSocketHandlers } from "@razzia/socket/handlers/game"
+import { managerSocketHandlers } from "@razzia/socket/handlers/manager"
+import * as convexService from "@razzia/socket/services/convex"
 import Game from "@razzia/socket/services/game"
 import manager from "@razzia/socket/services/manager"
 import Registry from "@razzia/socket/services/registry"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@razzia/socket/services/config", () => ({
+  getGameConfig: vi.fn(() => ({ managerPassword: "secret" })),
   getQuizz: vi.fn(() => []),
   getQuizzMeta: vi.fn(() => []),
   getResultsMeta: vi.fn(() => []),
   getFolders: vi.fn(() => []),
   getTrashMeta: vi.fn(() => []),
   saveResult: vi.fn(),
+  createFolder: vi.fn(),
+  deleteFolder: vi.fn(),
+  renameFolder: vi.fn(),
+}))
+
+vi.mock("@razzia/socket/services/convex", () => ({
+  isConvexMode: vi.fn(() => false),
+  verifyWorkspace: vi.fn(),
+  fetchQuizForGame: vi.fn(),
+  saveGameResult: vi.fn(() => Promise.resolve(undefined)),
 }))
 
 interface EmittedEvent {
@@ -51,13 +64,20 @@ const createMockServer = (): MockServerBundle => {
   return { io, emitted }
 }
 
-const createMockSocket = (id: string, clientId: string): MockSocketBundle => {
+const createMockSocket = (
+  id: string,
+  clientId: string,
+  origin?: string,
+): MockSocketBundle => {
   const emitted: EmittedEvent[] = []
   const listeners = new Map<string, Array<(..._args: unknown[]) => void>>()
 
   const socket = {
     id,
-    handshake: { auth: { clientId } },
+    handshake: {
+      auth: { clientId },
+      headers: origin ? { origin } : {},
+    },
     join: vi.fn(),
     emit: (event: string, ...args: unknown[]) => {
       emitted.push({ target: id, event, args })
@@ -135,6 +155,8 @@ describe("Game service and handlers", () => {
 
   afterEach(() => {
     Registry.getInstance().cleanup()
+    vi.clearAllMocks()
+    vi.mocked(convexService.isConvexMode).mockReturnValue(false)
     vi.useRealTimers()
   })
 
@@ -571,5 +593,195 @@ describe("Game service and handlers", () => {
     expect(game.players[0]?.practiceRound ?? 1).toBe(1)
 
     game.destroy()
+  })
+
+  it("authenticates Convex managers, maps auth errors, and skips local folder handlers", async () => {
+    vi.mocked(convexService.isConvexMode).mockReturnValue(true)
+    vi.mocked(convexService.verifyWorkspace).mockResolvedValueOnce({
+      ok: false,
+      errorCode: "INVALID_PIN",
+      message: "Wrong PIN",
+    })
+
+    const server = createMockServer()
+    const host = createMockSocket(
+      "convex-host-1",
+      "convex-client-auth",
+      "https://app.example.com",
+    )
+
+    managerSocketHandlers({ io: server.io, socket: host.socket })
+    manager.logout(host.socket)
+
+    host.trigger(EVENTS.MANAGER.AUTH, { syncCode: "team 1", pin: "0000" })
+    await vi.waitFor(() => {
+      expect(host.emitted.length).toBeGreaterThan(0)
+    })
+
+    expect(convexService.verifyWorkspace).toHaveBeenCalledWith({
+      syncCode: "team 1",
+      pin: "0000",
+      origin: "https://app.example.com",
+    })
+    expect(host.emitted.at(-1)).toMatchObject({
+      event: EVENTS.MANAGER.ERROR_MESSAGE,
+      args: ["errors:manager.invalidWorkspacePin"],
+    })
+    expect(manager.isLogged(host.socket)).toBe(false)
+
+    // Null and string password payloads are rejected in Convex mode
+    host.trigger(EVENTS.MANAGER.AUTH, null)
+    expect(host.emitted.at(-1)).toMatchObject({
+      event: EVENTS.MANAGER.ERROR_MESSAGE,
+      args: ["errors:invalidRequest"],
+    })
+
+    host.trigger(EVENTS.MANAGER.AUTH, "secret")
+    expect(host.emitted.at(-1)).toMatchObject({
+      event: EVENTS.MANAGER.ERROR_MESSAGE,
+      args: ["errors:invalidRequest"],
+    })
+
+    // Valid workspace auth stores normalized code and emits AUTH_SUCCESS
+    vi.mocked(convexService.verifyWorkspace).mockResolvedValueOnce({
+      ok: true,
+      normalizedCode: "TEAM1",
+    })
+    host.trigger(EVENTS.MANAGER.AUTH, { syncCode: "team 1", pin: "1234" })
+    await vi.waitFor(() => {
+      expect(manager.isLogged(host.socket)).toBe(true)
+    })
+
+    expect(manager.getSession(host.socket)).toEqual({
+      mode: "convex",
+      creds: {
+        syncCode: "TEAM1",
+        pin: "1234",
+        origin: "https://app.example.com",
+      },
+    })
+    expect(host.emitted.at(-1)).toMatchObject({
+      event: EVENTS.MANAGER.AUTH_SUCCESS,
+      args: [{}],
+    })
+
+    // Local-only config/folder events are not registered in Convex mode
+    const emittedCount = host.emitted.length
+    host.trigger(EVENTS.MANAGER.GET_CONFIG)
+    host.trigger(EVENTS.MANAGER.CREATE_FOLDER, "Unit 1")
+    expect(host.emitted.length).toBe(emittedCount)
+
+    manager.logout(host.socket)
+  })
+
+  it("creates Convex games, swaps quizzes, saves results with the active quizId, and emits active game updates", async () => {
+    vi.mocked(convexService.isConvexMode).mockReturnValue(true)
+
+    const quizA: QuizzWithId = { id: "quiz-a", ...sampleQuiz }
+    const quizB: QuizzWithId = { id: "quiz-b", ...twoQuestionQuiz }
+
+    vi.mocked(convexService.fetchQuizForGame)
+      .mockResolvedValueOnce(quizA)
+      .mockResolvedValueOnce(quizB)
+
+    const server = createMockServer()
+    const host = createMockSocket("convex-host-2", "convex-client-game")
+    const alice = createMockSocket("convex-alice-1", "convex-client-alice")
+    const registry = Registry.getInstance()
+
+    const creds = { syncCode: "CLASS1", origin: "https://app.example.com" }
+    manager.login(host.socket, { mode: "convex", creds })
+    gameSocketHandlers({ io: server.io, socket: host.socket })
+
+    host.trigger(EVENTS.GAME.CREATE, "quiz-a")
+    await vi.waitFor(() => {
+      expect(registry.getGameCount()).toBe(1)
+    })
+
+    const [game] = registry.getAllGames()
+    expect(convexService.fetchQuizForGame).toHaveBeenCalledWith(creds, "quiz-a")
+    expect(
+      host.emitted.some(
+        (e) =>
+          e.event === EVENTS.MANAGER.ACTIVE_GAME &&
+          (e.args[0] as { activeGameId: string | null }).activeGameId ===
+            game.gameId,
+      ),
+    ).toBe(true)
+
+    // Switch quiz before starting so saved result records quiz-b
+    host.trigger(EVENTS.MANAGER.CHANGE_QUIZ, {
+      gameId: game.gameId,
+      quizzId: "quiz-b",
+    })
+    await vi.waitFor(() => {
+      expect(game.getQuizzId()).toBe("quiz-b")
+    })
+
+    game.join(alice.socket, "Alice")
+
+    const startPromise = game.start(host.socket, "versus")
+    await advanceToBuildSentence()
+    await startPromise
+
+    game.submitSentence(alice.socket, "Hello world", ["Hello", "world"])
+    game.endGameEarly(host.socket)
+
+    expect(convexService.saveGameResult).toHaveBeenCalledTimes(1)
+    expect(convexService.saveGameResult).toHaveBeenCalledWith(
+      creds,
+      expect.objectContaining({
+        subject: twoQuestionQuiz.subject,
+        players: [expect.objectContaining({ username: "Alice" })],
+      }),
+      "quiz-b",
+    )
+
+    host.trigger(EVENTS.MANAGER.EXIT_GAME, { gameId: game.gameId })
+    expect(registry.getGameCount()).toBe(0)
+    expect(host.emitted.at(-1)).toMatchObject({
+      event: EVENTS.MANAGER.ACTIVE_GAME,
+      args: [{ activeGameId: null }],
+    })
+
+    manager.logout(host.socket)
+  })
+
+  it("emits activeGameId: null when a disconnected Convex manager lobby times out", async () => {
+    vi.mocked(convexService.isConvexMode).mockReturnValue(true)
+
+    const quizA: QuizzWithId = { id: "quiz-a", ...sampleQuiz }
+    vi.mocked(convexService.fetchQuizForGame).mockResolvedValueOnce(quizA)
+
+    const server = createMockServer()
+    const host = createMockSocket("convex-host-3", "convex-client-timeout")
+    const registry = Registry.getInstance()
+
+    manager.login(host.socket, {
+      mode: "convex",
+      creds: { syncCode: "CLASS2" },
+    })
+    gameSocketHandlers({ io: server.io, socket: host.socket })
+
+    host.trigger(EVENTS.GAME.CREATE, "quiz-a")
+    await vi.waitFor(() => {
+      expect(registry.getGameCount()).toBe(1)
+    })
+
+    const [game] = registry.getAllGames()
+    host.trigger(EVENTS.MANAGER.LEAVE, { gameId: game.gameId })
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(registry.getGameCount()).toBe(0)
+    expect(
+      server.emitted.some(
+        (e) =>
+          e.target === host.socket.id &&
+          e.event === EVENTS.MANAGER.ACTIVE_GAME &&
+          (e.args[0] as { activeGameId: string | null }).activeGameId === null,
+      ),
+    ).toBe(true)
+
+    manager.logout(host.socket)
   })
 })

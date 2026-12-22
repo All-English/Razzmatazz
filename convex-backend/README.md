@@ -1,0 +1,87 @@
+# Razzmatazz Convex Backend Drop-In
+
+This folder contains the Convex schema, functions, HTTP dispatcher snippet, and
+daily trash-cleanup cron needed to run Razzmatazz in Cloud / Sync-Code mode.
+
+All data is scoped by normalized Sync Code, and API keys (such as OpenAI or
+Gemini keys) are intentionally **never** stored in Convex.
+
+## Files
+
+- `schema.snippet.ts` — `razzmatazzQuizzes`, `razzmatazzFolders`,
+  `razzmatazzResults`, and `razzmatazzSettings` tables and indexes.
+- `razzmatazz.ts` — 19 public queries/mutations plus the
+  `purgeExpiredTrash` internal mutation.
+- `http.snippet.ts` — explicit `if / else if` dispatcher branches for
+  `POST /api/sync` in `convex/http.ts`.
+- `crons.snippet.ts` — daily `03:00 UTC` cron invoking
+  `internal.razzmatazz.purgeExpiredTrash`.
+- `standalone/sync.example.ts` — minimal `convex/sync.ts` starter
+  (`authorizeWorkspace`, `workspaces` table snippet, and `createWorkspace`
+  mutation) for fresh Convex projects.
+
+---
+
+## Option A: Drop Into an Existing Sync-Code Convex Backend
+
+If you already operate a Convex backend that exports:
+
+```ts
+import { authorizeWorkspace } from "./sync"
+// authorizeWorkspace(ctx, { syncCode, pin, origin }) =>
+//   | { ok: true; normalizedCode: string; ws: Doc<"workspaces"> }
+//   | { ok: false; errorCode: "FORBIDDEN_ORIGIN" | "INVALID_CODE" | "NOT_FOUND" | "INVALID_PIN"; message: string }
+```
+
+1. **Schema**: Copy the table definitions from `schema.snippet.ts` into your
+   `convex/schema.ts` inside `defineSchema({ ... })`.
+2. **Functions**: Copy `razzmatazz.ts` into `convex/razzmatazz.ts`.
+3. **HTTP Sync Endpoint** *(optional, if your deployment proxies via `POST /api/sync`)*:
+   Paste the explicit `if / else if` chain from `http.snippet.ts` into your
+   `convex/http.ts` dispatcher. Make sure `origin` is read from
+   `request.headers.get("origin") ?? undefined` and merged into the function
+   arguments.
+4. **Daily Trash Cleanup**: Copy the `crons.daily(...)` call from
+   `crons.snippet.ts` into your `convex/crons.ts` (or copy the file directly if
+   you do not have one yet).
+5. **Deploy & Verify**:
+   ```bash
+   npx convex dev --once
+   ```
+   Confirm `schema.ts`, `razzmatazz.ts`, `crons.ts`, and `http.ts` push cleanly
+   with zero validator or index warnings.
+
+---
+
+## Option B: Deploy Standalone on a Fresh Convex Project
+
+1. Initialize a Convex project in a separate directory or backend repo:
+   ```bash
+   npm create convex@latest
+   ```
+2. Copy `standalone/sync.example.ts` to `convex/sync.ts`.
+3. Add the `workspaces` table snippet from `standalone/sync.example.ts` and the
+   tables from `schema.snippet.ts` to `convex/schema.ts`.
+4. Copy `razzmatazz.ts` to `convex/razzmatazz.ts` and `crons.snippet.ts` to
+   `convex/crons.ts`.
+5. Configure your allowed browser origins (comma-separated, wildcards supported;
+   defaults to `http://localhost:*` and `http://127.0.0.1:*` when unset):
+   ```bash
+   npx convex env set ALLOWED_ORIGINS "https://*.example.com,http://localhost:3000"
+   ```
+6. Push your backend:
+   ```bash
+   npx convex dev --once
+   ```
+   For production:
+   ```bash
+   npx convex deploy
+   ```
+7. Create a workspace using the Convex dashboard or CLI:
+   ```bash
+   npx convex run sync:createWorkspace '{"syncCode":"DEMO-2026","pin":"1234"}'
+   ```
+8. Point your Razzmatazz web app and socket server to your deployment URL:
+   - `VITE_CONVEX_URL=https://<your-deployment>.convex.cloud`
+   - `CONVEX_URL=https://<your-deployment>.convex.cloud`
+   - Optional shared cookie name for SSO-style sync code sharing: `VITE_SYNC_COOKIE_NAME`

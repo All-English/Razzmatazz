@@ -60,6 +60,8 @@ export interface MessageGameId {
   gameId?: string
 }
 
+export type ManagerAuthPayload = string | { syncCode: string; pin?: string }
+
 export interface ServerToClientEvents {
   connect: () => void
 
@@ -132,6 +134,8 @@ export interface ServerToClientEvents {
   [EVENTS.MANAGER.ERROR_MESSAGE]: (_message: string) => void
   [EVENTS.MANAGER.PLAYER_KICKED]: (_playerId: string) => void
   [EVENTS.MANAGER.UNAUTHORIZED]: () => void
+  [EVENTS.MANAGER.AUTH_SUCCESS]: (_data: { activeGameId?: string }) => void
+  [EVENTS.MANAGER.ACTIVE_GAME]: (_data: { activeGameId: string | null }) => void
   [EVENTS.MANAGER.PRACTICE_PROGRESS]: (_data: {
     students: PracticeProgress[]
     subject: string
@@ -165,7 +169,7 @@ export interface ServerToClientEvents {
 export interface ClientToServerEvents {
   // Manager actions
   [EVENTS.GAME.CREATE]: (_quizzId: string) => void
-  [EVENTS.MANAGER.AUTH]: (_password: string) => void
+  [EVENTS.MANAGER.AUTH]: (_payload: ManagerAuthPayload) => void
   [EVENTS.MANAGER.RECONNECT]: (_message: { gameId: string }) => void
   [EVENTS.MANAGER.LEAVE]: (_message: { gameId: string }) => void
   [EVENTS.MANAGER.KICK_PLAYER]: (_message: {

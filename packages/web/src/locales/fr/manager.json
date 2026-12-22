@@ -147,7 +147,14 @@
       "system": "Thème système",
       "light": "Clair",
       "dark": "Sombre"
-    }
+    },
+    "storageMode": "Mode de stockage",
+    "localServer": "Serveur local",
+    "convexWorkspace": "Espace Convex",
+    "workspaceCode": "Espace de travail",
+    "gameServerConnection": "Serveur de jeu en direct",
+    "authenticating": "Authentification...",
+    "offline": "Hors ligne"
   },
   "editor": {
     "unsupportedScreenTitle": "Taille ou orientation d'écran non prise en charge",
@@ -218,6 +225,18 @@
     "summaryLabel": "Résumé de la manche",
     "title": "Bac à sable mini-jeux",
     "waitingForRound": "En attente du début de la manche",
-    "waitingForRoundHint": "Cliquez sur Lancer la manche pour monter la vue PlayerView interactive du bot sélectionné."
+    "waitingForRoundHint": "Cliquez sur Lancer la manche pour monter la vue PlayerView interactive du bot sélectionné.",
+    "offlineTitle": "Serveur de jeu en direct requis",
+    "offlineDesc": "Le bac à sable des mini-jeux nécessite une connexion active au serveur de jeu en direct."
+  },
+  "workspace": {
+    "title": "Connexion à l’espace de travail",
+    "subtitle": "Saisissez votre code de synchronisation pour accéder à vos quiz et rapports",
+    "syncCodeLabel": "Code de synchronisation",
+    "syncCodePlaceholder": "Saisissez votre code de synchronisation",
+    "pinLabel": "PIN (Optionnel)",
+    "pinPlaceholder": "PIN à 4 chiffres",
+    "signingIn": "Connexion...",
+    "signIn": "Se connecter"
   }
 }

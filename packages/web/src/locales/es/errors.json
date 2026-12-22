@@ -22,7 +22,13 @@
     "failedToReadConfig": "Error al leer la configuración del juego",
     "invalidPassword": "Contraseña incorrecta",
     "passwordNotConfigured": "La contraseña del administrador no está configurada",
-    "unauthorized": "Acción de administrador no autorizada"
+    "unauthorized": "Acción de administrador no autorizada",
+    "invalidSyncCode": "Código de sincronización no válido",
+    "workspaceNotFound": "Espacio de trabajo no encontrado",
+    "invalidWorkspacePin": "PIN del espacio de trabajo no válido",
+    "forbiddenOrigin": "Este dominio no está autorizado para este espacio de trabajo",
+    "hostOffline": "El servidor de juego en vivo está desconectado. Espera a que se reconecte antes de iniciar una partida.",
+    "failedToVerifyWorkspace": "No se pudo verificar el espacio de trabajo"
   },
   "notFound": {
     "back": "Volver al inicio",

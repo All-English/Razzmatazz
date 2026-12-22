@@ -7,3 +7,6 @@ web2
 .DS_Store
 deploy.sh
 compose.dev.yml
+.env.local
+.env.*.local
+.netlify

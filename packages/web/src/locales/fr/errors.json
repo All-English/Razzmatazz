@@ -22,7 +22,13 @@
     "failedToReadConfig": "Impossible de lire la configuration",
     "invalidPassword": "Mot de passe invalide",
     "passwordNotConfigured": "Mot de passe manager non configuré",
-    "unauthorized": "Action du manager non autorisée"
+    "unauthorized": "Action du manager non autorisée",
+    "invalidSyncCode": "Code de synchronisation invalide",
+    "workspaceNotFound": "Espace de travail introuvable",
+    "invalidWorkspacePin": "Code PIN de l’espace de travail invalide",
+    "forbiddenOrigin": "Ce domaine n’est pas autorisé pour cet espace de travail",
+    "hostOffline": "Le serveur de jeu en direct est hors ligne. Veuillez attendre sa reconnexion avant d’héberger une partie.",
+    "failedToVerifyWorkspace": "Échec de la vérification de l’espace de travail"
   },
   "notFound": {
     "back": "Retour à l'accueil",

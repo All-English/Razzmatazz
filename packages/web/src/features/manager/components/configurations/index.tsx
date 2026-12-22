@@ -10,10 +10,8 @@ import TrashPanel from "@razzia/web/features/manager/components/configurations/T
 import ReportsPanel from "@razzia/web/features/manager/components/configurations/ReportsPanel"
 import SettingsPanel from "@razzia/web/features/manager/components/configurations/SettingsPanel"
 import type { ManagerConfig } from "@razzia/common/types/manager"
-import { useEffect, useState } from "react"
-import { useSocket } from "@razzia/web/features/game/contexts/socket-context"
-import { useManagerStore } from "@razzia/web/features/game/stores/manager"
-import { EVENTS } from "@razzia/common/constants"
+import { useEffect, useRef, useState } from "react"
+import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import { useTranslation } from "react-i18next"
 import {
   BarChart3,
@@ -31,15 +29,15 @@ interface Props {
 }
 
 const Configurations = ({ data }: Props) => {
-  const { t } = useTranslation()
-  const { socket } = useSocket()
-  const { reset } = useManagerStore()
+  const { t, i18n } = useTranslation()
+  const { signOut, settings, updateSettings } = useManagerApi()
   const navigate = useNavigate()
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+  const lastSyncedThemeRef = useRef<string | undefined>(undefined)
+  const lastSyncedLangRef = useRef<string | undefined>(undefined)
 
   const handleLogout = () => {
-    socket.emit(EVENTS.MANAGER.LOGOUT)
-    reset()
+    signOut()
   }
 
   const [section, setSection] = useState<SectionType>(() => {
@@ -97,9 +95,28 @@ const Configurations = ({ data }: Props) => {
     }
   }, [theme])
 
+  useEffect(() => {
+    if (settings?.theme && settings.theme !== lastSyncedThemeRef.current) {
+      lastSyncedThemeRef.current = settings.theme
+      setTheme(settings.theme)
+      localStorage.setItem("razzia_manager_theme", settings.theme)
+    }
+  }, [settings?.theme])
+
+  useEffect(() => {
+    if (settings?.language && settings.language !== lastSyncedLangRef.current) {
+      lastSyncedLangRef.current = settings.language
+      if (i18n.language.slice(0, 2) !== settings.language) {
+        void i18n.changeLanguage(settings.language)
+      }
+    }
+  }, [settings?.language, i18n])
+
   const handleThemeChange = (newTheme: "system" | "light" | "dark") => {
+    lastSyncedThemeRef.current = newTheme
     setTheme(newTheme)
     localStorage.setItem("razzia_manager_theme", newTheme)
+    void updateSettings({ theme: newTheme })
   }
 
   // Validate that the folder exists in data.folders

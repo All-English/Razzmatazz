@@ -43,6 +43,7 @@ class Game {
   readonly playerManager: PlayerManager
   private readonly round: RoundManager
   private readonly cooldown: CooldownTimer
+  private readonly onSaveResult: (_result: GameResult) => void
 
   private lastBroadcastStatus: {
     name: Status
@@ -59,10 +60,17 @@ class Game {
   readonly pendingLobbyLeaves = new Map<string, NodeJS.Timeout>()
   private pendingManagerLobbyLeave: NodeJS.Timeout | null = null
 
-  constructor(io: Server, socket: Socket, quizz: Quizz) {
+  // oxlint-disable-next-line max-params
+  constructor(
+    io: Server,
+    socket: Socket,
+    quizz: Quizz,
+    onSaveResult?: (_result: GameResult) => void,
+  ) {
     const clientId = socket.handshake.auth.clientId as string
 
     this.io = io
+    this.onSaveResult = onSaveResult ?? saveResult
     this.originalQuizz = JSON.parse(JSON.stringify(quizz))
     this.quizz = JSON.parse(JSON.stringify(this.originalQuizz))
     this.gameId = uuid()
@@ -103,7 +111,9 @@ class Game {
         this.playerStatus.clear()
         this.managerStatus = null
       },
-      onGameFinished: saveResult,
+      onGameFinished: (result) => {
+        this.onSaveResult(result)
+      },
     })
 
     socket.join(this.gameId)
@@ -132,6 +142,10 @@ class Game {
 
   get mode(): GameMode {
     return this.round.getMode()
+  }
+
+  getQuizzId(): string {
+    return this.quizzId
   }
 
   // ── Status broadcasting ──────────────────────────────────────────────────
@@ -226,10 +240,7 @@ class Game {
           mode: this.mode,
           sessionTimer: this.round.getSessionTimerState(),
         })
-        socket.emit(
-          EVENTS.GAME.TOTAL_PLAYERS,
-          this.playerManager.joinedCount(),
-        )
+        socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
         this.syncManagerAfterReconnect(socket)
 
         return
@@ -336,10 +347,7 @@ class Game {
             accessory: player.accessory,
           },
         })
-        socket.emit(
-          EVENTS.GAME.TOTAL_PLAYERS,
-          this.playerManager.joinedCount(),
-        )
+        socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
         this.playerManager.broadcastCount()
 
         if (this.round.getMinigamePhase() === "active") {
@@ -669,7 +677,7 @@ class Game {
       questions: [],
       rounds: practiceResults,
     }
-    saveResult(resultData)
+    this.onSaveResult(resultData)
   }
 
   destroy() {

@@ -1,7 +1,6 @@
-import { EVENTS } from "@razzia/common/constants"
 import AlertDialog from "@razzia/web/components/AlertDialog"
-import { useSocket } from "@razzia/web/features/game/contexts/socket-context"
 import { useConfig } from "@razzia/web/features/manager/contexts/config-context"
+import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import {
   Folder,
   FolderHeart,
@@ -70,7 +69,7 @@ interface Props {
 
 const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
   const { folders } = useConfig()
-  const { socket } = useSocket()
+  const { createFolder, renameFolder, deleteFolder } = useManagerApi()
   const { t } = useTranslation()
 
   // Folder creation state
@@ -150,7 +149,7 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
     e.preventDefault()
     const name = newFolderName.trim()
     if (name) {
-      socket.emit(EVENTS.MANAGER.CREATE_FOLDER, name)
+      void createFolder(name)
       onSelectFolder(name)
     }
     setNewFolderName("")
@@ -164,7 +163,7 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
       if (name) {
         const fullPath = `${parentPath}/${name}`
         if (!folders.includes(fullPath)) {
-          socket.emit(EVENTS.MANAGER.CREATE_FOLDER, fullPath)
+          void createFolder(fullPath)
           onSelectFolder(fullPath)
         }
       }
@@ -181,10 +180,7 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
       const newPath = parts.join("/")
 
       if (newPath !== oldPath) {
-        socket.emit(EVENTS.MANAGER.RENAME_FOLDER, {
-          oldName: oldPath,
-          newName: newPath,
-        })
+        void renameFolder(oldPath, newPath)
         if (selectedFolder === oldPath) {
           onSelectFolder(newPath)
         }
@@ -195,7 +191,7 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
   }
 
   const handleDeleteFolder = (name: string) => {
-    socket.emit(EVENTS.MANAGER.DELETE_FOLDER, name)
+    void deleteFolder(name)
     if (selectedFolder === name) {
       onSelectFolder("all")
     }

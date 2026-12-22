@@ -2,7 +2,15 @@ import * as Select from "@radix-ui/react-select"
 import LanguageSwitcher from "@razzia/web/components/LanguageSwitcher"
 import GithubIcon from "@razzia/web/components/GithubIcon"
 import { useSocket } from "@razzia/web/features/game/contexts/socket-context"
-import { Globe, ShieldAlert, Wifi, SunMoon, ExternalLink } from "lucide-react"
+import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
+import {
+  Database,
+  ExternalLink,
+  Globe,
+  ShieldAlert,
+  SunMoon,
+  Wifi,
+} from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 interface Props {
@@ -13,6 +21,30 @@ interface Props {
 const SettingsPanel = ({ theme, onChangeTheme }: Props) => {
   const { t } = useTranslation()
   const { isConnected } = useSocket()
+  const { mode, workspaceCode, socketAuthenticated, updateSettings } =
+    useManagerApi()
+
+  const connectionLabel = isConnected
+    ? socketAuthenticated
+      ? t("manager:settings.connected")
+      : t("manager:settings.authenticating")
+    : mode === "convex"
+      ? t("manager:settings.offline")
+      : t("manager:settings.disconnected")
+
+  const connectionColorClass =
+    isConnected && socketAuthenticated
+      ? "text-emerald-600 dark:text-emerald-400"
+      : isConnected
+        ? "text-amber-600 dark:text-amber-400"
+        : "text-red-600 dark:text-red-400"
+
+  const connectionIconClass =
+    isConnected && socketAuthenticated
+      ? "text-emerald-500"
+      : isConnected
+        ? "text-amber-500"
+        : "text-red-500"
 
   const THEMES = [
     { code: "system", label: t("manager:settings.themeOptions.system") },
@@ -48,7 +80,11 @@ const SettingsPanel = ({ theme, onChangeTheme }: Props) => {
             </div>
           </div>
           <div>
-            <LanguageSwitcher />
+            <LanguageSwitcher
+              onLanguageChange={(lang) => {
+                void updateSettings({ language: lang })
+              }}
+            />
           </div>
         </div>
 
@@ -134,26 +170,36 @@ const SettingsPanel = ({ theme, onChangeTheme }: Props) => {
             <span>{t("manager:settings.systemInfo")}</span>
           </h2>
 
-          <div className="grid grid-cols-2 gap-4 border-t border-gray-100 pt-3 text-sm dark:border-zinc-800">
+          <div className="grid grid-cols-1 gap-4 border-t border-gray-100 pt-3 text-sm sm:grid-cols-2 dark:border-zinc-800">
             <div className="space-y-1">
               <span className="text-xs font-semibold tracking-wider text-gray-400 uppercase dark:text-zinc-500">
-                {t("manager:settings.serverConnection")}
+                {t("manager:settings.storageMode")}
+              </span>
+              <div className="flex items-center gap-2 font-medium text-gray-700 dark:text-zinc-300">
+                <Database className="text-primary size-4" />
+                <span>
+                  {mode === "convex"
+                    ? t("manager:settings.convexWorkspace")
+                    : t("manager:settings.localServer")}
+                </span>
+              </div>
+              {mode === "convex" && workspaceCode && (
+                <div className="text-xs text-gray-500 dark:text-zinc-400">
+                  {t("manager:settings.workspaceCode")}:{" "}
+                  <span className="font-mono font-semibold text-gray-700 dark:text-zinc-200">
+                    {workspaceCode}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <span className="text-xs font-semibold tracking-wider text-gray-400 uppercase dark:text-zinc-500">
+                {t("manager:settings.gameServerConnection")}
               </span>
               <div className="flex items-center gap-2 font-medium">
-                <Wifi
-                  className={`size-4 ${isConnected ? "text-emerald-500" : "text-red-500"}`}
-                />
-                <span
-                  className={
-                    isConnected
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-red-600 dark:text-red-400"
-                  }
-                >
-                  {isConnected
-                    ? t("manager:settings.connected")
-                    : t("manager:settings.disconnected")}
-                </span>
+                <Wifi className={`size-4 ${connectionIconClass}`} />
+                <span className={connectionColorClass}>{connectionLabel}</span>
               </div>
             </div>
 

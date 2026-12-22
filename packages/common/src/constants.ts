@@ -40,6 +40,8 @@ export const EVENTS = {
     ERROR_MESSAGE: "manager:errorMessage",
     PLAYER_KICKED: "manager:playerKicked",
     AUTH: "manager:auth",
+    AUTH_SUCCESS: "manager:authSuccess",
+    ACTIVE_GAME: "manager:activeGame",
     RECONNECT: "manager:reconnect",
     LEAVE: "manager:leave",
     KICK_PLAYER: "manager:kickPlayer",

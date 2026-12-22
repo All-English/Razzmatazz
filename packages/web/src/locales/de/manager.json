@@ -147,7 +147,14 @@
       "system": "System folgen",
       "light": "Hell",
       "dark": "Dunkel"
-    }
+    },
+    "storageMode": "Speichermodus",
+    "localServer": "Lokaler Server",
+    "convexWorkspace": "Convex-Workspace",
+    "workspaceCode": "Workspace",
+    "gameServerConnection": "Live-Gameserver",
+    "authenticating": "Authentifizierung...",
+    "offline": "Offline"
   },
   "editor": {
     "unsupportedScreenTitle": "Bildschirmgröße oder -ausrichtung nicht unterstützt",
@@ -218,6 +225,18 @@
     "summaryLabel": "Rundenzusammenfassung",
     "title": "Minispiel-Sandbox",
     "waitingForRound": "Warten auf den Rundenstart",
-    "waitingForRoundHint": "Klicken Sie auf „Runde starten“, um die interaktive PlayerView für den ausgewählten Bot zu laden."
+    "waitingForRoundHint": "Klicken Sie auf „Runde starten“, um die interaktive PlayerView für den ausgewählten Bot zu laden.",
+    "offlineTitle": "Live-Gameserver erforderlich",
+    "offlineDesc": "Die Mini-Game-Sandbox erfordert eine aktive Verbindung zum Live-Gameserver."
+  },
+  "workspace": {
+    "title": "Workspace-Anmeldung",
+    "subtitle": "Gib deinen Sync-Code ein, um auf deine Quizze und Berichte zuzugreifen",
+    "syncCodeLabel": "Sync-Code",
+    "syncCodePlaceholder": "Sync-Code eingeben",
+    "pinLabel": "PIN (Optional)",
+    "pinPlaceholder": "4-stellige PIN",
+    "signingIn": "Anmeldung...",
+    "signIn": "Anmelden"
   }
 }

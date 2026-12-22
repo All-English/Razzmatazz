@@ -147,7 +147,14 @@
       "system": "Predefinito di sistema",
       "light": "Chiaro",
       "dark": "Scuro"
-    }
+    },
+    "storageMode": "Modalità di archiviazione",
+    "localServer": "Server locale",
+    "convexWorkspace": "Area Convex",
+    "workspaceCode": "Area di lavoro",
+    "gameServerConnection": "Server di gioco live",
+    "authenticating": "Autenticazione...",
+    "offline": "Offline"
   },
   "editor": {
     "unsupportedScreenTitle": "Dimensioni o orientamento dello schermo non supportati",
@@ -218,6 +225,18 @@
     "summaryLabel": "Riepilogo round",
     "title": "Sandbox minigiochi",
     "waitingForRound": "In attesa dell'inizio del round",
-    "waitingForRoundHint": "Fai clic su Avvia round per montare la PlayerView interattiva del bot selezionato."
+    "waitingForRoundHint": "Fai clic su Avvia round per montare la PlayerView interattiva del bot selezionato.",
+    "offlineTitle": "Server di gioco live richiesto",
+    "offlineDesc": "La sandbox dei minigiochi richiede una connessione attiva al server di gioco live."
+  },
+  "workspace": {
+    "title": "Accesso all’area di lavoro",
+    "subtitle": "Inserisci il tuo codice di sincronizzazione per accedere ai tuoi quiz e report",
+    "syncCodeLabel": "Codice di sincronizzazione",
+    "syncCodePlaceholder": "Inserisci il codice di sincronizzazione",
+    "pinLabel": "PIN (Opzionale)",
+    "pinPlaceholder": "PIN a 4 cifre",
+    "signingIn": "Accesso in corso...",
+    "signIn": "Accedi"
   }
 }

@@ -5,6 +5,7 @@ import {
   SocketProvider,
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
+import { ManagerApiProvider } from "@razzia/web/features/manager/contexts/manager-api-context"
 import { createRootRoute, Outlet } from "@tanstack/react-router"
 import { useEffect } from "react"
 
@@ -34,7 +35,9 @@ const GameLayout = () => {
 export const Route = createRootRoute({
   component: () => (
     <SocketProvider>
-      <GameLayout />
+      <ManagerApiProvider>
+        <GameLayout />
+      </ManagerApiProvider>
     </SocketProvider>
   ),
   errorComponent: ({ error }) => (

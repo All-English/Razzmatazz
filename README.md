@@ -144,6 +144,133 @@ pnpm start
 
 The application will be available at http://localhost:3000.
 
+### Option C: Static Frontend + Convex + Hosted Socket Server (Optional)
+
+Razzmatazz supports a dual-mode architecture when you want a globally hosted static frontend and cloud-synced library instead of a single local container:
+
+* **Default (Local / Docker Mode):** When `VITE_CONVEX_URL` and `CONVEX_URL` are unset, Razzmatazz runs in self-hosted Local/Docker mode exactly as described in Options A and B.
+* **Cloud / Dual Mode:** When those variables are set, quizzes, folders, trash, reports, and settings live in your own **Convex** deployment (`convex-backend/`), the frontend (`packages/web`) deploys to **Netlify, Cloudflare Pages, Vercel, or any static host**, and `packages/socket` runs as a lightweight stateless container ([`Dockerfile.socket`](Dockerfile.socket)) for live multiplayer rooms and 20 fps mini-games.
+
+> **Privacy Note:** Raw AI API keys entered for Story Import stay strictly in your browser's `localStorage` and are never synced to Convex. Never put secrets in `VITE_*` variables, because Vite inlines them into the public client bundle.
+
+#### 1. Configure Environment Variables
+
+See [`.env.example`](.env.example) for a complete template. Set these variables in each service:
+
+**Static Frontend (`packages/web`):**
+
+| Variable | Required | Description |
+| :--- | :---: | :--- |
+| `VITE_CONVEX_URL` | Yes | Your Convex deployment URL (e.g. `https://<your-deployment>.convex.cloud`). Enables Convex mode in the web app. |
+| `VITE_SOCKET_URL` | Yes | Public URL of your deployed socket server (e.g. `https://razzmatazz-socket.example.com`). |
+| `VITE_APP_DOMAIN` | No | Public origin for PWA deep-linking (e.g. `https://razzmatazz.example.com`). |
+| `VITE_SYNC_COOKIE_NAME` | No | Cookie name used for shared sync state across subdomains (defaults to `razzmatazz_sync`). |
+| `VITE_SYNC_COOKIE_DOMAIN` | No | Parent cookie domain (e.g. `.example.com`). Requires a custom domain (default subdomains like `*.netlify.app`, `*.pages.dev`, and `*.vercel.app` are on the Public Suffix List). |
+
+**Socket Server (Container Host / `packages/socket`):**
+
+| Variable | Required | Description |
+| :--- | :---: | :--- |
+| `CONVEX_URL` | Yes | Your Convex deployment URL (e.g. `https://<your-deployment>.convex.cloud`). Enables Convex mode server-side. |
+| `PORT` | No | Listening port (default `8080` in `Dockerfile.socket`, `3001` when run directly; injected automatically by most platforms). |
+| `ALLOWED_ORIGINS` | Yes | Comma-separated allowed browser origins or wildcard patterns (e.g. `https://your-site.example.com,https://*.example.com,https://my-app-*.netlify.app`). |
+
+#### 2. Deploy the Convex Backend
+
+Follow [`convex-backend/README.md`](convex-backend/README.md) — it covers both creating a **standalone** Convex project and dropping the snippets into an **existing** Sync-Code Convex backend. Copy the resulting `https://<your-deployment>.convex.cloud` URL into both your static frontend (`VITE_CONVEX_URL`) and the socket server (`CONVEX_URL`).
+
+#### 3. Deploy the Static Frontend
+
+Connect this repository to **Netlify, Cloudflare Pages, Vercel, or any static host** using these settings:
+
+* **Build command:** `pnpm --filter @razzia/web build`
+* **Publish / output directory:** `packages/web/dist`
+* **Node version:** `22`
+* **SPA fallback:** Rewrite `/*` → `/index.html` with status `200`
+* **Build environment variables:** Add the `VITE_*` variables from Step 1 (and trigger a rebuild after changing them)
+
+A root [`netlify.toml`](netlify.toml) is included for automatic Netlify configuration (including SPA fallback and cache headers for `/assets/*`, `/index.html`, and `/sw.js`); Cloudflare Pages, Vercel, and other static hosts use the same build, publish, and SPA settings above.
+
+#### 4. Deploy the Socket Server (`Dockerfile.socket`)
+
+**Works on any container or Node host:**
+* Platform-agnostic container ([`Dockerfile.socket`](Dockerfile.socket)) listening on `0.0.0.0:$PORT` (default `8080`) with `GET /health` → `200 OK`.
+* Requires `CONVEX_URL` and `ALLOWED_ORIGINS` environment variables.
+* **Important:** Keep scaled to **1 instance** so all players entering a Game PIN connect to the same in-memory game room.
+
+##### Google Cloud Run
+
+Because the repo root also has `./Dockerfile` (the full all-in-one image), `gcloud run deploy --source .` would build the wrong container (and neither `gcloud run deploy` nor `gcloud builds submit` accepts a `--dockerfile` flag). Build `Dockerfile.socket` first, push to Artifact Registry, then deploy by `--image`:
+
+```bash
+PROJECT_ID="<your-gcp-project-id>"
+REGION="asia-northeast3" # Seoul — or any preferred Cloud Run region
+IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/razzmatazz/razzmatazz-socket:latest"
+
+docker build -f Dockerfile.socket -t "$IMAGE" .
+docker push "$IMAGE"
+
+gcloud run deploy razzmatazz-socket \
+  --image="$IMAGE" \
+  --region="$REGION" \
+  --max-instances=1 \
+  --timeout=3600 \
+  --allow-unauthenticated \
+  --set-env-vars="CONVEX_URL=https://<your-deployment>.convex.cloud,ALLOWED_ORIGINS=https://your-site.example.com"
+```
+
+* `--max-instances=1` keeps all lobbies and 20 fps mini-game loops on one instance; `--timeout=3600` extends WebSockets up to 60 minutes.
+* If your GCP organization enforces **Domain Restricted Sharing** (blocking `allUsers` on `roles/run.invoker`), replace `--allow-unauthenticated` with `--no-invoker-iam-check`.
+
+<details>
+<summary><b>Build via Cloud Build (<code>cloudbuild.yaml</code>) instead of local Docker</b></summary>
+
+Create a temporary `cloudbuild.yaml`:
+
+```yaml
+steps:
+  - name: "gcr.io/cloud-builders/docker"
+    args: ["build", "-f", "Dockerfile.socket", "-t", "${_IMAGE}", "."]
+images:
+  - "${_IMAGE}"
+```
+
+Submit the build and deploy the image:
+
+```bash
+gcloud builds submit --config=cloudbuild.yaml --substitutions="_IMAGE=${IMAGE}" .
+
+gcloud run deploy razzmatazz-socket \
+  --image="$IMAGE" \
+  --region="$REGION" \
+  --max-instances=1 \
+  --timeout=3600 \
+  --allow-unauthenticated \
+  --set-env-vars="CONVEX_URL=https://<your-deployment>.convex.cloud,ALLOWED_ORIGINS=https://your-site.example.com"
+```
+
+</details>
+
+##### Other Hosts
+
+* **Fly.io:**
+  ```bash
+  fly launch --dockerfile Dockerfile.socket --no-deploy
+  fly secrets set CONVEX_URL="https://<your-deployment>.convex.cloud" ALLOWED_ORIGINS="https://your-site.example.com"
+  fly deploy --ha=false # single machine
+  ```
+* **Railway / Render:** Connect your repo, set the Dockerfile path to `Dockerfile.socket` (or build/start `@razzia/socket`), set `CONVEX_URL` and `ALLOWED_ORIGINS`, keep **1 instance**, and copy the public URL into your frontend's `VITE_SOCKET_URL`.
+* **Your own Docker server / homelab:**
+  ```bash
+  docker build -f Dockerfile.socket -t razzmatazz-socket .
+  docker run -d --name razzmatazz-socket --restart unless-stopped \
+    -p 3001:8080 \
+    -e CONVEX_URL="https://<your-deployment>.convex.cloud" \
+    -e ALLOWED_ORIGINS="https://your-site.example.com" \
+    razzmatazz-socket
+  ```
+  Expose port `3001` over HTTPS/WSS using Nginx, Caddy, or a Cloudflare Tunnel, then set `VITE_SOCKET_URL` on your static host.
+
 ## How to Play
 
 Once you have Razzmatazz running (either via Docker or Node.js):

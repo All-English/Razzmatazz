@@ -1,4 +1,5 @@
 import * as AlertDialog from "@radix-ui/react-alert-dialog"
+import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import type { QuestionWithId } from "@razzia/web/features/quizz/contexts/quizz-editor-context"
 import {
   autoGenerateChunks,
@@ -6,7 +7,7 @@ import {
   splitIntoSentences,
 } from "@razzia/web/features/quizz/utils/chunks"
 import { BookOpen, X } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 import { v7 as uuid } from "uuid"
@@ -96,6 +97,10 @@ const fetchWithRetry = async (
 
 const StoryImportModal = ({ onImport }: Props) => {
   const { t, i18n } = useTranslation()
+  const { settings, updateSettings } = useManagerApi()
+  const lastSyncedProviderRef = useRef<string | undefined>(undefined)
+  const lastSyncedOpenaiModelRef = useRef<string | undefined>(undefined)
+  const lastSyncedGeminiModelRef = useRef<string | undefined>(undefined)
   const [open, setOpen] = useState(false)
   const [text, setText] = useState("")
 
@@ -187,14 +192,50 @@ const StoryImportModal = ({ onImport }: Props) => {
   )
   const [isTestingKey, setIsTestingKey] = useState(false)
 
-  // LocalStorage Helper setters
+  // Hydrate non-secret AI preferences from workspace settings. API keys stay strictly local.
+  useEffect(() => {
+    if (
+      settings?.aiProvider &&
+      settings.aiProvider !== lastSyncedProviderRef.current
+    ) {
+      lastSyncedProviderRef.current = settings.aiProvider
+      setProvider(settings.aiProvider)
+      localStorage.setItem("razzia_ai_provider", settings.aiProvider)
+    }
+  }, [settings?.aiProvider])
+
+  useEffect(() => {
+    if (
+      settings?.aiModelOpenai &&
+      settings.aiModelOpenai !== lastSyncedOpenaiModelRef.current
+    ) {
+      lastSyncedOpenaiModelRef.current = settings.aiModelOpenai
+      setSelectedOpenaiModel(settings.aiModelOpenai)
+      localStorage.setItem("razzia_openai_model", settings.aiModelOpenai)
+    }
+  }, [settings?.aiModelOpenai])
+
+  useEffect(() => {
+    if (
+      settings?.aiModelGemini &&
+      settings.aiModelGemini !== lastSyncedGeminiModelRef.current
+    ) {
+      lastSyncedGeminiModelRef.current = settings.aiModelGemini
+      setSelectedGeminiModel(settings.aiModelGemini)
+      localStorage.setItem("razzia_gemini_model", settings.aiModelGemini)
+    }
+  }, [settings?.aiModelGemini])
+
+  // LocalStorage Helper setters (API keys stay strictly in browser localStorage)
   const updateUseAi = (val: boolean) => {
     setUseAi(val)
     localStorage.setItem("razzia_ai_enabled", String(val))
   }
   const updateProvider = (val: "chatgpt" | "gemini") => {
+    lastSyncedProviderRef.current = val
     setProvider(val)
     localStorage.setItem("razzia_ai_provider", val)
+    void updateSettings({ aiProvider: val })
   }
   const updateOpenAiKey = (val: string) => {
     setOpenAiKey(val)
@@ -213,12 +254,16 @@ const StoryImportModal = ({ onImport }: Props) => {
     localStorage.removeItem("razzia_gemini_test_error")
   }
   const updateSelectedOpenaiModel = (val: string) => {
+    lastSyncedOpenaiModelRef.current = val
     setSelectedOpenaiModel(val)
     localStorage.setItem("razzia_openai_model", val)
+    void updateSettings({ aiModelOpenai: val })
   }
   const updateSelectedGeminiModel = (val: string) => {
+    lastSyncedGeminiModelRef.current = val
     setSelectedGeminiModel(val)
     localStorage.setItem("razzia_gemini_model", val)
+    void updateSettings({ aiModelGemini: val })
   }
 
   // Auto-detection logic checking for Hangul characters

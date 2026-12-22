@@ -147,7 +147,14 @@
       "system": "システムに従う",
       "light": "ライト",
       "dark": "ダーク"
-    }
+    },
+    "storageMode": "保存モード",
+    "localServer": "ローカルサーバー",
+    "convexWorkspace": "Convex ワークスペース",
+    "workspaceCode": "ワークスペース",
+    "gameServerConnection": "ライブゲームサーバー",
+    "authenticating": "認証中...",
+    "offline": "オフライン"
   },
   "editor": {
     "unsupportedScreenTitle": "非対応の画面サイズまたは向き",
@@ -218,6 +225,18 @@
     "summaryLabel": "ラウンド概要",
     "title": "ミニゲーム・サンドボックス",
     "waitingForRound": "ラウンド開始待ち",
-    "waitingForRoundHint": "「ラウンド開始」をクリックして、選択したボットの PlayerView を表示してください。"
+    "waitingForRoundHint": "「ラウンド開始」をクリックして、選択したボットの PlayerView を表示してください。",
+    "offlineTitle": "ライブゲームサーバーが必要です",
+    "offlineDesc": "ミニゲームサンドボックスを使用するにはライブゲームサーバーへの接続が必要です。"
+  },
+  "workspace": {
+    "title": "ワークスペースにサインイン",
+    "subtitle": "クイズとレポートにアクセスするには同期コードを入力してください",
+    "syncCodeLabel": "同期コード",
+    "syncCodePlaceholder": "同期コードを入力",
+    "pinLabel": "PIN（任意）",
+    "pinPlaceholder": "4桁のPIN",
+    "signingIn": "サインイン中...",
+    "signIn": "サインイン"
   }
 }

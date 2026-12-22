@@ -8,24 +8,23 @@ import {
 } from "@razzia/web/features/game/contexts/socket-context"
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
 import Configurations from "@razzia/web/features/manager/components/configurations"
-import { createFileRoute, useNavigate, Navigate } from "@tanstack/react-router"
+import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
+import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router"
 import { useEffect, useRef } from "react"
 
 const ManagerConfigPage = () => {
   const { socket, isConnected, hasConnected } = useSocket()
-  const {
-    setGameId,
-    setStatus,
-    setConfig,
-    config,
-    setInviteCode,
-    setActiveQuizzId,
-    reset,
-  } = useManagerStore()
+  const { mode, authStatus, config } = useManagerApi()
+  const { setGameId, setStatus, setInviteCode, setActiveQuizzId, reset } =
+    useManagerStore()
   const navigate = useNavigate()
   const wasDisconnectedRef = useRef(false)
 
   useEffect(() => {
+    if (mode !== "local") {
+      return
+    }
+
     if (!isConnected) {
       wasDisconnectedRef.current = true
 
@@ -39,13 +38,13 @@ const ManagerConfigPage = () => {
         socket.emit(EVENTS.MANAGER.GET_CONFIG)
       }
     }
-  }, [isConnected, config, socket])
-
-  useEvent(EVENTS.MANAGER.CONFIG, (data) => {
-    setConfig(data)
-  })
+  }, [mode, isConnected, config, socket])
 
   useEvent(EVENTS.MANAGER.UNAUTHORIZED, () => {
+    if (mode !== "local") {
+      return
+    }
+
     reset()
     navigate({ to: "/manager" })
   })
@@ -60,6 +59,30 @@ const ManagerConfigPage = () => {
     })
     navigate({ to: "/party/manager/$gameId", params: { gameId } })
   })
+
+  if (mode === "convex") {
+    if (authStatus === "loading") {
+      return (
+        <Background>
+          <Loader className="h-23" />
+        </Background>
+      )
+    }
+
+    if (authStatus === "unauthenticated") {
+      return <Navigate to="/manager" />
+    }
+
+    if (!config) {
+      return (
+        <Background>
+          <Loader className="h-23" />
+        </Background>
+      )
+    }
+
+    return <Configurations data={config} />
+  }
 
   if (!isConnected && !hasConnected) {
     return (

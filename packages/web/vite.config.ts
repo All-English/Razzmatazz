@@ -9,6 +9,41 @@ import { version } from "../../package.json"
 const fromHere = (relative: string) =>
   fileURLToPath(new URL(relative, import.meta.url))
 
+const getScopeExtensions = () => {
+  const rawDomain = (
+    process.env.VITE_APP_DOMAIN ||
+    process.env.APP_DOMAIN ||
+    ""
+  ).trim()
+
+  if (rawDomain) {
+    const normalizedUrl = /^https?:\/\//i.test(rawDomain)
+      ? rawDomain
+      : `https://${rawDomain}`
+    const parsed = new URL(normalizedUrl)
+    const origin = `${parsed.protocol}//${parsed.host}`
+    const wildcardOrigin = `${parsed.protocol}//*.${parsed.host}`
+
+    return [{ origin }, { origin: wildcardOrigin }]
+  }
+
+  const isStaticHostBuild =
+    process.env.NETLIFY === "true" ||
+    Boolean(process.env.VERCEL) ||
+    Boolean(process.env.CF_PAGES)
+
+  if (isStaticHostBuild) {
+    return undefined
+  }
+
+  return [
+    { origin: "https://__RAZZIA_APP_DOMAIN__" },
+    { origin: "https://*.__RAZZIA_APP_DOMAIN__" },
+  ]
+}
+
+const scopeExtensions = getScopeExtensions()
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(version),
@@ -35,10 +70,7 @@ export default defineConfig({
         orientation: "any",
         start_url: "/",
         scope: "/",
-        scope_extensions: [
-          { origin: "https://__RAZZIA_APP_DOMAIN__" },
-          { origin: "https://*.__RAZZIA_APP_DOMAIN__" },
-        ],
+        ...(scopeExtensions ? { scope_extensions: scopeExtensions } : {}),
         icons: [
           {
             src: "pwa-64x64.png",

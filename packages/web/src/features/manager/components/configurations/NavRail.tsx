@@ -1,6 +1,4 @@
-import { useManagerStore } from "@razzia/web/features/game/stores/manager"
-import { EVENTS } from "@razzia/common/constants"
-import { useSocket } from "@razzia/web/features/game/contexts/socket-context"
+import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import { useNavigate } from "@tanstack/react-router"
 import {
   BarChart3,
@@ -20,13 +18,11 @@ interface Props {
 
 const NavRail = ({ activeSection, onSectionChange }: Props) => {
   const { t } = useTranslation()
-  const { reset } = useManagerStore()
-  const { socket } = useSocket()
+  const { signOut } = useManagerApi()
   const navigate = useNavigate()
 
   const handleLogout = () => {
-    socket.emit(EVENTS.MANAGER.LOGOUT)
-    reset()
+    signOut()
   }
 
   const items = [

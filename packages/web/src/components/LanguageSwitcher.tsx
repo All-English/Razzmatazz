@@ -12,14 +12,21 @@ const LANGUAGES = [
   { code: "ko", label: "한국어" },
 ]
 
-const LanguageSwitcher = () => {
+interface Props {
+  onLanguageChange?: (_lang: string) => void
+}
+
+const LanguageSwitcher = ({ onLanguageChange }: Props) => {
   const { i18n } = useTranslation()
   const normalizedLanguage = i18n.language.slice(0, 2)
 
   return (
     <Select.Root
       value={normalizedLanguage}
-      onValueChange={(lang) => i18n.changeLanguage(lang)}
+      onValueChange={(lang) => {
+        void i18n.changeLanguage(lang)
+        onLanguageChange?.(lang)
+      }}
     >
       <Select.Trigger className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm font-semibold text-gray-600 hover:border-gray-300 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700">
         <Globe className="size-4 text-gray-500 dark:text-zinc-400" />
