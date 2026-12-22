@@ -644,6 +644,23 @@ const getMapPalette = (mapId: string): MapPalette =>
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value))
 
+const blendHexColor = (hexA: string, hexB: string, t: number): string => {
+  const k = clamp(t, 0, 1)
+  const cleanA = hexA.replace("#", "")
+  const cleanB = hexB.replace("#", "")
+  const rA = Number.parseInt(cleanA.slice(0, 2), 16)
+  const gA = Number.parseInt(cleanA.slice(2, 4), 16)
+  const bA = Number.parseInt(cleanA.slice(4, 6), 16)
+  const rB = Number.parseInt(cleanB.slice(0, 2), 16)
+  const gB = Number.parseInt(cleanB.slice(2, 4), 16)
+  const bB = Number.parseInt(cleanB.slice(4, 6), 16)
+  const r = Math.round(rA + (rB - rA) * k)
+  const g = Math.round(gA + (gB - gA) * k)
+  const b = Math.round(bA + (bB - bA) * k)
+
+  return `rgb(${r}, ${g}, ${b})`
+}
+
 const seededRand = (seed: number): number => {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453
 
@@ -1462,9 +1479,20 @@ const drawLavaPitTile = (
     timeSec: number
     index: number
     phaseElapsed: number
+    showMeltFinish?: boolean
   },
 ): void => {
-  const { x, y, w, h, palette, timeSec, index, phaseElapsed } = opts
+  const {
+    x,
+    y,
+    w,
+    h,
+    palette,
+    timeSec,
+    index,
+    phaseElapsed,
+    showMeltFinish = false,
+  } = opts
   ctx.save()
   ctx.beginPath()
   ctx.roundRect(x, y, w, h, 8)
@@ -1514,188 +1542,140 @@ const drawLavaPitTile = (
     ctx.fill()
   }
 
-  // Brief crumbling stone chunks right after drop begins
-  if (phaseElapsed < 0.3) {
-    const shrink = 1 - phaseElapsed / 0.3
-    ctx.fillStyle = palette.stoneTop
-    ctx.globalAlpha = shrink * 0.85
+  // Smooth final melting core fade when drop starts
+  if (showMeltFinish && phaseElapsed < 0.18) {
+    const t = clamp(phaseElapsed / 0.18, 0, 1)
+    const fade = 1 - t
+    const scale = 0.21 * fade
+    const sw = w * scale
+    const sh = h * scale
+    const sx = x + (w - sw) / 2
+    const sy = y + (h - sh) / 2
+    const coreRadius = Math.min(6, sw * 0.3, sh * 0.3)
 
-    for (let k = 0; k < 4; k += 1) {
-      const cw = 26 * shrink
-      const ch = 18 * shrink
-      const cx =
-        x + 16 + (k % 2) * (w - 50) + (1 - shrink) * (k % 2 === 0 ? 12 : -12)
-      const cy = y + 14 + Math.floor(k / 2) * (h - 42) + (1 - shrink) * 14
-      ctx.fillRect(cx, cy, cw, ch)
-    }
+    ctx.globalAlpha = fade * 0.85
+    ctx.strokeStyle = "#fef08a"
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.roundRect(sx - 1.5, sy - 1.5, sw + 3, sh + 3, coreRadius)
+    ctx.stroke()
+
+    ctx.fillStyle = blendHexColor(palette.stoneTop, "#fb923c", 0.55)
+    ctx.beginPath()
+    ctx.roundRect(sx, sy, sw, sh, coreRadius)
+    ctx.fill()
   }
 
   ctx.restore()
 }
 
-const traceSpiderwebCracks = (
+const drawMeltingWarningTile = (
   ctx: CanvasRenderingContext2D,
   opts: {
-    hubX: number
-    hubY: number
-    x: number
-    y: number
+    baseX: number
+    baseY: number
     w: number
     h: number
     index: number
-  },
-): void => {
-  const { hubX, hubY, x, y, w, h, index } = opts
-  const branchCount = 5 + (index % 2)
-  const reachX = w * 0.56
-  const reachY = h * 0.56
-
-  ctx.beginPath()
-
-  for (let b = 0; b < branchCount; b += 1) {
-    const baseAngle =
-      (Math.PI * 2 * b) / branchCount +
-      (seededRand(index * 11 + b) - 0.5) * 0.48
-    const lenRatio = 0.72 + seededRand(index * 17 + b * 3) * 0.34
-    const p1x = clamp(
-      hubX + Math.cos(baseAngle) * reachX * 0.38,
-      x + 4,
-      x + w - 4,
-    )
-    const p1y = clamp(
-      hubY + Math.sin(baseAngle) * reachY * 0.38,
-      y + 4,
-      y + h - 4,
-    )
-    const kinkAngle = baseAngle + (seededRand(index * 23 + b * 7) - 0.5) * 0.72
-    const p2x = clamp(
-      p1x + Math.cos(kinkAngle) * reachX * 0.36 * lenRatio,
-      x + 3,
-      x + w - 3,
-    )
-    const p2y = clamp(
-      p1y + Math.sin(kinkAngle) * reachY * 0.36 * lenRatio,
-      y + 3,
-      y + h - 3,
-    )
-    const tipAngle = kinkAngle + (seededRand(index * 31 + b * 5) - 0.5) * 0.6
-    const p3x = clamp(
-      p2x + Math.cos(tipAngle) * reachX * 0.32 * lenRatio,
-      x + 2,
-      x + w - 2,
-    )
-    const p3y = clamp(
-      p2y + Math.sin(tipAngle) * reachY * 0.32 * lenRatio,
-      y + 2,
-      y + h - 2,
-    )
-
-    ctx.moveTo(hubX, hubY)
-    ctx.lineTo(p1x, p1y)
-    ctx.lineTo(p2x, p2y)
-    ctx.lineTo(p3x, p3y)
-
-    if (b % 2 === 0 || seededRand(index * 13 + b) > 0.42) {
-      const forkAngle =
-        kinkAngle + (b % 2 === 0 ? 0.62 : -0.62) * (0.75 + seededRand(b) * 0.4)
-      const fx = clamp(
-        p2x + Math.cos(forkAngle) * reachX * 0.28,
-        x + 2,
-        x + w - 2,
-      )
-      const fy = clamp(
-        p2y + Math.sin(forkAngle) * reachY * 0.28,
-        y + 2,
-        y + h - 2,
-      )
-      ctx.moveTo(p2x, p2y)
-      ctx.lineTo(fx, fy)
-    }
-  }
-}
-
-const drawHazardOverlay = (
-  ctx: CanvasRenderingContext2D,
-  opts: {
-    x: number
-    y: number
-    w: number
-    h: number
-    index: number
-    progress: number
+    topColor: string
+    palette: MapPalette
+    warnProgress: number
     timeSec: number
   },
 ): void => {
-  const { x, y, w, h, index, progress, timeSec } = opts
-  const heat = clamp(1 - progress, 0, 1)
+  const {
+    baseX,
+    baseY,
+    w,
+    h,
+    index,
+    topColor,
+    palette,
+    warnProgress,
+    timeSec,
+  } = opts
+  const heat = clamp(1 - warnProgress, 0, 1)
   const pulse = 0.5 + 0.5 * Math.sin(timeSec * (8 + heat * 18) + index)
-  const hubX = x + w * (0.34 + seededRand(index * 3.7) * 0.32)
-  const hubY = y + h * (0.34 + seededRand(index * 5.3 + 2) * 0.32)
+  const melt = heat * heat * heat * 0.72 + heat * 0.22
+  const scale = Math.max(0.16, 1 - melt * 0.84)
+  const jitterAmp = (0.8 + heat * 1.9) * 0.45
+  const jitterX = Math.sin(timeSec * (32 + heat * 22) + index * 2.1) * jitterAmp
+  const jitterY =
+    Math.cos(timeSec * (28 + heat * 18) + index * 3.4) * (jitterAmp * 0.65)
+  const sw = w * scale
+  const sh = h * scale
+  const sx = baseX + (w - sw) / 2 + jitterX
+  const sy = baseY + (h - sh) / 2 + jitterY
+  const bevelH = Math.max(2, 10 * scale)
+  const topH = Math.max(2, sh - bevelH)
+  const radius = Math.min(7, sw * 0.3, sh * 0.3)
 
+  // Underlying boiling magma creeping inward from all four borders
+  drawLavaPitTile(ctx, {
+    x: baseX,
+    y: baseY,
+    w,
+    h,
+    palette,
+    timeSec,
+    index,
+    phaseElapsed: 0,
+    showMeltFinish: false,
+  })
+
+  // Pulsing molten halo hugging the shrinking stone slab
   ctx.save()
+  ctx.strokeStyle = pulse > 0.45 ? "#fef08a" : "#fb923c"
+  ctx.lineWidth = 5 + heat * 3
+  ctx.globalAlpha = 0.75 + pulse * 0.25
   ctx.beginPath()
-  ctx.roundRect(x, y, w, h, 8)
-  ctx.clip()
-
-  // Warm molten heat tint intensifying toward drop
-  ctx.fillStyle = `rgba(234, 88, 12, ${0.14 + heat * 0.42 + pulse * 0.08})`
-  ctx.fillRect(x, y, w, h)
-
-  // Molten seepage rim glowing inward along edges
-  ctx.strokeStyle = `rgba(249, 115, 22, ${0.42 + heat * 0.38})`
-  ctx.lineWidth = 10 + heat * 4
-  ctx.strokeRect(x, y, w, h)
-
-  // Two-pass glowing spiderweb molten fissures
-  ctx.lineCap = "round"
-  ctx.lineJoin = "round"
-  traceSpiderwebCracks(ctx, { hubX, hubY, x, y, w, h, index })
-  ctx.strokeStyle = heat > 0.65 ? "#ef4444" : "#f97316"
-  ctx.lineWidth = 4 + heat * 5
-  ctx.globalAlpha = 0.72 + pulse * 0.22
+  ctx.roundRect(sx - 2, sy - 2, sw + 4, sh + 4, Math.min(8, radius + 1))
   ctx.stroke()
-
-  ctx.strokeStyle = heat > 0.55 ? "#fef9c3" : "#fde047"
-  ctx.lineWidth = 1.6 + heat * 2.6
-  ctx.globalAlpha = 0.85 + pulse * 0.15
-  ctx.stroke()
-
-  // Glowing fracture core hotspot
-  ctx.beginPath()
-  ctx.arc(hubX, hubY, 3.5 + heat * 4.5 + pulse * 1.4, 0, Math.PI * 2)
-  ctx.fillStyle = "#fef9c3"
-  ctx.globalAlpha = 0.75 + heat * 0.25
-  ctx.fill()
   ctx.restore()
 
-  // Crisp glowing outer molten border
+  // Shrinking 3D stone slab warming toward orange
+  const bevelDrop = Math.min(bevelH, sh * 0.4)
+
   ctx.save()
-  ctx.strokeStyle = heat > 0.62 && pulse > 0.45 ? "#fde047" : "#fb923c"
-  ctx.lineWidth = 3 + heat * 2
+  ctx.fillStyle = palette.stoneBevel
   ctx.beginPath()
-  ctx.roundRect(x + 1.5, y + 1.5, w - 3, h - 3, 7)
-  ctx.stroke()
+  ctx.roundRect(
+    sx,
+    sy + bevelDrop,
+    sw,
+    Math.max(2, sh - bevelDrop * 0.4),
+    radius,
+  )
+  ctx.fill()
 
-  // Rising ember sparks drifting upward out of the cracks
-  const sparkCount = 5
+  ctx.fillStyle = blendHexColor(topColor, "#fb923c", heat * 0.35)
+  ctx.beginPath()
+  ctx.roundRect(sx, sy, sw, topH, radius)
+  ctx.fill()
 
-  for (let k = 0; k < sparkCount; k += 1) {
-    const cycle =
-      (timeSec * (0.95 + heat * 0.85 + seededRand(index + k) * 0.4) +
-        k * 0.27 +
-        seededRand(index * 4 + k)) %
-      1
-    const baseSparkX = x + 16 + seededRand(index * 9 + k * 2) * (w - 32)
-    const baseSparkY = y + 14 + seededRand(index * 7 + k * 3) * (h - 26)
-    const sx = baseSparkX + Math.sin(timeSec * 6 + k * 2.1 + index) * 7
-    const sy = baseSparkY - cycle * (20 + heat * 16)
-    const r = (1.6 + seededRand(k + index * 5) * 1.8) * (1 - cycle * 0.55)
+  if (sw > 22) {
+    const inset = Math.min(9, sw * 0.2)
 
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.18)"
+    ctx.lineWidth = 2
     ctx.beginPath()
-    ctx.arc(sx, sy, Math.max(0.8, r), 0, Math.PI * 2)
-    ctx.fillStyle = k % 2 === 0 ? "#fde047" : "#fb923c"
-    ctx.globalAlpha = (1 - cycle) * (0.65 + heat * 0.35)
-    ctx.fill()
+    ctx.moveTo(sx + inset, sy + 2)
+    ctx.lineTo(sx + sw - inset, sy + 2)
+    ctx.stroke()
+  }
+
+  if (sw > 40 && topH > 28 && seededRand(index * 4.3 + 1) > 0.35) {
+    const cx = sx + sw * 0.24 + seededRand(index * 2.7) * (sw * 0.22)
+    const cy = sy + topH * 0.25 + seededRand(index * 5.9) * (topH * 0.28)
+
+    ctx.strokeStyle = palette.stoneCrack
+    ctx.lineWidth = 1.8
+    ctx.lineCap = "round"
+    ctx.beginPath()
+    ctx.moveTo(cx, cy)
+    ctx.lineTo(cx + sw * 0.12, cy + topH * 0.12)
+    ctx.lineTo(cx + sw * 0.19, cy + topH * 0.04)
+    ctx.stroke()
   }
 
   ctx.restore()
@@ -1733,24 +1713,34 @@ const drawArenaTile = (
       timeSec,
       index,
       phaseElapsed,
+      showMeltFinish: true,
     })
 
     return
   }
 
-  const warnDur = Math.max(0.05, frame.phaseDuration)
-  const warnProgress = isWarning
-    ? clamp(frame.phaseTimeLeft / warnDur, 0, 1)
-    : 1
-  const warnHeat = clamp(1 - warnProgress, 0, 1)
-  const jitterAmp = 1.2 + warnHeat * 2.2
-  const jitterX = isWarning
-    ? Math.sin(timeSec * (34 + warnHeat * 24) + index * 2.1) * jitterAmp
-    : 0
-  const jitterY = isWarning
-    ? Math.cos(timeSec * (30 + warnHeat * 20) + index * 3.4) *
-      (jitterAmp * 0.65)
-    : 0
+  const topColor =
+    (row + col) % 2 === 0 ? palette.stoneTop : palette.stoneTopAlt
+
+  if (isWarning) {
+    const warnDur = Math.max(0.05, frame.phaseDuration)
+    const warnProgress = clamp(frame.phaseTimeLeft / warnDur, 0, 1)
+
+    drawMeltingWarningTile(ctx, {
+      baseX,
+      baseY,
+      w,
+      h,
+      index,
+      topColor,
+      palette,
+      warnProgress,
+      timeSec,
+    })
+
+    return
+  }
+
   const popScale =
     frame.phase === "scramble" && wasLava && phaseElapsed < 0.22
       ? 0.88 + (phaseElapsed / 0.22) * 0.12
@@ -1765,36 +1755,32 @@ const drawArenaTile = (
     ctx.translate(-cx, -cy)
   }
 
-  const x = baseX + jitterX
-  const y = baseY + jitterY
   const bevelH = 10
 
   // Lower stone bevel face
   ctx.fillStyle = palette.stoneBevel
   ctx.beginPath()
-  ctx.roundRect(x, y + 4, w, h - 2, 8)
+  ctx.roundRect(baseX, baseY + 4, w, h - 2, 8)
   ctx.fill()
 
   // Main top stone face
-  const topColor =
-    (row + col) % 2 === 0 ? palette.stoneTop : palette.stoneTopAlt
   ctx.fillStyle = topColor
   ctx.beginPath()
-  ctx.roundRect(x, y, w, h - bevelH, 8)
+  ctx.roundRect(baseX, baseY, w, h - bevelH, 8)
   ctx.fill()
 
   // Top edge specular highlight
   ctx.strokeStyle = "rgba(255, 255, 255, 0.16)"
   ctx.lineWidth = 2
   ctx.beginPath()
-  ctx.moveTo(x + 10, y + 2)
-  ctx.lineTo(x + w - 10, y + 2)
+  ctx.moveTo(baseX + 10, baseY + 2)
+  ctx.lineTo(baseX + w - 10, baseY + 2)
   ctx.stroke()
 
   // Subtle deterministic stone cracks
   if (seededRand(index * 4.3 + 1) > 0.35) {
-    const sx = x + 18 + seededRand(index * 2.7) * (w - 42)
-    const sy = y + 14 + seededRand(index * 5.9) * (h - 46)
+    const sx = baseX + 18 + seededRand(index * 2.7) * (w - 42)
+    const sy = baseY + 14 + seededRand(index * 5.9) * (h - 46)
     ctx.strokeStyle = palette.stoneCrack
     ctx.lineWidth = 2
     ctx.lineCap = "round"
@@ -1803,18 +1789,6 @@ const drawArenaTile = (
     ctx.lineTo(sx + 13, sy + 7)
     ctx.lineTo(sx + 21, sy + 2)
     ctx.stroke()
-  }
-
-  if (isWarning) {
-    drawHazardOverlay(ctx, {
-      x,
-      y,
-      w,
-      h: h - bevelH,
-      index,
-      progress: warnProgress,
-      timeSec,
-    })
   }
 
   ctx.restore()
