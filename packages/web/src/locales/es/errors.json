@@ -28,7 +28,9 @@
     "invalidWorkspacePin": "PIN del espacio de trabajo no válido",
     "forbiddenOrigin": "Este dominio no está autorizado para este espacio de trabajo",
     "hostOffline": "El servidor de juego en vivo está desconectado. Espera a que se reconecte antes de iniciar una partida.",
-    "failedToVerifyWorkspace": "No se pudo verificar el espacio de trabajo"
+    "failedToVerifyWorkspace": "No se pudo verificar el espacio de trabajo",
+    "workspaceAlreadyTaken": "Este código de sincronización ya está en uso",
+    "failedToCreateWorkspace": "No se pudo crear el espacio de trabajo"
   },
   "notFound": {
     "back": "Volver al inicio",

@@ -28,7 +28,9 @@
     "invalidWorkspacePin": "ワークスペースのPINが無効です",
     "forbiddenOrigin": "このドメインはこのワークスペースで許可されていません",
     "hostOffline": "ライブゲームサーバーがオフラインです。再接続されてからゲームをホストしてください。",
-    "failedToVerifyWorkspace": "ワークスペースの確認に失敗しました"
+    "failedToVerifyWorkspace": "ワークスペースの確認に失敗しました",
+    "workspaceAlreadyTaken": "この同期コードは既に使用されています",
+    "failedToCreateWorkspace": "ワークスペースの作成に失敗しました"
   },
   "notFound": {
     "back": "ホームに戻る",

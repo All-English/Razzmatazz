@@ -28,7 +28,9 @@
     "invalidWorkspacePin": "Invalid workspace PIN",
     "forbiddenOrigin": "This domain is not authorized for this workspace",
     "hostOffline": "Live game server is offline. Please wait for it to reconnect before hosting.",
-    "failedToVerifyWorkspace": "Failed to verify workspace"
+    "failedToVerifyWorkspace": "Failed to verify workspace",
+    "workspaceAlreadyTaken": "This sync code is already taken",
+    "failedToCreateWorkspace": "Failed to create workspace"
   },
   "notFound": {
     "back": "Go back home",

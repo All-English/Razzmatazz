@@ -154,7 +154,12 @@
     "workspaceCode": "ワークスペース",
     "gameServerConnection": "ライブゲームサーバー",
     "authenticating": "認証中...",
-    "offline": "オフライン"
+    "offline": "オフライン",
+    "workspaceCardTitle": "クラウドワークスペース",
+    "workspaceCardSubtitle": "別の同期コードに切り替えるか、新規作成またはサインアウトできます",
+    "switchWorkspace": "切替 / 新規作成",
+    "cancelSwitch": "キャンセル",
+    "signOut": "サインアウト"
   },
   "editor": {
     "unsupportedScreenTitle": "非対応の画面サイズまたは向き",
@@ -232,11 +237,20 @@
   "workspace": {
     "title": "ワークスペースにサインイン",
     "subtitle": "クイズとレポートにアクセスするには同期コードを入力してください",
+    "createTitle": "新規ワークスペース作成",
+    "createSubtitle": "クラウドにクイズを保存する同期コードを設定してください",
+    "tabSignIn": "サインイン",
+    "tabCreate": "新規作成",
     "syncCodeLabel": "同期コード",
     "syncCodePlaceholder": "同期コードを入力",
     "pinLabel": "PIN（任意）",
     "pinPlaceholder": "4桁のPIN",
+    "pinHint": "ワークスペースを保護する任意の4桁のPIN",
     "signingIn": "サインイン中...",
-    "signIn": "サインイン"
+    "signIn": "サインイン",
+    "creating": "作成中...",
+    "createAction": "ワークスペースを作成",
+    "created": "ワークスペースを作成してサインインしました",
+    "switched": "ワークスペースを切り替えました"
   }
 }

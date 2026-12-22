@@ -38,7 +38,7 @@ Here are the key improvements and additions in Razzmatazz:
 
 ### Core Gameplay & Formats
 * **Scrambled Sentence Builder**: Instead of traditional multiple-choice questions, Razzmatazz is custom-built for language reconstruction. Players click or tap scrambled word chunks in sequence to build sentences.
-* **Practice Mode**: A relaxed, untimed study configuration. Timer countdowns are lifted so students can build sentences at their own pace, checking answers as they go.
+* **Practice Mode**: A relaxed, self-paced study mode with an optional soft session timer so students can build sentences at their own pace and check answers as they go.
 * **Versus Mode**: A competitive multiplayer game mode. Students race against each other in real-time to build sentences, tracking points and streaks.
 * **Classroom Mini-Games**: Interactive, equal-footing arcade breaks between quiz rounds in Versus mode (plus support for live Practice mode projector widgets), complete with end-of-session awards.
 
@@ -49,7 +49,9 @@ Here are the key improvements and additions in Razzmatazz:
 * **AI-Assisted Story Import**: Paste any paragraph or story, and use AI integration to automatically translate all sentences to generate translation prompts instantly.
 
 ### Player-Facing Polish
+* **Customizable Characters & Accessories**: Players pick from 28 built-in cartoon characters and 14 accessories in the waiting room—shown in the lobby, on the podium, and animated inside Canvas mini-games.
 * **Slideshow Waiting Room**: Instead of a simple spinning loading circle, players waiting in the lobby see a smooth slideshow showing the quiz's sentences one by one so they can start previewing the material.
+* **7 Interface Languages**: Full UI localization in English, Korean, Japanese, Spanish, French, German, and Italian.
 * **State Restoration**: Robust reconnection handling that preserves active game modes (e.g., Versus mode and Early End buttons) if the manager or player gets disconnected and rejoins mid-game.
 
 ## Classroom Mini-Games
@@ -132,7 +134,7 @@ cd ./Razzmatazz
 pnpm install
 ```
 
-2. Build and start the application:
+3. Build and start the application:
 ```bash
 # Development mode
 pnpm run dev
@@ -279,7 +281,7 @@ Once you have Razzmatazz running (either via Docker or Node.js):
 2. Enter the manager password (by default, it is `"PASSWORD"`, see configuration instructions below).
 3. Open a quiz from your library and click the **Host** button.
 4. Share the game URL and PIN code displayed in the lobby with participants.
-5. Wait for players to join on their devices, and click **Start Game** to begin!
+5. Wait for players to join and pick a character on their devices, then click **Start Game** to begin!
 
 ## ⚙️ Configuration
 

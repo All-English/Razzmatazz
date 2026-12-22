@@ -28,7 +28,9 @@
     "invalidWorkspacePin": "PIN dell’area di lavoro non valido",
     "forbiddenOrigin": "Questo dominio non è autorizzato per questa area di lavoro",
     "hostOffline": "Il server di gioco live è offline. Attendi la riconnessione prima di avviare una partita.",
-    "failedToVerifyWorkspace": "Impossibile verificare l’area di lavoro"
+    "failedToVerifyWorkspace": "Impossibile verificare l’area di lavoro",
+    "workspaceAlreadyTaken": "Questo codice di sincronizzazione è già in uso",
+    "failedToCreateWorkspace": "Impossibile creare l’area di lavoro"
   },
   "notFound": {
     "back": "Torna alla home",

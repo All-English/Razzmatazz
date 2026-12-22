@@ -154,7 +154,12 @@
     "workspaceCode": "Espacio de trabajo",
     "gameServerConnection": "Servidor de juego en vivo",
     "authenticating": "Autenticando...",
-    "offline": "Sin conexión"
+    "offline": "Sin conexión",
+    "workspaceCardTitle": "Espacio de trabajo en la nube",
+    "workspaceCardSubtitle": "Cambia a otro código, crea un espacio nuevo o cierra sesión",
+    "switchWorkspace": "Cambiar / Crear",
+    "cancelSwitch": "Cancelar",
+    "signOut": "Cerrar sesión"
   },
   "editor": {
     "unsupportedScreenTitle": "Tamaño o dirección de pantalla no compatible",
@@ -232,11 +237,20 @@
   "workspace": {
     "title": "Iniciar sesión en el espacio de trabajo",
     "subtitle": "Introduce tu código de sincronización para acceder a tus cuestionarios e informes",
+    "createTitle": "Crear nuevo espacio de trabajo",
+    "createSubtitle": "Elige un código de sincronización para guardar tus cuestionarios en la nube",
+    "tabSignIn": "Iniciar sesión",
+    "tabCreate": "Crear nuevo",
     "syncCodeLabel": "Código de sincronización",
     "syncCodePlaceholder": "Introduce tu código de sincronización",
     "pinLabel": "PIN (Opcional)",
     "pinPlaceholder": "PIN de 4 dígitos",
+    "pinHint": "PIN opcional de 4 dígitos para proteger tu espacio de trabajo",
     "signingIn": "Iniciando sesión...",
-    "signIn": "Iniciar sesión"
+    "signIn": "Iniciar sesión",
+    "creating": "Creando...",
+    "createAction": "Crear espacio",
+    "created": "Espacio creado e iniciado",
+    "switched": "Espacio de trabajo cambiado"
   }
 }

@@ -154,7 +154,12 @@
     "workspaceCode": "Espace de travail",
     "gameServerConnection": "Serveur de jeu en direct",
     "authenticating": "Authentification...",
-    "offline": "Hors ligne"
+    "offline": "Hors ligne",
+    "workspaceCardTitle": "Espace cloud",
+    "workspaceCardSubtitle": "Changer de code de synchronisation, créer un espace ou se déconnecter",
+    "switchWorkspace": "Changer / Créer",
+    "cancelSwitch": "Annuler",
+    "signOut": "Se déconnecter"
   },
   "editor": {
     "unsupportedScreenTitle": "Taille ou orientation d'écran non prise en charge",
@@ -232,11 +237,20 @@
   "workspace": {
     "title": "Connexion à l’espace de travail",
     "subtitle": "Saisissez votre code de synchronisation pour accéder à vos quiz et rapports",
+    "createTitle": "Créer un nouvel espace",
+    "createSubtitle": "Choisissez un code de synchronisation pour sauvegarder vos quiz dans le cloud",
+    "tabSignIn": "Connexion",
+    "tabCreate": "Créer",
     "syncCodeLabel": "Code de synchronisation",
     "syncCodePlaceholder": "Saisissez votre code de synchronisation",
     "pinLabel": "PIN (Optionnel)",
     "pinPlaceholder": "PIN à 4 chiffres",
+    "pinHint": "PIN à 4 chiffres facultatif pour protéger votre espace",
     "signingIn": "Connexion...",
-    "signIn": "Se connecter"
+    "signIn": "Se connecter",
+    "creating": "Création...",
+    "createAction": "Créer l’espace",
+    "created": "Espace créé et connecté",
+    "switched": "Espace de travail changé"
   }
 }

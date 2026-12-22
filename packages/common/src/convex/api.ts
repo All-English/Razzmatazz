@@ -13,9 +13,21 @@ export type WorkspaceAuthArgs = WorkspaceCredentials & {
 export type WorkspaceAuthErrorCode =
   "FORBIDDEN_ORIGIN" | "INVALID_CODE" | "NOT_FOUND" | "INVALID_PIN"
 
+export type CreateWorkspaceErrorCode =
+  WorkspaceAuthErrorCode | "ALREADY_TAKEN" | "ALREADY_EXISTS"
+
 export type WorkspaceAuthResult =
   | { ok: true; normalizedCode: string }
   | { ok: false; errorCode: WorkspaceAuthErrorCode; message: string }
+
+export type CreateWorkspaceResult =
+  | {
+      ok: true
+      normalizedCode?: string
+      snapshot?: { syncCode: string }
+    }
+  | { ok: false; errorCode: CreateWorkspaceErrorCode; message: string }
+  | { normalizedCode: string }
 
 export interface ConvexQuizDoc {
   id: string
@@ -212,4 +224,12 @@ export const razzmatazzApi = {
     },
     RazzmatazzSettings
   >("razzmatazz:updateSettings"),
+} as const
+
+export const syncApi = {
+  createWorkspace: makeFunctionReference<
+    "mutation",
+    WorkspaceAuthArgs,
+    CreateWorkspaceResult
+  >("sync:createWorkspace"),
 } as const

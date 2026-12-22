@@ -154,7 +154,12 @@
     "workspaceCode": "Workspace",
     "gameServerConnection": "Live-Gameserver",
     "authenticating": "Authentifizierung...",
-    "offline": "Offline"
+    "offline": "Offline",
+    "workspaceCardTitle": "Cloud-Workspace",
+    "workspaceCardSubtitle": "Zu einem anderen Sync-Code wechseln, einen neuen erstellen oder abmelden",
+    "switchWorkspace": "Wechseln / Erstellen",
+    "cancelSwitch": "Abbrechen",
+    "signOut": "Abmelden"
   },
   "editor": {
     "unsupportedScreenTitle": "Bildschirmgröße oder -ausrichtung nicht unterstützt",
@@ -232,11 +237,20 @@
   "workspace": {
     "title": "Workspace-Anmeldung",
     "subtitle": "Gib deinen Sync-Code ein, um auf deine Quizze und Berichte zuzugreifen",
+    "createTitle": "Neuen Workspace erstellen",
+    "createSubtitle": "Wähle einen Sync-Code, um deine Quizze in der Cloud zu speichern",
+    "tabSignIn": "Anmelden",
+    "tabCreate": "Neu erstellen",
     "syncCodeLabel": "Sync-Code",
     "syncCodePlaceholder": "Sync-Code eingeben",
     "pinLabel": "PIN (Optional)",
     "pinPlaceholder": "4-stellige PIN",
+    "pinHint": "Optionale 4-stellige PIN zum Schutz deines Workspaces",
     "signingIn": "Anmeldung...",
-    "signIn": "Anmelden"
+    "signIn": "Anmelden",
+    "creating": "Erstelle...",
+    "createAction": "Workspace erstellen",
+    "created": "Workspace erstellt und angemeldet",
+    "switched": "Workspace gewechselt"
   }
 }

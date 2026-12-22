@@ -28,7 +28,9 @@
     "invalidWorkspacePin": "Ungültige Workspace-PIN",
     "forbiddenOrigin": "Diese Domain ist für diesen Workspace nicht autorisiert",
     "hostOffline": "Der Live-Gameserver ist offline. Bitte warte auf die Wiederverbindung, bevor du ein Spiel startest.",
-    "failedToVerifyWorkspace": "Workspace konnte nicht überprüft werden"
+    "failedToVerifyWorkspace": "Workspace konnte nicht überprüft werden",
+    "workspaceAlreadyTaken": "Dieser Sync-Code ist bereits vergeben",
+    "failedToCreateWorkspace": "Workspace konnte nicht erstellt werden"
   },
   "notFound": {
     "back": "Zurück zur Startseite",

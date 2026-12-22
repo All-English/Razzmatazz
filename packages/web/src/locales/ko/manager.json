@@ -154,7 +154,12 @@
     "workspaceCode": "워크스페이스",
     "gameServerConnection": "라이브 게임 서버",
     "authenticating": "인증 중...",
-    "offline": "오프라인"
+    "offline": "오프라인",
+    "workspaceCardTitle": "클라우드 워크스페이스",
+    "workspaceCardSubtitle": "다른 동기화 코드로 전환하거나 새 워크스페이스를 만들거나 로그아웃할 수 있습니다",
+    "switchWorkspace": "전환 / 생성",
+    "cancelSwitch": "취소",
+    "signOut": "로그아웃"
   },
   "editor": {
     "unsupportedScreenTitle": "지원되지 않는 화면 크기 또는 방향",
@@ -232,11 +237,20 @@
   "workspace": {
     "title": "워크스페이스 로그인",
     "subtitle": "퀴즈와 리포트에 접근하려면 동기화 코드를 입력하세요",
+    "createTitle": "새 워크스페이스 만들기",
+    "createSubtitle": "클라우드에 퀴즈를 저장할 동기화 코드를 입력하세요",
+    "tabSignIn": "로그인",
+    "tabCreate": "새로 만들기",
     "syncCodeLabel": "동기화 코드",
     "syncCodePlaceholder": "동기화 코드 입력",
     "pinLabel": "PIN (선택 사항)",
     "pinPlaceholder": "4자리 PIN",
+    "pinHint": "워크스페이스를 보호할 선택형 4자리 PIN",
     "signingIn": "로그인 중...",
-    "signIn": "로그인"
+    "signIn": "로그인",
+    "creating": "생성 중...",
+    "createAction": "워크스페이스 생성",
+    "created": "워크스페이스를 생성하고 로그인했습니다",
+    "switched": "워크스페이스가 변경되었습니다"
   }
 }

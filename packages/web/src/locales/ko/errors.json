@@ -28,7 +28,9 @@
     "invalidWorkspacePin": "워크스페이스 PIN이 올바르지 않습니다",
     "forbiddenOrigin": "이 도메인은 해당 워크스페이스에서 허용되지 않습니다",
     "hostOffline": "라이브 게임 서버가 오프라인입니다. 다시 연결된 후 게임을 호스팅해 주세요.",
-    "failedToVerifyWorkspace": "워크스페이스 확인에 실패했습니다"
+    "failedToVerifyWorkspace": "워크스페이스 확인에 실패했습니다",
+    "workspaceAlreadyTaken": "이미 사용 중인 동기화 코드입니다",
+    "failedToCreateWorkspace": "워크스페이스 생성에 실패했습니다"
   },
   "notFound": {
     "back": "홈으로 돌아가기",

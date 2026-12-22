@@ -28,7 +28,9 @@
     "invalidWorkspacePin": "Code PIN de l’espace de travail invalide",
     "forbiddenOrigin": "Ce domaine n’est pas autorisé pour cet espace de travail",
     "hostOffline": "Le serveur de jeu en direct est hors ligne. Veuillez attendre sa reconnexion avant d’héberger une partie.",
-    "failedToVerifyWorkspace": "Échec de la vérification de l’espace de travail"
+    "failedToVerifyWorkspace": "Échec de la vérification de l’espace de travail",
+    "workspaceAlreadyTaken": "Ce code de synchronisation est déjà utilisé",
+    "failedToCreateWorkspace": "Échec de la création de l’espace de travail"
   },
   "notFound": {
     "back": "Retour à l'accueil",

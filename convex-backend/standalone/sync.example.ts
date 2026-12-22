@@ -1,4 +1,4 @@
-import { ConvexError, v } from "convex/values"
+import { v } from "convex/values"
 import type { Doc } from "./_generated/dataModel"
 import { mutation, type MutationCtx, type QueryCtx } from "./_generated/server"
 
@@ -26,6 +26,15 @@ const SYNC_CODE_PATTERN = /^[A-Z0-9-]{4,32}$/
 
 export type WorkspaceAuthErrorCode =
   "FORBIDDEN_ORIGIN" | "INVALID_CODE" | "NOT_FOUND" | "INVALID_PIN"
+
+const createWorkspaceErrorCodeValidator = v.union(
+  v.literal("FORBIDDEN_ORIGIN"),
+  v.literal("INVALID_CODE"),
+  v.literal("INVALID_PIN"),
+  v.literal("ALREADY_TAKEN"),
+)
+
+const PIN_PATTERN = /^\d{4}$/
 
 export type AuthorizeWorkspaceResult =
   | { ok: true; normalizedCode: string; ws: Doc<"workspaces"> }
@@ -175,21 +184,39 @@ export const createWorkspace = mutation({
     pin: v.optional(v.string()),
     origin: v.optional(v.string()),
   },
-  returns: v.object({ normalizedCode: v.string() }),
+  returns: v.union(
+    v.object({ ok: v.literal(true), normalizedCode: v.string() }),
+    v.object({
+      ok: v.literal(false),
+      errorCode: createWorkspaceErrorCodeValidator,
+      message: v.string(),
+    }),
+  ),
   handler: async (ctx, args) => {
     if (!isOriginAllowed(args.origin)) {
-      throw new ConvexError({
-        code: "FORBIDDEN_ORIGIN",
+      return {
+        ok: false as const,
+        errorCode: "FORBIDDEN_ORIGIN" as const,
         message: "Origin is not allowed for this Convex deployment",
-      })
+      }
     }
 
     const normalizedCode = normalizeSyncCode(args.syncCode)
     if (!SYNC_CODE_PATTERN.test(normalizedCode)) {
-      throw new ConvexError({
-        code: "INVALID_CODE",
+      return {
+        ok: false as const,
+        errorCode: "INVALID_CODE" as const,
         message: "Sync code must be 4-32 alphanumeric characters or hyphens",
-      })
+      }
+    }
+
+    const cleanPin = args.pin?.trim() ?? ""
+    if (cleanPin.length > 0 && !PIN_PATTERN.test(cleanPin)) {
+      return {
+        ok: false as const,
+        errorCode: "INVALID_PIN" as const,
+        message: "PIN must be exactly 4 digits (or left blank for no PIN)",
+      }
     }
 
     const existing = await ctx.db
@@ -198,15 +225,16 @@ export const createWorkspace = mutation({
       .unique()
 
     if (existing) {
-      throw new ConvexError({
-        code: "ALREADY_EXISTS",
-        message: "Workspace already exists",
-      })
+      return {
+        ok: false as const,
+        errorCode: "ALREADY_TAKEN" as const,
+        message: `Workspace "${normalizedCode}" is already taken`,
+      }
     }
 
     const pinHash =
-      args.pin && args.pin.length > 0
-        ? await hashWorkspacePin(normalizedCode, args.pin)
+      cleanPin.length === 4
+        ? await hashWorkspacePin(normalizedCode, cleanPin)
         : null
     const now = Date.now()
 
@@ -217,6 +245,6 @@ export const createWorkspace = mutation({
       updatedAt: now,
     })
 
-    return { normalizedCode }
+    return { ok: true as const, normalizedCode }
   },
 })

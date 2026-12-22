@@ -1,6 +1,8 @@
 import { EVENTS } from "@razzia/common/constants"
 import {
   razzmatazzApi,
+  syncApi,
+  type CreateWorkspaceErrorCode,
   type RazzmatazzDashboardData,
   type RazzmatazzSettings,
   type WorkspaceAuthArgs,
@@ -63,6 +65,10 @@ export interface ManagerApiContextValue {
     _syncCode: string,
     _pin?: string,
   ) => Promise<WorkspaceSignInResult>
+  createWorkspace: (
+    _syncCode: string,
+    _pin?: string,
+  ) => Promise<WorkspaceSignInResult>
   signOut: () => void
   getQuiz: (_id: string) => Promise<QuizzWithId>
   saveQuiz: (_data: {
@@ -111,6 +117,18 @@ const mapAuthErrorCode = (code: WorkspaceAuthErrorCode): string => {
   }
 }
 
+const mapCreateErrorCode = (code: CreateWorkspaceErrorCode): string => {
+  switch (code) {
+    case "ALREADY_TAKEN":
+    case "ALREADY_EXISTS":
+      return "errors:manager.workspaceAlreadyTaken"
+    default:
+      return mapAuthErrorCode(code)
+  }
+}
+
+const PIN_PATTERN = /^\d{4}$/
+
 const shouldClearStoredCredentials = (code: WorkspaceAuthErrorCode): boolean =>
   code === "INVALID_PIN" || code === "NOT_FOUND" || code === "INVALID_CODE"
 
@@ -136,6 +154,9 @@ const mapConvexErrorToKey = (
     switch (code) {
       case "DUPLICATE_TITLE":
         return { errorKey: "errors:quizz.duplicateTitle", message }
+      case "ALREADY_TAKEN":
+      case "ALREADY_EXISTS":
+        return { errorKey: "errors:manager.workspaceAlreadyTaken", message }
       case "INVALID_PIN":
         return { errorKey: "errors:manager.invalidWorkspacePin", message }
       case "NOT_FOUND":
@@ -285,6 +306,16 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
         ok: false,
         errorKey: "errors:manager.unauthorized",
         message: "Workspace sign-in is only available in Convex mode.",
+      }),
+    [],
+  )
+
+  const createWorkspace = useCallback(
+    (): Promise<WorkspaceSignInResult> =>
+      Promise.resolve({
+        ok: false,
+        errorKey: "errors:invalidRequest",
+        message: "Workspace creation is only available in Convex mode.",
       }),
     [],
   )
@@ -608,6 +639,7 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
       socketAuthenticated: isConnected && config !== null,
       signInWithPassword,
       signInWithWorkspace,
+      createWorkspace,
       signOut,
       getQuiz,
       saveQuiz,
@@ -631,6 +663,7 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
       isConnected,
       signInWithPassword,
       signInWithWorkspace,
+      createWorkspace,
       signOut,
       getQuiz,
       saveQuiz,
@@ -670,6 +703,7 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
   const [activeGameId, setActiveGameId] = useState<string | null>(null)
   const [socketAuthenticated, setSocketAuthenticated] = useState(false)
 
+  const createWorkspaceMutation = useMutation(syncApi.createWorkspace)
   const createQuizMutation = useMutation(razzmatazzApi.createQuiz)
   const updateQuizMutation = useMutation(razzmatazzApi.updateQuiz)
   const moveQuizzesMutation = useMutation(razzmatazzApi.moveQuizzes)
@@ -847,6 +881,7 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
           isHttps: window.location.protocol === "https:",
         })
 
+        setSocketAuthenticated(false)
         setCredentials(
           cleanPin
             ? { syncCode: res.normalizedCode, pin: cleanPin }
@@ -869,6 +904,73 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
       }
     },
     [convexClient],
+  )
+
+  const createWorkspace = useCallback(
+    async (syncCode: string, pin?: string): Promise<WorkspaceSignInResult> => {
+      const cleanCode = syncCode.trim()
+      const cleanPin = pin?.trim() ?? ""
+
+      if (!cleanCode) {
+        return { ok: false, errorKey: "errors:manager.invalidSyncCode" }
+      }
+
+      if (cleanPin && !PIN_PATTERN.test(cleanPin)) {
+        return { ok: false, errorKey: "errors:manager.invalidWorkspacePin" }
+      }
+
+      try {
+        const res = await createWorkspaceMutation({
+          syncCode: cleanCode,
+          ...(cleanPin ? { pin: cleanPin } : {}),
+          origin: window.location.origin,
+        })
+
+        if ("ok" in res && !res.ok) {
+          return {
+            ok: false,
+            errorKey: mapCreateErrorCode(res.errorCode),
+            message: res.message,
+          }
+        }
+
+        const normalizedCode =
+          ("snapshot" in res && res.snapshot?.syncCode) ||
+          ("normalizedCode" in res && res.normalizedCode) ||
+          cleanCode
+
+        writeSharedSyncCredentials({
+          syncCode: normalizedCode,
+          pin: cleanPin || undefined,
+          cookieName: SYNC_COOKIE_NAME,
+          cookieDomain: SYNC_COOKIE_DOMAIN,
+          hostname: window.location.hostname,
+          isHttps: window.location.protocol === "https:",
+        })
+
+        setSocketAuthenticated(false)
+        setCredentials(
+          cleanPin
+            ? { syncCode: normalizedCode, pin: cleanPin }
+            : { syncCode: normalizedCode },
+        )
+        setAuthStatus("authenticated")
+
+        return { ok: true }
+      } catch (err: unknown) {
+        const mapped = mapConvexErrorToKey(
+          err,
+          "errors:manager.failedToCreateWorkspace",
+        )
+
+        return {
+          ok: false,
+          errorKey: mapped.errorKey,
+          message: mapped.message,
+        }
+      }
+    },
+    [createWorkspaceMutation],
   )
 
   const signOut = useCallback(() => {
@@ -1143,6 +1245,7 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
       socketAuthenticated,
       signInWithPassword,
       signInWithWorkspace,
+      createWorkspace,
       signOut,
       getQuiz,
       saveQuiz,
@@ -1169,6 +1272,7 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
       socketAuthenticated,
       signInWithPassword,
       signInWithWorkspace,
+      createWorkspace,
       signOut,
       getQuiz,
       saveQuiz,
