@@ -768,17 +768,19 @@ describe("Floor Is Lava server plugin", () => {
 
     harness.fireHeatTimer()
 
-    const heat2Transition = harness.getLatestFrame()
+    const heat1Clear = harness.getLatestFrame()
 
-    expect(heat2Transition?.phase).toBe("transition")
-    expect(heat2Transition?.heatNumber).toBe(2)
-    expect(heat2Transition?.totalHeats).toBe(3)
-    expect(heat2Transition?.difficulty).toBe("spicy")
+    expect(heat1Clear?.phase).toBe("transition")
+    expect(heat1Clear?.heatNumber).toBe(1)
+    expect(heat1Clear?.totalHeats).toBe(3)
+    expect(heat1Clear?.difficulty).toBe("standard")
     expect(harness.timeouts[0]?.ms).toBe(TRANSITION_DURATION_SEC * 1000)
 
     harness.flushTimeoutAt(0)
 
     expect(harness.ctx.sessionState.phase).toBe("countdown")
+    expect(harness.ctx.sessionState.heatNumber).toBe(2)
+    expect(harness.ctx.sessionState.difficulty).toBe("spicy")
     expect(harness.getHeatTimerStartCount()).toBe(1)
     expect(harness.ctx.sessionState.avatars.c1.heatsSurvived).toBe(1)
 
@@ -804,17 +806,19 @@ describe("Floor Is Lava server plugin", () => {
 
     harness.fireHeatTimer()
 
-    const heat3Transition = harness.getLatestFrame()
+    const heat2Clear = harness.getLatestFrame()
 
-    expect(heat3Transition?.phase).toBe("transition")
-    expect(heat3Transition?.heatNumber).toBe(3)
-    expect(heat3Transition?.totalHeats).toBe(3)
-    expect(heat3Transition?.difficulty).toBe("inferno")
+    expect(heat2Clear?.phase).toBe("transition")
+    expect(heat2Clear?.heatNumber).toBe(2)
+    expect(heat2Clear?.totalHeats).toBe(3)
+    expect(heat2Clear?.difficulty).toBe("spicy")
     expect(harness.timeouts[1]?.ms).toBe(TRANSITION_DURATION_SEC * 1000)
 
     harness.flushTimeoutAt(1)
 
     expect(harness.ctx.sessionState.phase).toBe("countdown")
+    expect(harness.ctx.sessionState.heatNumber).toBe(3)
+    expect(harness.ctx.sessionState.difficulty).toBe("inferno")
     expect(harness.getHeatTimerStartCount()).toBe(2)
     expect(harness.ctx.sessionState.avatars.c1.heatsSurvived).toBe(2)
 
@@ -1043,13 +1047,19 @@ describe("Floor Is Lava server plugin", () => {
     stepLoop(harness, 0.15)
 
     expect(harness.ctx.sessionState.phase).toBe("transition")
-    expect(harness.ctx.sessionState.heatNumber).toBe(2)
+    expect(harness.ctx.sessionState.heatNumber).toBe(1)
     expect(harness.ctx.sessionState.heatTimeExpired).toBe(false)
     expect(harness.ctx.sessionState.avatars.c1.heatsSurvived).toBe(1)
     expect(harness.ctx.sessionState.avatars.c1.totalSurvivalSec).toBe(
       HEAT_DURATION_SEC,
     )
     expect(harness.ctx.sessionState.avatars.c2.heatsSurvived).toBe(0)
+
+    harness.flushTimeoutAt(0)
+    expect(harness.ctx.sessionState.phase).toBe("countdown")
+    expect(harness.ctx.sessionState.heatNumber).toBe(2)
+    expect(harness.ctx.sessionState.avatars.c1.alive).toBe(true)
+    expect(harness.ctx.sessionState.avatars.c2.alive).toBe(true)
   })
 
   it("ends the heat immediately when the timer expires during scramble", () => {
@@ -1064,12 +1074,17 @@ describe("Floor Is Lava server plugin", () => {
     harness.fireHeatTimer()
 
     expect(harness.ctx.sessionState.phase).toBe("transition")
-    expect(harness.ctx.sessionState.heatNumber).toBe(2)
+    expect(harness.ctx.sessionState.heatNumber).toBe(1)
     expect(harness.ctx.sessionState.heatTimeExpired).toBe(false)
     expect(harness.ctx.sessionState.avatars.c1.heatsSurvived).toBe(1)
     expect(harness.ctx.sessionState.avatars.c1.totalSurvivalSec).toBe(
       HEAT_DURATION_SEC,
     )
+
+    harness.flushTimeoutAt(0)
+    expect(harness.ctx.sessionState.phase).toBe("countdown")
+    expect(harness.ctx.sessionState.heatNumber).toBe(2)
+    expect(harness.ctx.sessionState.avatars.c1.alive).toBe(true)
   })
 
   it("enters celebrate for ALL_ELIMINATED_FINALE_MS (2.5s) when everyone falls in Heat 3", () => {

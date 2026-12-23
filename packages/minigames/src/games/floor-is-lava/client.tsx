@@ -31,6 +31,8 @@ type SfxKey =
   | "celebrate"
   | "gem-pickup"
   | "gold-gem-pickup"
+  | "countdown-tick"
+  | "countdown-go"
 
 interface FloorIsLavaGem {
   id: number
@@ -248,6 +250,7 @@ const THUMBSTICK_NUB_OFFSET = 26
 const STICK_DEADZONE = 0.08
 
 const CHEER_LABELS = ["GO!", "NICE!", "RUN!", "WOO!"] as const
+const CHEER_COOLDOWN_MS = 600
 const SFX_KEYS: SfxKey[] = [
   "warning",
   "lava-drop",
@@ -257,6 +260,8 @@ const SFX_KEYS: SfxKey[] = [
   "celebrate",
   "gem-pickup",
   "gold-gem-pickup",
+  "countdown-tick",
+  "countdown-go",
 ]
 
 const TILE_INDICES: number[] = Array.from({ length: TILE_COUNT }, (_, i) => i)
@@ -992,6 +997,8 @@ interface CanvasWorld {
   prevLavaSet: Set<number>
   lastLavaSet: Set<number>
   confettiSpawned: boolean
+  celebrateBurstStage: number
+  lastCountdownDigit: number | null
 }
 
 const createInitialWorld = (): CanvasWorld => ({
@@ -1006,6 +1013,8 @@ const createInitialWorld = (): CanvasWorld => ({
   prevLavaSet: new Set(),
   lastLavaSet: new Set(),
   confettiSpawned: false,
+  celebrateBurstStage: 0,
+  lastCountdownDigit: null,
 })
 
 const tileToPixelCenter = (index: number): { cx: number; cy: number } => {
@@ -1168,23 +1177,25 @@ const spawnCheerPill = (world: CanvasWorld, ev: CheerEvent): void => {
   })
 }
 
-const spawnConfettiBurst = (world: CanvasWorld): void => {
+const spawnConfettiBurst = (world: CanvasWorld, count = 65): void => {
   const colors = ["#fde047", "#38bdf8", "#fb7185", "#4ade80", "#c084fc"]
+  const seedBase = world.particles.length * 0.37
 
-  for (let i = 0; i < 65; i += 1) {
+  for (let i = 0; i < count; i += 1) {
+    const seed = seedBase + i
     const color = colors[i % colors.length] ?? "#fde047"
     world.particles.push({
-      x: 80 + seededRand(i * 1.7) * (CANVAS_WIDTH - 160),
-      y: -20 - seededRand(i * 2.9) * 160,
-      vx: (seededRand(i * 4.1) - 0.5) * 90,
-      vy: 75 + seededRand(i * 5.3) * 115,
-      radius: 5 + seededRand(i * 3.7) * 5,
+      x: 80 + seededRand(seed * 1.7) * (CANVAS_WIDTH - 160),
+      y: -20 - seededRand(seed * 2.9) * 160,
+      vx: (seededRand(seed * 4.1) - 0.5) * 90,
+      vy: 75 + seededRand(seed * 5.3) * 115,
+      radius: 5 + seededRand(seed * 3.7) * 5,
       life: 0,
-      maxLife: 4.5 + seededRand(i * 6.1) * 2.5,
+      maxLife: 4.5 + seededRand(seed * 6.1) * 2.5,
       color,
       kind: "confetti",
-      rotation: seededRand(i * 8.2) * Math.PI * 2,
-      spin: (seededRand(i * 9.4) - 0.5) * 8,
+      rotation: seededRand(seed * 8.2) * Math.PI * 2,
+      spin: (seededRand(seed * 9.4) - 0.5) * 8,
     })
   }
 }
@@ -2505,9 +2516,30 @@ const drawPlayerSprite = (
     ctx.restore()
   }
 
+  const isCelebrating =
+    (phase === "celebrate" || phase === "transition") && state.alive
+
+  if (isCelebrating) {
+    const pulse = 0.5 + 0.5 * Math.sin(timeSec * 6.5 + px * 0.03)
+    const isFinal = phase === "celebrate"
+    const rx = (isFinal ? 36 : 31) + pulse * 5
+    const ry = (isFinal ? 18 : 15) + pulse * 3
+    ctx.save()
+    ctx.beginPath()
+    ctx.ellipse(px, py + 2, rx, ry, 0, 0, Math.PI * 2)
+    ctx.fillStyle = isFinal
+      ? `rgba(253, 224, 71, ${0.26 + pulse * 0.16})`
+      : `rgba(253, 224, 71, ${0.18 + pulse * 0.1})`
+    ctx.fill()
+    ctx.lineWidth = isFinal ? 3.5 : 2.5
+    ctx.strokeStyle = isFinal ? "#fef08a" : "#fde047"
+    ctx.stroke()
+    ctx.restore()
+  }
+
   let pose: AvatarPoseKey = "idle"
 
-  if (phase === "celebrate" && state.alive) {
+  if (isCelebrating) {
     pose = "celebrate"
   } else if (isStumbling) {
     pose = "stumble"
@@ -2610,8 +2642,9 @@ const drawSplashRingsAndParticles = (
 const drawBadgesAndCheers = (
   ctx: CanvasRenderingContext2D,
   world: CanvasWorld,
-  timeSec: number,
+  opts: { timeSec: number; showCheers: boolean },
 ): void => {
+  const { timeSec, showCheers } = opts
   ctx.save()
   ctx.textAlign = "center"
   ctx.textBaseline = "middle"
@@ -2635,29 +2668,74 @@ const drawBadgesAndCheers = (
     ctx.fillText(b.text, b.x, b.y + 1)
   }
 
+  if (showCheers) {
+    for (const c of world.cheers) {
+      const t = c.life / c.maxLife
+      let alpha = 1
+
+      if (t < 0.12) {
+        alpha = t / 0.12
+      } else if (t > 0.75) {
+        alpha = 1 - (t - 0.75) / 0.25
+      }
+
+      const sway = Math.sin(timeSec * 3.5 + c.id) * 14
+      const x = clamp(c.baseX + sway, 76, CANVAS_WIDTH - 76)
+      ctx.font = "700 15px system-ui, -apple-system, sans-serif"
+      const w = Math.min(180, ctx.measureText(c.text).width + 24)
+      ctx.globalAlpha = clamp(alpha, 0, 1)
+      ctx.fillStyle = "rgba(15, 23, 42, 0.88)"
+      ctx.strokeStyle = "#fbbf24"
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.roundRect(x - w / 2, c.y - 16, w, 32, 16)
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = "#fef9c3"
+      ctx.fillText(c.text, x, c.y + 1, w - 16)
+    }
+  }
+
+  ctx.restore()
+}
+
+const drawScreenCheers = (
+  ctx: CanvasRenderingContext2D,
+  world: CanvasWorld,
+  opts: { timeSec: number; width: number; height: number },
+): void => {
+  if (world.cheers.length === 0) {
+    return
+  }
+
+  const { timeSec, width } = opts
+  ctx.save()
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.font = "800 15px system-ui, -apple-system, sans-serif"
+
   for (const c of world.cheers) {
     const t = c.life / c.maxLife
     let alpha = 1
 
-    if (t < 0.12) {
-      alpha = t / 0.12
-    } else if (t > 0.75) {
-      alpha = 1 - (t - 0.75) / 0.25
+    if (t < 0.14) {
+      alpha = t / 0.14
+    } else if (t > 0.7) {
+      alpha = 1 - (t - 0.7) / 0.3
     }
 
-    const sway = Math.sin(timeSec * 3.5 + c.id) * 14
-    const x = clamp(c.baseX + sway, 76, CANVAS_WIDTH - 76)
-    ctx.font = "700 15px system-ui, -apple-system, sans-serif"
-    const w = Math.min(180, ctx.measureText(c.text).width + 24)
+    const sway = Math.sin(timeSec * 4.2 + c.id) * 10
+    const x = clamp(c.baseX + sway, 52, Math.max(52, width - 52))
+    const w = Math.min(160, ctx.measureText(c.text).width + 26)
     ctx.globalAlpha = clamp(alpha, 0, 1)
-    ctx.fillStyle = "rgba(15, 23, 42, 0.88)"
+    ctx.fillStyle = "rgba(15, 23, 42, 0.9)"
     ctx.strokeStyle = "#fbbf24"
-    ctx.lineWidth = 2
+    ctx.lineWidth = 2.5
     ctx.beginPath()
     ctx.roundRect(x - w / 2, c.y - 16, w, 32, 16)
     ctx.fill()
     ctx.stroke()
-    ctx.fillStyle = "#fef9c3"
+    ctx.fillStyle = "#fef08a"
     ctx.fillText(c.text, x, c.y + 1, w - 16)
   }
 
@@ -2759,6 +2837,60 @@ const drawCountdownAndGo = (
   }
 }
 
+const getOverallChampionSummary = (
+  frame: FloorIsLavaFrame,
+  players: MinigamePlayer[],
+): { headline: string; subline: string } => {
+  let bestHeats = 0
+  let bestGems = 0
+
+  for (const player of players) {
+    const av = frame.avatars[player.clientId]
+    const heats = av?.heatsSurvived ?? 0
+    const gems = av?.gemPoints ?? 0
+
+    if (heats > bestHeats || (heats === bestHeats && gems > bestGems)) {
+      bestHeats = heats
+      bestGems = gems
+    }
+  }
+
+  if (bestHeats <= 0 && bestGems <= 0) {
+    return {
+      headline: "GAME COMPLETE!",
+      subline: "Volcano victory — tallying results!",
+    }
+  }
+
+  const champions = players.filter((player) => {
+    const av = frame.avatars[player.clientId]
+
+    return (
+      (av?.heatsSurvived ?? 0) === bestHeats &&
+      (av?.gemPoints ?? 0) === bestGems
+    )
+  })
+  const statParts: string[] = []
+
+  if (bestHeats > 0) {
+    statParts.push(`${bestHeats}/${frame.totalHeats} rounds`)
+  }
+
+  if (bestGems > 0) {
+    statParts.push(`${bestGems} ${bestGems === 1 ? "pt" : "pts"}`)
+  }
+
+  const names = champions
+    .slice(0, 4)
+    .map((p) => p.username)
+    .join(" · ")
+
+  return {
+    headline: champions.length === 1 ? "CHAMPION!" : "CHAMPIONS!",
+    subline: `${names} — ${statParts.join(" · ")}`,
+  }
+}
+
 const drawCelebrateFadeVeil = (
   ctx: CanvasRenderingContext2D,
   opts: {
@@ -2770,24 +2902,41 @@ const drawCelebrateFadeVeil = (
 ): void => {
   const { phaseTimeLeft, width, height, compact = false } = opts
 
-  if (phaseTimeLeft >= 0.65) {
+  if (phaseTimeLeft >= 0.85) {
     return
   }
 
-  const veilAlpha = clamp((0.65 - phaseTimeLeft) / 0.65, 0, 0.88)
-  const textAlpha = clamp((0.65 - phaseTimeLeft) / 0.45, 0, 1)
+  const u = clamp((0.85 - phaseTimeLeft) / 0.85, 0, 1)
+  const eased = u * u * (3 - 2 * u)
+  const textU = clamp((0.7 - phaseTimeLeft) / 0.55, 0, 1)
+  const textAlpha = textU * textU * (3 - 2 * textU)
+  const pillW = Math.min(compact ? 236 : 390, width - 32)
+  const pillH = compact ? 48 : 74
 
   ctx.save()
-  ctx.fillStyle = `rgba(2, 6, 23, ${veilAlpha})`
+  ctx.fillStyle = `rgba(2, 6, 23, ${eased * 0.86})`
   ctx.fillRect(0, 0, width, height)
   ctx.globalAlpha = textAlpha
+  ctx.fillStyle = "rgba(15, 23, 42, 0.9)"
+  ctx.strokeStyle = "#fde047"
+  ctx.lineWidth = compact ? 2.5 : 3.5
+  ctx.beginPath()
+  ctx.roundRect(
+    (width - pillW) / 2,
+    (height - pillH) / 2,
+    pillW,
+    pillH,
+    pillH / 2,
+  )
+  ctx.fill()
+  ctx.stroke()
   ctx.textAlign = "center"
   ctx.textBaseline = "middle"
   ctx.fillStyle = "#fef08a"
   ctx.font = compact
     ? "800 18px system-ui, -apple-system, sans-serif"
-    : "900 34px system-ui, -apple-system, sans-serif"
-  ctx.fillText("Tallying awards...", width / 2, height / 2)
+    : "900 32px system-ui, -apple-system, sans-serif"
+  ctx.fillText("Tallying awards...", width / 2, height / 2 + 1)
   ctx.restore()
 }
 
@@ -2804,64 +2953,18 @@ const drawCompactPhaseOverlay = (
   const { players, width, height, compact } = opts
 
   if (frame.phase === "transition") {
-    const bw = Math.min(compact ? 340 : 540, width - 28)
-    const bh = compact ? 112 : 158
-    const bx = (width - bw) / 2
-    const by = (height - bh) / 2
-
-    ctx.save()
-    ctx.fillStyle = "rgba(15, 23, 42, 0.55)"
-    ctx.fillRect(0, 0, width, height)
-    ctx.fillStyle = "rgba(28, 12, 18, 0.94)"
-    ctx.strokeStyle = "#fb923c"
-    ctx.lineWidth = compact ? 3.5 : 4.5
-    ctx.beginPath()
-    ctx.roundRect(bx, by, bw, bh, compact ? 18 : 22)
-    ctx.fill()
-    ctx.stroke()
-
-    const tier = getDifficultyMeta(frame.difficulty)
-    ctx.textAlign = "center"
-    ctx.textBaseline = "middle"
-    ctx.fillStyle = tier.textColor
-    ctx.font = compact
-      ? "800 13px system-ui, -apple-system, sans-serif"
-      : "800 20px system-ui, -apple-system, sans-serif"
-    ctx.fillText(
-      `ROUND ${frame.heatNumber}/${frame.totalHeats} · ${tier.label}`,
-      width / 2,
-      by + (compact ? 28 : 40),
-    )
-    ctx.fillStyle = "#ffffff"
-    ctx.font = compact
-      ? "900 24px system-ui, -apple-system, sans-serif"
-      : "900 36px system-ui, -apple-system, sans-serif"
-    ctx.fillText(frame.mapName, width / 2, by + (compact ? 62 : 86), bw - 28)
-    ctx.fillStyle = "#fde047"
-    ctx.font = compact
-      ? "700 12px system-ui, -apple-system, sans-serif"
-      : "700 17px system-ui, -apple-system, sans-serif"
-    ctx.fillText(
-      "Everyone respawns fresh!",
-      width / 2,
-      by + (compact ? 90 : 126),
-    )
-    ctx.restore()
-
-    return
-  }
-
-  if (frame.phase === "celebrate") {
-    const survivors = players
-      .filter((p) => frame.avatars[p.clientId]?.alive)
-      .map((p) => p.username)
-    const headline = survivors.length > 0 ? "SURVIVORS!" : "VOLCANO VICTORY!"
+    const survivors = players.filter((p) => frame.avatars[p.clientId]?.alive)
+    const headline =
+      survivors.length > 0
+        ? `ROUND ${frame.heatNumber} CLEAR!`
+        : `ROUND ${frame.heatNumber} OVER!`
+    const nextRound = Math.min(frame.heatNumber + 1, frame.totalHeats)
     const subline =
       survivors.length > 0
-        ? survivors.slice(0, compact ? 3 : 5).join(" · ")
-        : "Everyone jumped in!"
-    const bw = Math.min(compact ? 316 : 520, width - 24)
-    const bh = compact ? 62 : 92
+        ? `${survivors.length} survived · Next: Round ${nextRound}/${frame.totalHeats}`
+        : `Everyone in the lava · Next: Round ${nextRound}/${frame.totalHeats}`
+    const bw = Math.min(compact ? 320 : 500, width - 24)
+    const bh = compact ? 62 : 88
     const bx = (width - bw) / 2
     const by = compact ? 12 : 20
 
@@ -2879,13 +2982,46 @@ const drawCompactPhaseOverlay = (
     ctx.fillStyle = "#fef08a"
     ctx.font = compact
       ? "900 20px system-ui, -apple-system, sans-serif"
+      : "900 28px system-ui, -apple-system, sans-serif"
+    ctx.fillText(headline, width / 2, by + (compact ? 23 : 33))
+    ctx.fillStyle = "#e2e8f0"
+    ctx.font = compact
+      ? "700 11px system-ui, -apple-system, sans-serif"
+      : "700 16px system-ui, -apple-system, sans-serif"
+    ctx.fillText(subline, width / 2, by + (compact ? 45 : 64), bw - 22)
+    ctx.restore()
+
+    return
+  }
+
+  if (frame.phase === "celebrate") {
+    const { headline, subline } = getOverallChampionSummary(frame, players)
+    const bw = Math.min(compact ? 320 : 540, width - 24)
+    const bh = compact ? 64 : 92
+    const bx = (width - bw) / 2
+    const by = compact ? 12 : 20
+
+    ctx.save()
+    ctx.fillStyle = "rgba(15, 23, 42, 0.9)"
+    ctx.strokeStyle = "#fde047"
+    ctx.lineWidth = compact ? 3 : 4
+    ctx.beginPath()
+    ctx.roundRect(bx, by, bw, bh, compact ? 14 : 18)
+    ctx.fill()
+    ctx.stroke()
+
+    ctx.textAlign = "center"
+    ctx.textBaseline = "middle"
+    ctx.fillStyle = "#fef08a"
+    ctx.font = compact
+      ? "900 20px system-ui, -apple-system, sans-serif"
       : "900 30px system-ui, -apple-system, sans-serif"
-    ctx.fillText(headline, width / 2, by + (compact ? 24 : 36))
+    ctx.fillText(headline, width / 2, by + (compact ? 24 : 35))
     ctx.fillStyle = "#e2e8f0"
     ctx.font = compact
       ? "700 12px system-ui, -apple-system, sans-serif"
       : "700 17px system-ui, -apple-system, sans-serif"
-    ctx.fillText(subline, width / 2, by + (compact ? 46 : 68), bw - 24)
+    ctx.fillText(subline, width / 2, by + (compact ? 47 : 67), bw - 24)
     ctx.restore()
     drawCelebrateFadeVeil(ctx, {
       phaseTimeLeft: frame.phaseTimeLeft,
@@ -2902,63 +3038,52 @@ const drawPhaseOverlay = (
   players: MinigamePlayer[],
 ): void => {
   if (frame.phase === "transition") {
-    ctx.save()
-    ctx.fillStyle = "rgba(15, 23, 42, 0.68)"
-    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT)
-
-    const bw = 640
-    const bh = 186
+    const survivors = players.filter((p) => frame.avatars[p.clientId]?.alive)
+    const headline =
+      survivors.length > 0
+        ? `ROUND ${frame.heatNumber} CLEAR!`
+        : `ROUND ${frame.heatNumber} OVER!`
+    const nextRound = Math.min(frame.heatNumber + 1, frame.totalHeats)
+    const subline =
+      survivors.length > 0
+        ? `${survivors.length} survived · Next: Round ${nextRound}/${frame.totalHeats}`
+        : `Everyone in the lava · Next: Round ${nextRound}/${frame.totalHeats}`
+    const bw = 600
+    const bh = 104
     const bx = (CANVAS_WIDTH - bw) / 2
-    const by = (CANVAS_HEIGHT - bh) / 2
-    ctx.fillStyle = "rgba(28, 12, 18, 0.94)"
-    ctx.strokeStyle = "#fb923c"
-    ctx.lineWidth = 5
+    const by = 22
+
+    ctx.save()
+    ctx.fillStyle = "rgba(15, 23, 42, 0.88)"
+    ctx.strokeStyle = "#fde047"
+    ctx.lineWidth = 4
     ctx.beginPath()
-    ctx.roundRect(bx, by, bw, bh, 26)
+    ctx.roundRect(bx, by, bw, bh, 22)
     ctx.fill()
     ctx.stroke()
 
-    const tier = getDifficultyMeta(frame.difficulty)
     ctx.textAlign = "center"
     ctx.textBaseline = "middle"
-    ctx.fillStyle = tier.textColor
-    ctx.font = "800 26px system-ui, -apple-system, sans-serif"
-    ctx.fillText(
-      `ROUND ${frame.heatNumber}/${frame.totalHeats} · ${tier.label}`,
-      CANVAS_WIDTH / 2,
-      by + 48,
-    )
-    ctx.fillStyle = "#ffffff"
-    ctx.font = "900 44px system-ui, -apple-system, sans-serif"
-    ctx.fillText(frame.mapName, CANVAS_WIDTH / 2, by + 104, bw - 48)
-    ctx.fillStyle = "#fde047"
-    ctx.font = "700 20px system-ui, -apple-system, sans-serif"
-    ctx.fillText(
-      "Everyone respawns fresh — get ready!",
-      CANVAS_WIDTH / 2,
-      by + 150,
-    )
+    ctx.fillStyle = "#fef08a"
+    ctx.font = "900 36px system-ui, -apple-system, sans-serif"
+    ctx.fillText(headline, CANVAS_WIDTH / 2, by + 39)
+    ctx.fillStyle = "#e2e8f0"
+    ctx.font = "700 19px system-ui, -apple-system, sans-serif"
+    ctx.fillText(subline, CANVAS_WIDTH / 2, by + 78, bw - 40)
     ctx.restore()
 
     return
   }
 
   if (frame.phase === "celebrate") {
-    const survivors = players
-      .filter((p) => frame.avatars[p.clientId]?.alive)
-      .map((p) => p.username)
-    const headline = survivors.length > 0 ? "SURVIVORS!" : "VOLCANO VICTORY!"
-    const subline =
-      survivors.length > 0
-        ? survivors.slice(0, 5).join(" · ")
-        : "Everyone jumped into the lava!"
+    const { headline, subline } = getOverallChampionSummary(frame, players)
 
     ctx.save()
-    const bw = 620
+    const bw = 640
     const bh = 112
     const bx = (CANVAS_WIDTH - bw) / 2
     const by = 22
-    ctx.fillStyle = "rgba(15, 23, 42, 0.88)"
+    ctx.fillStyle = "rgba(15, 23, 42, 0.9)"
     ctx.strokeStyle = "#fde047"
     ctx.lineWidth = 4
     ctx.beginPath()
@@ -3011,6 +3136,17 @@ const applyFrameEventToWorld = (
 ): void => {
   const { prevPhase } = world
 
+  if (payload.phase === "countdown") {
+    const digit = Math.max(1, Math.ceil(payload.phaseTimeLeft))
+
+    if (world.lastCountdownDigit !== digit) {
+      world.lastCountdownDigit = digit
+      onSfx?.("countdown-tick")
+    }
+  } else {
+    world.lastCountdownDigit = null
+  }
+
   if (payload.phase !== prevPhase) {
     if (prevPhase === "drop") {
       world.lastLavaSet = new Set(world.prevLavaSet)
@@ -3020,7 +3156,7 @@ const applyFrameEventToWorld = (
     world.phaseEnteredAt = performance.now() / 1000
 
     if (prevPhase === "countdown" && payload.phase === "scramble") {
-      onSfx?.("close-call")
+      onSfx?.("countdown-go")
     } else if (payload.phase === "warning") {
       onSfx?.("warning")
     } else if (payload.phase === "drop") {
@@ -3032,11 +3168,21 @@ const applyFrameEventToWorld = (
       onSfx?.("celebrate")
     }
 
+    if (payload.phase === "transition") {
+      const anyAlive = Object.values(payload.avatars).some((av) => av?.alive)
+
+      if (anyAlive) {
+        spawnConfettiBurst(world, 28)
+      }
+    }
+
     if (payload.phase === "celebrate" && !world.confettiSpawned) {
       world.confettiSpawned = true
-      spawnConfettiBurst(world)
+      world.celebrateBurstStage = 1
+      spawnConfettiBurst(world, 65)
     } else if (payload.phase !== "celebrate") {
       world.confettiSpawned = false
+      world.celebrateBurstStage = 0
     }
   }
 
@@ -3055,10 +3201,17 @@ const renderWorldLayers = (
     timeSec: number
     dt: number
     highlightClientId?: string
+    hideWorldCheers?: boolean
   },
 ): number => {
   const { frame } = world
-  const { players, timeSec, dt, highlightClientId } = info
+  const {
+    players,
+    timeSec,
+    dt,
+    highlightClientId,
+    hideWorldCheers = false,
+  } = info
 
   if (!frame) {
     return 0
@@ -3068,6 +3221,18 @@ const renderWorldLayers = (
   const warnSet = new Set(frame.warningTiles)
   const lavaSet = new Set(frame.lavaTiles)
   const phaseElapsed = Math.max(0, timeSec - world.phaseEnteredAt)
+
+  if (frame.phase === "celebrate") {
+    if (phaseElapsed >= 0.95 && world.celebrateBurstStage < 2) {
+      world.celebrateBurstStage = 2
+      spawnConfettiBurst(world, 45)
+    }
+
+    if (phaseElapsed >= 1.9 && world.celebrateBurstStage < 3) {
+      world.celebrateBurstStage = 3
+      spawnConfettiBurst(world, 35)
+    }
+  }
 
   drawMagmaBackground(ctx, palette, timeSec)
   drawArenaCliff(ctx, { palette, lavaSet, timeSec })
@@ -3130,7 +3295,10 @@ const renderWorldLayers = (
   }
 
   drawSplashRingsAndParticles(ctx, world, timeSec)
-  drawBadgesAndCheers(ctx, world, timeSec)
+  drawBadgesAndCheers(ctx, world, {
+    timeSec,
+    showCheers: !hideWorldCheers,
+  })
 
   return phaseElapsed
 }
@@ -3255,9 +3423,11 @@ const renderPlayerCameraScene = (
     timeSec,
     dt,
     highlightClientId: myClientId,
+    hideWorldCheers: true,
   })
   ctx.restore()
 
+  drawScreenCheers(ctx, world, { timeSec, width, height })
   drawCountdownAndGo(ctx, {
     frame,
     phaseElapsed,
@@ -3587,10 +3757,12 @@ const PlayerArenaCanvas = ({
   me,
   players,
   onEvent,
+  localCheerSignal,
 }: {
   me: MinigamePlayer
   players: MinigamePlayer[]
   onEvent: MinigamePlayerViewProps["onEvent"]
+  localCheerSignal?: { id: number; label: string } | null
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -3607,6 +3779,23 @@ const PlayerArenaCanvas = ({
   })
   const playersRef = useRef<MinigamePlayer[]>(players)
   const myClientIdRef = useRef<string>(me.clientId)
+
+  useEffect(() => {
+    if (!localCheerSignal) {
+      return
+    }
+
+    const offsetX = ((localCheerSignal.id % 3) - 1) * 32
+    worldRef.current.cheers.push({
+      id: localCheerSignal.id,
+      text: localCheerSignal.label,
+      side: localCheerSignal.id % 2 === 0 ? -1 : 1,
+      baseX: viewportRef.current.width / 2 + offsetX,
+      y: Math.max(80, viewportRef.current.height - 96),
+      life: 0,
+      maxLife: 1.85,
+    })
+  }, [localCheerSignal])
 
   useEffect(() => {
     myClientIdRef.current = me.clientId
@@ -4103,31 +4292,71 @@ const PlayerView = ({
   onEvent,
 }: MinigamePlayerViewProps) => {
   const arenaRef = useRef<HTMLDivElement | null>(null)
+  const cheerReadyAtRef = useRef(0)
+  const cheerCooldownTimerRef = useRef<number | null>(null)
+  const nextLocalCheerIdRef = useRef(1)
   const { frame, eventTimeLeft } = useFloorIsLavaFrameState(onEvent)
-  const [cheerIndex, setCheerIndex] = useState(0)
   const [cheersSent, setCheersSent] = useState(0)
+  const [coolingDown, setCoolingDown] = useState(false)
+  const [lastTappedLabel, setLastTappedLabel] = useState<string | null>(null)
+  const [localCheerSignal, setLocalCheerSignal] = useState<{
+    id: number
+    label: string
+  } | null>(null)
   const myAvatar = frame?.avatars[me.clientId]
   const myAlive = myAvatar ? myAvatar.alive : true
   const phase: LavaPhase = frame?.phase ?? "scramble"
   const displayTime =
     timeLeft ?? eventTimeLeft ?? frame?.timeLeft ?? DEFAULT_FALLBACK_TIME
+  const displaySec = Math.max(0, Math.ceil(displayTime))
   const isFinalWave =
     (frame?.phase === "warning" || frame?.phase === "drop") && displayTime <= 0
+  const aliveCount = players.filter(
+    (p) => frame?.avatars[p.clientId]?.alive,
+  ).length
   const canControl = phase !== "transition" && phase !== "celebrate" && myAlive
   const isSpectating =
     phase !== "transition" && phase !== "celebrate" && !myAlive
-  const currentCheer = CHEER_LABELS[cheerIndex % CHEER_LABELS.length] ?? "GO!"
   const { visual, hasMoved, handlers } = useArenaDragControls({
     arenaRef,
     sendAction,
     enabled: canControl,
   })
 
-  const handleCheer = () => {
-    const cheerText = CHEER_LABELS[cheerIndex % CHEER_LABELS.length] ?? "GO!"
-    sendAction("cheer", { emoji: cheerText })
-    setCheerIndex((prev) => (prev + 1) % CHEER_LABELS.length)
+  useEffect(
+    () => () => {
+      if (cheerCooldownTimerRef.current !== null) {
+        window.clearTimeout(cheerCooldownTimerRef.current)
+      }
+    },
+    [],
+  )
+
+  const handleCheer = (label: string) => {
+    const now = performance.now()
+
+    if (now < cheerReadyAtRef.current) {
+      return
+    }
+
+    cheerReadyAtRef.current = now + CHEER_COOLDOWN_MS
+    setCoolingDown(true)
+    setLastTappedLabel(label)
+    sendAction("cheer", { label })
     setCheersSent((prev) => prev + 1)
+    const id = nextLocalCheerIdRef.current
+    nextLocalCheerIdRef.current += 1
+    setLocalCheerSignal({ id, label })
+
+    if (cheerCooldownTimerRef.current !== null) {
+      window.clearTimeout(cheerCooldownTimerRef.current)
+    }
+
+    cheerCooldownTimerRef.current = window.setTimeout(() => {
+      cheerCooldownTimerRef.current = null
+      setCoolingDown(false)
+      setLastTappedLabel(null)
+    }, CHEER_COOLDOWN_MS)
   }
 
   return (
@@ -4149,9 +4378,14 @@ const PlayerView = ({
         canControl ? "cursor-grab active:cursor-grabbing" : "cursor-default"
       }`}
     >
-      <PlayerArenaCanvas me={me} players={players} onEvent={onEvent} />
+      <PlayerArenaCanvas
+        me={me}
+        players={players}
+        onEvent={onEvent}
+        localCheerSignal={localCheerSignal}
+      />
 
-      {isFinalWave ? (
+      {isFinalWave && !isSpectating ? (
         <div className="pointer-events-none absolute top-3 left-1/2 z-20 -translate-x-1/2 animate-pulse rounded-full border border-amber-300/70 bg-rose-600/85 px-3.5 py-1 text-xs font-black tracking-wide text-amber-100 shadow-lg backdrop-blur-sm">
           FINAL WAVE!
         </div>
@@ -4162,32 +4396,64 @@ const PlayerView = ({
       ) : null}
 
       {isSpectating ? (
-        <div
-          onPointerDown={(event) => event.stopPropagation()}
-          className="absolute inset-x-3 bottom-3 z-20 mx-auto flex max-w-sm flex-col items-center gap-2 rounded-2xl border border-rose-400/45 bg-slate-950/85 p-3 text-center shadow-xl backdrop-blur-md"
-        >
-          <div>
-            <p className="text-base font-black tracking-wide text-rose-200">
-              IN THE LAVA
-            </p>
-            <p className="text-[11px] font-semibold text-white/75">
-              Wave {myAvatar?.eliminatedWave ?? frame?.wave ?? 1}
-              {frame && frame.heatNumber < frame.totalHeats
-                ? " · Respawning next round!"
-                : ""}
-            </p>
+        <>
+          <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-20 flex justify-center">
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 rounded-full border border-rose-400/50 bg-slate-950/85 px-3 py-1 text-[11px] font-bold tracking-wide text-white shadow-lg backdrop-blur-md">
+              <span className="font-black text-rose-300">IN THE LAVA</span>
+              <span className="text-white/35">·</span>
+              <span className="tabular-nums">{aliveCount} left</span>
+              <span className="text-white/35">·</span>
+              <span
+                className={
+                  isFinalWave
+                    ? "animate-pulse font-black text-amber-200"
+                    : "tabular-nums"
+                }
+              >
+                {isFinalWave ? "FINAL WAVE" : `${displaySec}s`}
+              </span>
+              <span className="text-white/35">·</span>
+              <span className="text-amber-200/90">
+                {frame && frame.heatNumber < frame.totalHeats
+                  ? "Respawn next round"
+                  : "Final round"}
+              </span>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={handleCheer}
-            className="w-full cursor-pointer rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-black text-slate-950 shadow-lg transition active:scale-95"
+
+          <div
+            onPointerDown={(event) => event.stopPropagation()}
+            className="absolute inset-x-2.5 bottom-2.5 z-20 mx-auto flex max-w-sm flex-col gap-1.5 rounded-2xl border border-amber-400/35 bg-slate-950/82 p-2 shadow-xl backdrop-blur-md"
           >
-            CHEER: {currentCheer}
-          </button>
-          <p className="text-[11px] font-bold text-amber-200/85 tabular-nums">
-            {cheersSent} cheers sent
-          </p>
-        </div>
+            <div className="flex items-center justify-between px-1 text-[10px] font-bold tracking-wider uppercase">
+              <span className="text-white/75">Cheer for survivors</span>
+              <span className="text-amber-200/90 tabular-nums">
+                {cheersSent} sent
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {CHEER_LABELS.map((label) => {
+                const isActive = coolingDown && lastTappedLabel === label
+
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    disabled={coolingDown}
+                    onClick={() => handleCheer(label)}
+                    className={`rounded-xl px-2 py-2 text-xs font-black tracking-wide shadow transition ${
+                      isActive
+                        ? "scale-95 bg-amber-300 text-slate-950"
+                        : "cursor-pointer bg-amber-400 text-slate-950 active:scale-95"
+                    } ${coolingDown && !isActive ? "opacity-55" : ""}`}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </>
       ) : null}
     </div>
   )

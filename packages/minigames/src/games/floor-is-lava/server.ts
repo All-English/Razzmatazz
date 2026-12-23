@@ -37,7 +37,7 @@ export const INFERNO_WARNING_SEC = 2.35
 
 export const DROP_DURATION_SEC = 1.0
 
-export const TRANSITION_DURATION_SEC = 1.8
+export const TRANSITION_DURATION_SEC = 1.6
 
 export const ALL_ELIMINATED_BEAT_MS = 1500
 
@@ -1853,7 +1853,19 @@ const beginNextHeat = (
     return
   }
 
+  const nextHeat = getNextHeatNumber(sessionState.heatNumber)
+  const nextDifficulty = getHeatDifficulty(nextHeat)
+  const nextMap = pickNextMap(
+    getDeckForDifficulty(sessionState, nextDifficulty),
+    nextDifficulty,
+  )
+
   sessionState.stopPhaseTimeout = null
+  sessionState.heatNumber = nextHeat
+  sessionState.mapId = nextMap.id
+  sessionState.mapName = nextMap.name
+  sessionState.difficulty = nextMap.difficulty
+  sessionState.barriers = [...nextMap.barriers]
   sessionState.heatTimeExpired = false
   sessionState.heatResolved = false
   sessionState.heatEnding = false
@@ -1923,24 +1935,12 @@ const completeHeat = (
   }
 
   if (sessionState.heatNumber < TOTAL_HEATS) {
-    const nextHeat = getNextHeatNumber(sessionState.heatNumber)
-    const nextDifficulty = getHeatDifficulty(nextHeat)
-    const nextMap = pickNextMap(
-      getDeckForDifficulty(sessionState, nextDifficulty),
-      nextDifficulty,
-    )
-
-    sessionState.heatNumber = nextHeat
-    sessionState.mapId = nextMap.id
-    sessionState.mapName = nextMap.name
-    sessionState.difficulty = nextMap.difficulty
-    sessionState.barriers = [...nextMap.barriers]
     sessionState.phase = "transition"
     sessionState.phaseDuration = TRANSITION_DURATION_SEC
     sessionState.phaseElapsedSec = 0
     sessionState.phaseTimeLeft = TRANSITION_DURATION_SEC
-    sessionState.heatTimeLeft = HEAT_DURATION_SEC
-    sessionState.lastTimerSec = HEAT_DURATION_SEC
+    sessionState.heatTimeLeft = 0
+    sessionState.lastTimerSec = 0
     sessionState.warningTiles = []
     sessionState.lavaTiles = []
     sessionState.lastSafeTiles = []
