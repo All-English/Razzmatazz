@@ -16,7 +16,7 @@ export const TILE_COUNT = GRID_COLS * GRID_ROWS
 
 export const PLAYER_RADIUS = 0.24
 
-export const PLAYER_SPEED = 2.95
+export const PLAYER_SPEED = 2.4
 
 export const LAVA_GRACE_MARGIN = 0.14
 
@@ -28,11 +28,11 @@ export const COUNTDOWN_DURATION_SEC = 3.0
 
 export const SCRAMBLE_DURATION_SEC = 0.6
 
-export const STANDARD_WARNING_SEC = 2.3
+export const STANDARD_WARNING_SEC = 2.8
 
-export const SPICY_WARNING_SEC = 2.1
+export const SPICY_WARNING_SEC = 2.55
 
-export const INFERNO_WARNING_SEC = 1.95
+export const INFERNO_WARNING_SEC = 2.35
 
 export const DROP_DURATION_SEC = 1.0
 
@@ -1124,6 +1124,7 @@ export function spawnWaveGems(options: {
   warningTiles: readonly number[]
   previousSafeTiles: readonly number[]
   occupiedTiles: ReadonlySet<number>
+  existingGemTiles?: ReadonlySet<number>
   playerCount: number
   nextGemId: number
 }): { gems: FloorIsLavaGem[]; nextGemId: number } {
@@ -1132,9 +1133,11 @@ export function spawnWaveGems(options: {
     warningTiles,
     previousSafeTiles,
     occupiedTiles,
+    existingGemTiles,
     playerCount,
     nextGemId,
   } = options
+  const existingSet = existingGemTiles ?? new Set<number>()
   const barrierSet = new Set(barriers)
   const warningSet = new Set(warningTiles)
   const openTiles = getOpenTiles(barriers)
@@ -1149,7 +1152,9 @@ export function spawnWaveGems(options: {
   let gemId = nextGemId
 
   for (let index = 0; index < rubyCount; index += 1) {
-    const remainingSafe = safeTiles.filter((tile) => !chosenSet.has(tile))
+    const remainingSafe = safeTiles.filter(
+      (tile) => !chosenSet.has(tile) && !existingSet.has(tile),
+    )
 
     if (remainingSafe.length === 0) {
       break
@@ -1186,11 +1191,12 @@ export function spawnWaveGems(options: {
   }
 
   const distToSafe = computeBfsDistances(safeSet, barrierSet)
-  const escapableWarning = warningTiles.filter(
+  const availableWarning = warningTiles.filter((tile) => !existingSet.has(tile))
+  const escapableWarning = availableWarning.filter(
     (tile) => distToSafe.get(tile) === 1,
   )
   const goldBasePool =
-    escapableWarning.length > 0 ? escapableWarning : warningTiles
+    escapableWarning.length > 0 ? escapableWarning : availableWarning
 
   if (goldBasePool.length > 0) {
     const unoccupiedGold = goldBasePool.filter(
@@ -1499,7 +1505,9 @@ const collectWaveGems = (
 
   if (
     sessionState.gems.length === 0 ||
-    (sessionState.phase !== "warning" && sessionState.phase !== "drop")
+    (sessionState.phase !== "scramble" &&
+      sessionState.phase !== "warning" &&
+      sessionState.phase !== "drop")
   ) {
     return
   }
@@ -1941,7 +1949,7 @@ const advanceActivePhase = (
   const { sessionState } = ctx
 
   if (sessionState.phase === "scramble") {
-    if (sessionState.phaseTimeLeft > 0) {
+    if (sessionState.phaseTimeLeft > PHASE_EPSILON_SEC) {
       return
     }
 
@@ -1969,11 +1977,15 @@ const advanceActivePhase = (
       }
     }
 
+    const existingGemTiles = new Set<number>(
+      sessionState.gems.map((gem) => gem.tile),
+    )
     const spawned = spawnWaveGems({
       barriers: sessionState.barriers,
       warningTiles,
       previousSafeTiles,
       occupiedTiles,
+      existingGemTiles,
       playerCount: ctx.players.length,
       nextGemId: sessionState.nextGemId,
     })
@@ -1982,7 +1994,7 @@ const advanceActivePhase = (
     sessionState.lastSafeTiles = getOpenTiles(sessionState.barriers).filter(
       (tile) => !warningSet.has(tile),
     )
-    sessionState.gems = spawned.gems
+    sessionState.gems = [...sessionState.gems, ...spawned.gems]
     sessionState.nextGemId = spawned.nextGemId
     resetWaveFlags(sessionState)
 
@@ -2002,7 +2014,7 @@ const advanceActivePhase = (
   if (sessionState.phase === "warning") {
     updateCloseCallFlags(ctx, new Set(sessionState.warningTiles))
 
-    if (sessionState.phaseTimeLeft > 0) {
+    if (sessionState.phaseTimeLeft > PHASE_EPSILON_SEC) {
       return
     }
 
@@ -2086,7 +2098,6 @@ const advanceActivePhase = (
 
     sessionState.lavaTiles = []
     sessionState.warningTiles = []
-    sessionState.gems = []
     sessionState.wave += 1
     sessionState.phase = "scramble"
     sessionState.phaseDuration = SCRAMBLE_DURATION_SEC

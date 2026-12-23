@@ -457,8 +457,8 @@ describe("Floor Is Lava server plugin", () => {
     }
   })
 
-  it("validates and clamps movement input while applying uniform 2.95 speed", () => {
-    expect(PLAYER_SPEED).toBe(2.95)
+  it("validates and clamps movement input while applying uniform 2.4 speed", () => {
+    expect(PLAYER_SPEED).toBe(2.4)
     expect(clampMoveVector(null)).toEqual({ dx: 0, dy: 0 })
     expect(clampMoveVector("left")).toEqual({ dx: 0, dy: 0 })
     expect(clampMoveVector({ dx: Number.NaN, dy: 0 })).toEqual({ dx: 0, dy: 0 })
@@ -688,7 +688,9 @@ describe("Floor Is Lava server plugin", () => {
     harness.ctx.sessionState.avatars.c2.x = safePos.x
     harness.ctx.sessionState.avatars.c2.y = safePos.y
 
-    stepLoop(harness, 1.4)
+    const lateWaitSec = STANDARD_WARNING_SEC - 0.9
+
+    stepLoop(harness, lateWaitSec)
 
     harness.ctx.sessionState.avatars.c1.x = safePos.x
     harness.ctx.sessionState.avatars.c1.y = safePos.y
@@ -700,7 +702,7 @@ describe("Floor Is Lava server plugin", () => {
     harness.ctx.sessionState.avatars.c3.x = hazardPos.x
     harness.ctx.sessionState.avatars.c3.y = hazardPos.y
 
-    stepLoop(harness, STANDARD_WARNING_SEC - 1.65)
+    stepLoop(harness, STANDARD_WARNING_SEC - 0.2 - lateWaitSec - 0.05)
 
     expect(harness.ctx.sessionState.avatars.c1.alive).toBe(true)
     expect(harness.ctx.sessionState.avatars.c1.closeCalls).toBe(1)
@@ -1237,6 +1239,25 @@ describe("Floor Is Lava server plugin", () => {
     }
 
     expect(goldDist).toBe(1)
+
+    const existingGemTiles = new Set<number>(
+      largeClass.gems.map((gem) => gem.tile),
+    )
+    const followUp = spawnWaveGems({
+      barriers: preset.barriers,
+      warningTiles,
+      previousSafeTiles: [0, 1, 7],
+      occupiedTiles,
+      existingGemTiles,
+      playerCount: LARGE_CLASS_PLAYER_THRESHOLD,
+      nextGemId: largeClass.nextGemId,
+    })
+
+    expect(followUp.gems.length).toBeGreaterThan(0)
+
+    for (const gem of followUp.gems) {
+      expect(existingGemTiles.has(gem.tile)).toBe(false)
+    }
   })
 
   it("awards first-come gem pickups to the closest player and banks points even on lava fall", () => {
@@ -1290,7 +1311,7 @@ describe("Floor Is Lava server plugin", () => {
     expect(harness.ctx.sessionState.avatars.c1.gemPoints).toBe(GOLD_GEM_POINTS)
   })
 
-  it("burns uncollected lava gems on drop while keeping safe-tile ruby gems collectible until next scramble", () => {
+  it("keeps uncollected safe-tile gems across waves until collected or burned by lava", () => {
     const players = [makePlayer("p1", "c1", "Ava")]
     const harness = createHarness(players)
 
@@ -1302,6 +1323,8 @@ describe("Floor Is Lava server plugin", () => {
     const goldPos = tileCenter(goldTile)
     const rubyTile = findSafeTile(barriers, warningTiles)
     const rubyPos = tileCenter(rubyTile)
+    const otherTile = findSafeTile([...barriers, rubyTile], warningTiles)
+    const otherPos = tileCenter(otherTile)
 
     harness.ctx.sessionState.avatars.c1.x = rubyPos.x + 0.46
     harness.ctx.sessionState.avatars.c1.y = rubyPos.y
@@ -1328,7 +1351,7 @@ describe("Floor Is Lava server plugin", () => {
 
     expect(harness.ctx.sessionState.phase).toBe("drop")
 
-    const burns = harness.allEvents.filter((event) => event.event === "gemBurn")
+    let burns = harness.allEvents.filter((event) => event.event === "gemBurn")
 
     expect(burns).toHaveLength(1)
     expect((burns[0].payload as { gemId: number }).gemId).toBe(1)
@@ -1342,6 +1365,8 @@ describe("Floor Is Lava server plugin", () => {
     expect(harness.ctx.sessionState.gems).toHaveLength(0)
     expect(harness.ctx.sessionState.avatars.c1.gemPoints).toBe(RUBY_GEM_POINTS)
 
+    harness.ctx.sessionState.avatars.c1.x = otherPos.x
+    harness.ctx.sessionState.avatars.c1.y = otherPos.y
     harness.ctx.sessionState.gems = [
       {
         id: 3,
@@ -1355,7 +1380,55 @@ describe("Floor Is Lava server plugin", () => {
     stepLoop(harness, DROP_DURATION_SEC)
 
     expect(harness.ctx.sessionState.phase).toBe("scramble")
-    expect(harness.ctx.sessionState.gems).toEqual([])
+    expect(harness.ctx.sessionState.gems.map((gem) => gem.id)).toEqual([3])
+
+    harness.ctx.sessionState.gems.push({
+      id: 4,
+      tile: otherTile,
+      x: otherPos.x,
+      y: otherPos.y,
+      kind: "ruby",
+      value: RUBY_GEM_POINTS,
+    })
+    harness.tick(0.05)
+
+    expect(harness.ctx.sessionState.avatars.c1.gemPoints).toBe(
+      RUBY_GEM_POINTS * 2,
+    )
+    expect(harness.ctx.sessionState.gems.map((gem) => gem.id)).toEqual([3])
+
+    stepLoop(harness, SCRAMBLE_DURATION_SEC)
+
+    expect(harness.ctx.sessionState.phase).toBe("warning")
+    expect(harness.ctx.sessionState.warningTiles.includes(rubyTile)).toBe(true)
+    expect(harness.ctx.sessionState.gems.some((gem) => gem.id === 3)).toBe(true)
+    expect(harness.ctx.sessionState.gems.length).toBeGreaterThan(1)
+    expect(
+      new Set(harness.ctx.sessionState.gems.map((gem) => gem.tile)).size,
+    ).toBe(harness.ctx.sessionState.gems.length)
+
+    const wave2SafePos = tileCenter(
+      findSafeTile(
+        [
+          ...harness.ctx.sessionState.barriers,
+          ...harness.ctx.sessionState.gems.map((gem) => gem.tile),
+        ],
+        harness.ctx.sessionState.warningTiles,
+      ),
+    )
+
+    harness.ctx.sessionState.avatars.c1.x = wave2SafePos.x
+    harness.ctx.sessionState.avatars.c1.y = wave2SafePos.y
+    stepLoop(harness, STANDARD_WARNING_SEC)
+
+    expect(harness.ctx.sessionState.phase).toBe("drop")
+    burns = harness.allEvents.filter((event) => event.event === "gemBurn")
+    expect(
+      burns.some((event) => (event.payload as { gemId: number }).gemId === 3),
+    ).toBe(true)
+    expect(harness.ctx.sessionState.gems.some((gem) => gem.id === 3)).toBe(
+      false,
+    )
   })
 
   it("ranks leaderboard by heats survived -> gem points -> survival seconds and awards Gem Hunter ties", () => {
