@@ -117,6 +117,7 @@ Defined in `packages/common/src/types/game/index.ts`.
 | `minPlayers` | `number` | No | Optional minimum player hint. Keep `1` so Sandbox solo testing works smoothly; Party Mix skips games when fewer players are connected. |
 | `defaultDurationSec` | `number` | No | Optional default round duration hint in seconds. |
 | `partyMixEligible` | `boolean` | No | Optional override for **Party Mix (Random)**. Defaults to `true` for `"intermission"` and `false` for `"persistent"`. |
+| `settings` | `readonly MinigameSettingDefinition[]` | No | Optional per-game lobby controls (`select`, `boolean`, or `number`). Shown automatically when the game is selected directly; Party Mix uses each field's `defaultValue`. |
 | `devOnly` | `boolean` | No | When `true`, hidden from live classroom lobbies and only visible in `/manager/sandbox`. |
 
 ---
@@ -190,6 +191,7 @@ export interface MinigameAction {
 | --- | --- | --- |
 | `roundNumber` | `readonly number` | 1-based round counter (`1`, `2`, `3`, ...). |
 | `players` | `readonly MinigamePlayer[]` | Current players (including bots in Sandbox). |
+| `settings` | `Readonly<MinigameSettingsValues>` | Sanitized per-game lobby settings (defaults applied when omitted or invalid). |
 | `sessionState` | `TSession` | Mutable state created by `createSessionState()`. Persists across rounds in `"persistent"` games. |
 | `emitToAll` | `(event: string, payload: unknown) => void` | Broadcasts a custom event to host + all players. |
 | `emitToHost` | `(event: string, payload: unknown) => void` | Sends only to the projector / host view. |
@@ -201,6 +203,25 @@ export interface MinigameAction {
 | `endRound` | `(result: MinigameRoundResult) => void` | Ends the active round, stops timers/loops, and transitions to `MINIGAME_SUMMARY`. |
 
 > **Standalone helper**: `assignTeams(players, teamCount, names?)` is also exported from `@razzia/minigames/sdk` for pure unit tests.
+
+> **Per-game lobby settings example** (inside `manifest.ts`):
+> ```ts
+> settings: [
+>   {
+>     id: "difficulty",
+>     label: "Difficulty",
+>     type: "select",
+>     options: [
+>       { value: "easy", label: "Easy" },
+>       { value: "hard", label: "Hard" },
+>     ],
+>     defaultValue: "easy",
+>   },
+>   { id: "gems", label: "Bonus Gems", type: "boolean", defaultValue: true },
+>   { id: "heats", label: "Heats", type: "number", min: 1, max: 3, step: 1, defaultValue: 2 },
+> ]
+> ```
+> Read sanitized values inside server hooks via `ctx.settings.difficulty`, `ctx.settings.gems`, and `ctx.settings.heats`.
 
 ---
 

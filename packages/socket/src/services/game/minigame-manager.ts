@@ -4,6 +4,7 @@ import type {
   MinigamePlayer,
   MinigameRoundResult,
   MinigameSelectionMode,
+  MinigameSettingsValues,
   SessionAward,
 } from "@razzia/common/types/game"
 import {
@@ -12,6 +13,7 @@ import {
   type MinigameServerContext,
   type MinigameServerPlugin,
   type PracticeAnswerEvent,
+  resolveMinigameSettings,
 } from "@razzia/minigames/sdk"
 import {
   getPartyMixMinigameIds,
@@ -101,6 +103,10 @@ export class MinigameManager {
   private readonly seenPlayers = new Map<string, MinigamePlayer>()
   private readonly usedRandomIds = new Set<string>()
   private readonly awardsByKey = new Map<string, SessionAward>()
+  private readonly gameSettingsByGameId = new Map<
+    string,
+    MinigameSettingsValues
+  >()
   private readonly activeIntervals = new Set<ReturnType<typeof setInterval>>()
   private readonly activeTimeouts = new Set<ReturnType<typeof setTimeout>>()
 
@@ -166,6 +172,17 @@ export class MinigameManager {
     const resolver = this.opts.resolvePlugin ?? getServerMinigame
 
     return resolver(id)
+  }
+
+  setGameSettings(
+    minigameId: string,
+    values?: MinigameSettingsValues,
+  ): void {
+    if (values) {
+      this.gameSettingsByGameId.set(minigameId, { ...values })
+    } else {
+      this.gameSettingsByGameId.delete(minigameId)
+    }
   }
 
   pickNextMinigameId(selection: MinigameSelectionMode): string | null {
@@ -492,6 +509,7 @@ export class MinigameManager {
     this.seenPlayers.clear()
     this.usedRandomIds.clear()
     this.awardsByKey.clear()
+    this.gameSettingsByGameId.clear()
     this.accumulatedPlayerStats = {}
     this.roundNumber = 0
     this.practiceRoundNumber = 0
@@ -792,12 +810,22 @@ export class MinigameManager {
       return teams
     }
 
+    const resolvedSettings = Object.freeze(
+      resolveMinigameSettings(
+        plugin.manifest,
+        this.gameSettingsByGameId.get(plugin.manifest.id),
+      ),
+    )
+
     const ctx: MinigameServerContext<unknown> = {
       get roundNumber() {
         return getRoundNumber()
       },
       get players() {
         return getPlayers()
+      },
+      get settings() {
+        return resolvedSettings
       },
       get sessionState() {
         return getSessionState()

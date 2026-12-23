@@ -18,6 +18,9 @@ const minigameSessionOptionsSchema = z.object({
   sprintGoal: z.number().int().optional(),
   totalRounds: z.number().int().optional(),
   practiceMinigameId: z.string().optional(),
+  gameSettings: z
+    .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+    .optional(),
 })
 
 const minigameActionMessageSchema = z.object({

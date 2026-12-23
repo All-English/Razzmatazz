@@ -587,6 +587,27 @@ export class RoundManager {
     this.mode = mode
     this.easyMode = options?.easyMode ?? false
     this.minigameOptions = options?.minigame ?? null
+
+    if (
+      mode === "versus" &&
+      this.minigameOptions &&
+      this.minigameOptions.selection !== "none" &&
+      this.minigameOptions.selection !== "random"
+    ) {
+      this.minigameManager.setGameSettings(
+        this.minigameOptions.selection,
+        this.minigameOptions.gameSettings,
+      )
+    } else if (
+      mode === "practice" &&
+      this.minigameOptions?.practiceMinigameId
+    ) {
+      this.minigameManager.setGameSettings(
+        this.minigameOptions.practiceMinigameId,
+        this.minigameOptions.gameSettings,
+      )
+    }
+
     this.usedMinigameMode =
       mode === "versus" &&
       Boolean(options?.minigame && options.minigame.selection !== "none")

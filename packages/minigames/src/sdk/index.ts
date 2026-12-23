@@ -1,5 +1,7 @@
 export { isPartyMixEligible } from "./party-mix"
 
+export { resolveMinigameSettings } from "./settings"
+
 export { assignTeams } from "./teams"
 
 export type {
@@ -11,10 +13,14 @@ export type {
   MinigameManifest,
   MinigamePlayer,
   MinigameRoundResult,
+  MinigameSelectOption,
   MinigameSelectionMode,
   MinigameServerContext,
   MinigameServerPlugin,
   MinigameSessionOptions,
+  MinigameSettingDefinition,
+  MinigameSettingsValues,
+  MinigameSettingValue,
   MinigameTriggerMode,
   PracticeAnswerEvent,
   QuizPlayerStat,

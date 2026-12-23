@@ -13,6 +13,7 @@ import type { ManagerStatusDataMap } from "@razzia/common/types/game/status"
 import {
   isPartyMixEligible,
   listClientMinigameManifests,
+  resolveMinigameSettings,
 } from "@razzia/minigames/client-registry"
 import {
   useEvent,
@@ -52,6 +53,7 @@ import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import KickConfirmDialog from "@razzia/web/components/AlertDialog"
 import LobbyPollModal from "@razzia/web/features/game/components/LobbyPollModal"
 import LobbyPollResultsCard from "@razzia/web/features/game/components/LobbyPollResultsCard"
+import MinigameSettingsPanel from "@razzia/web/features/game/components/MinigameSettingsPanel"
 
 interface Props {
   data: ManagerStatusDataMap["SHOW_ROOM"]
@@ -79,6 +81,8 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
     setMinigameOptions,
     timeLimitMin,
     setTimeLimitMin,
+    gameSettingsById,
+    setGameSetting,
   } = useGameModeStore()
   const availableMinigames = useMemo(
     () => listClientMinigameManifests(false),
@@ -118,6 +122,17 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
   const [practiceMinigameId, setPracticeMinigameId] = useState(
     savedMinigameOptions?.practiceMinigameId ?? "",
   )
+  const selectedVersusManifest =
+    minigameSelection !== "none" && minigameSelection !== "random"
+      ? versusGames.find((g) => g.id === minigameSelection)
+      : undefined
+  const selectedPracticeManifest = practiceMinigameId
+    ? practiceGames.find((g) => g.id === practiceMinigameId)
+    : undefined
+  const isEasyModeLockedOn =
+    gameMode === "versus" &&
+    minigameSelection !== "none" &&
+    minigameTrigger === "class-sprint"
   const qrContentRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(["game", "manager", "common", "errors"])
 
@@ -375,6 +390,15 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
     let nextMinigame: MinigameSessionOptions | undefined = undefined
 
     if (gameMode === "versus" && minigameSelection !== "none") {
+      const versusSettings =
+        selectedVersusManifest?.settings &&
+        selectedVersusManifest.settings.length > 0
+          ? resolveMinigameSettings(
+              selectedVersusManifest,
+              gameSettingsById[selectedVersusManifest.id],
+            )
+          : undefined
+
       if (minigameTrigger === "class-sprint") {
         const parsedGoal = parseInt(sprintGoal, 10)
         nextMinigame = {
@@ -385,19 +409,31 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
             ? { sprintGoal: parsedGoal }
             : {}),
           totalRounds: timeLimitMin !== null ? 0 : Math.max(0, totalRounds),
+          ...(versusSettings ? { gameSettings: versusSettings } : {}),
         }
       } else {
         nextMinigame = {
           selection: minigameSelection,
           trigger: "every-n-questions",
           everyNQuestions: Math.max(1, everyNQuestions || 3),
+          ...(versusSettings ? { gameSettings: versusSettings } : {}),
         }
       }
     } else if (gameMode === "practice" && practiceMinigameId) {
+      const practiceSettings =
+        selectedPracticeManifest?.settings &&
+        selectedPracticeManifest.settings.length > 0
+          ? resolveMinigameSettings(
+              selectedPracticeManifest,
+              gameSettingsById[selectedPracticeManifest.id],
+            )
+          : undefined
+
       nextMinigame = {
         selection: "none",
         trigger: "every-n-questions",
         practiceMinigameId,
+        ...(practiceSettings ? { gameSettings: practiceSettings } : {}),
       }
     }
 
@@ -405,7 +441,7 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
 
     const startOptions = {
       shuffle,
-      easyMode,
+      easyMode: isEasyModeLockedOn ? true : easyMode,
       ...(timeLimitMin !== null ? { timeLimitSec: timeLimitMin * 60 } : {}),
       ...(isLimitEnabled
         ? { startIndex: startIndex - 1, endIndex: endIndex - 1 }
@@ -700,24 +736,42 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
               </label>
 
               {gameMode === "versus" && (
-                <label className="flex cursor-pointer items-center gap-3 text-sm font-semibold text-white select-none hover:text-white/90">
-                  <div className="relative shrink-0">
-                    <input
-                      type="checkbox"
-                      checked={easyMode}
-                      onChange={(e) => setEasyMode(e.target.checked)}
-                      className="peer sr-only"
-                    />
-                    <div className="peer-checked:bg-primary peer-checked:border-primary h-5 w-9 rounded-full border border-white/20 bg-white/10 transition-all duration-200" />
-                    <div className="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-200 peer-checked:translate-x-4" />
-                  </div>
-                  <span>
-                    {t(
-                      "manager:quizz.easyMode",
-                      "Easy Mode (Allow Multiple Attempts)",
+                <div className="flex flex-col gap-1">
+                  <label
+                    className={clsx(
+                      "flex items-center gap-3 text-sm font-semibold text-white select-none",
+                      isEasyModeLockedOn
+                        ? "cursor-not-allowed opacity-75"
+                        : "cursor-pointer hover:text-white/90",
                     )}
-                  </span>
-                </label>
+                  >
+                    <div className="relative shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={isEasyModeLockedOn ? true : easyMode}
+                        disabled={isEasyModeLockedOn}
+                        onChange={(e) => setEasyMode(e.target.checked)}
+                        className="peer sr-only"
+                      />
+                      <div className="peer-checked:bg-primary peer-checked:border-primary h-5 w-9 rounded-full border border-white/20 bg-white/10 transition-all duration-200" />
+                      <div className="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-200 peer-checked:translate-x-4" />
+                    </div>
+                    <span>
+                      {t(
+                        "manager:quizz.easyMode",
+                        "Easy Mode (Allow Multiple Attempts)",
+                      )}
+                    </span>
+                  </label>
+                  {isEasyModeLockedOn && (
+                    <p className="pl-12 text-[11px] leading-snug text-amber-200/80">
+                      {t(
+                        "game:lobby.easyModeSprintHint",
+                        "Always on in Class-Goal Sprint.",
+                      )}
+                    </p>
+                  )}
+                </div>
               )}
 
               <div className="flex flex-col gap-2.5">
@@ -1011,6 +1065,23 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                       )}
                     </div>
                   )}
+
+                  {selectedVersusManifest?.settings &&
+                    selectedVersusManifest.settings.length > 0 && (
+                      <MinigameSettingsPanel
+                        manifest={selectedVersusManifest}
+                        values={
+                          gameSettingsById[selectedVersusManifest.id] ?? {}
+                        }
+                        onChange={(settingId, value) =>
+                          setGameSetting(
+                            selectedVersusManifest.id,
+                            settingId,
+                            value,
+                          )
+                        }
+                      />
+                    )}
                 </>
               ) : (
                 <>
@@ -1042,6 +1113,23 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                       )}
                     </p>
                   )}
+
+                  {selectedPracticeManifest?.settings &&
+                    selectedPracticeManifest.settings.length > 0 && (
+                      <MinigameSettingsPanel
+                        manifest={selectedPracticeManifest}
+                        values={
+                          gameSettingsById[selectedPracticeManifest.id] ?? {}
+                        }
+                        onChange={(settingId, value) =>
+                          setGameSetting(
+                            selectedPracticeManifest.id,
+                            settingId,
+                            value,
+                          )
+                        }
+                      />
+                    )}
                 </>
               )}
             </div>

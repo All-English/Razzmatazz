@@ -69,6 +69,10 @@ Before writing any code:
   and wraps up after the active round ends. Only manage your game's per-round
   duration (`ctx.setTimer` → `ctx.endRound`); do not add a separate session
   timer or hard-coded total round cap.
+- **Per-game lobby settings (optional):** Declare `settings` (`select`,
+  `boolean`, or `number` fields) on `manifest.ts` to have the lobby
+  automatically render controls when that game is chosen directly (Party Mix
+  uses defaults). Read sanitized values via `ctx.settings` on the server.
 - **Projector-only music & SFX (optional):** Put assets in
   `packages/web/public/sounds/<game-id>/` (`bgm.mp3` + short SFX,
   loudness-normalized & compact with `ffmpeg` since VitePWA precaches

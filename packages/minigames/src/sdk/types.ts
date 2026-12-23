@@ -6,8 +6,12 @@ import type {
   MinigameManifest,
   MinigamePlayer,
   MinigameRoundResult,
+  MinigameSelectOption,
   MinigameSelectionMode,
   MinigameSessionOptions,
+  MinigameSettingDefinition,
+  MinigameSettingsValues,
+  MinigameSettingValue,
   MinigameTriggerMode,
   QuizPlayerStat,
   SessionAward,
@@ -21,8 +25,12 @@ export type {
   MinigameManifest,
   MinigamePlayer,
   MinigameRoundResult,
+  MinigameSelectOption,
   MinigameSelectionMode,
   MinigameSessionOptions,
+  MinigameSettingDefinition,
+  MinigameSettingsValues,
+  MinigameSettingValue,
   MinigameTriggerMode,
   QuizPlayerStat,
   SessionAward,
@@ -43,6 +51,7 @@ export interface PracticeAnswerEvent {
 export interface MinigameServerContext<TSession = Record<string, unknown>> {
   readonly roundNumber: number
   readonly players: MinigamePlayer[]
+  readonly settings: Readonly<MinigameSettingsValues>
   sessionState: TSession
   emitToAll: (event: string, payload: unknown) => void
   emitToHost: (event: string, payload: unknown) => void

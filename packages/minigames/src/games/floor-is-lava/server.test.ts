@@ -113,6 +113,7 @@ const createHarness = (
   const ctx: MinigameServerContext<FloorIsLavaSession> = {
     roundNumber: 1,
     players,
+    settings: {},
     sessionState:
       existingSession ?? floorIsLavaServerPlugin.createSessionState(),
     emitToAll: (event, payload) => {

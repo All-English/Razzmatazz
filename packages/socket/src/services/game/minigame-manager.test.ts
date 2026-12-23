@@ -571,4 +571,75 @@ describe("MinigameManager", () => {
     // Sanity check imported constant is unused-free in test file
     expect(PRACTICE_MODE_TIME).toBeGreaterThan(0)
   })
+
+  it("exposes sanitized per-game settings on ctx.settings and clears them on resetSession", () => {
+    const seenSettings: Array<Record<string, string | number | boolean>> = []
+    const plugin = makeFakePlugin("configurable", {
+      manifest: makeManifest("configurable", {
+        settings: [
+          {
+            id: "mode",
+            label: "Mode",
+            type: "select",
+            options: [
+              { value: "solo", label: "Solo" },
+              { value: "teams", label: "Teams" },
+            ],
+            defaultValue: "solo",
+          },
+          {
+            id: "gems",
+            label: "Gems",
+            type: "boolean",
+            defaultValue: true,
+          },
+          {
+            id: "heats",
+            label: "Heats",
+            type: "number",
+            min: 1,
+            max: 3,
+            step: 1,
+            defaultValue: 2,
+          },
+        ],
+      }),
+      onRoundStart: (ctx) => {
+        seenSettings.push({ ...ctx.settings })
+      },
+    }) as MinigameServerPlugin<unknown>
+
+    const { manager } = createHarness([plugin])
+
+    // Unconfigured game falls back to manifest defaults
+    manager.startRound("configurable")
+    expect(seenSettings[0]).toEqual({
+      mode: "solo",
+      gems: true,
+      heats: 2,
+    })
+
+    // Configured game sanitizes invalid/out-of-range values
+    manager.setGameSettings("configurable", {
+      mode: "teams",
+      gems: false,
+      heats: 9,
+      unknown: "drop",
+    })
+    manager.startRound("configurable")
+    expect(seenSettings[1]).toEqual({
+      mode: "teams",
+      gems: false,
+      heats: 3,
+    })
+
+    // Resetting session clears stored settings back to defaults
+    manager.resetSession()
+    manager.startRound("configurable")
+    expect(seenSettings[2]).toEqual({
+      mode: "solo",
+      gems: true,
+      heats: 2,
+    })
+  })
 })

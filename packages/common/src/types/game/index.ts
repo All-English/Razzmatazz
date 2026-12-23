@@ -125,6 +125,42 @@ export interface PracticeProgress {
 
 export type MinigameKind = "intermission" | "persistent"
 
+export type MinigameSettingValue = string | number | boolean
+
+export type MinigameSettingsValues = Record<string, MinigameSettingValue>
+
+export interface MinigameSelectOption {
+  value: string
+  label: string
+}
+
+export type MinigameSettingDefinition =
+  | {
+      id: string
+      label: string
+      description?: string
+      type: "select"
+      options: readonly MinigameSelectOption[]
+      defaultValue: string
+    }
+  | {
+      id: string
+      label: string
+      description?: string
+      type: "boolean"
+      defaultValue: boolean
+    }
+  | {
+      id: string
+      label: string
+      description?: string
+      type: "number"
+      min: number
+      max: number
+      step?: number
+      defaultValue: number
+    }
+
 export interface MinigameManifest {
   id: string
   name: string
@@ -137,6 +173,7 @@ export interface MinigameManifest {
   defaultDurationSec?: number
   // Defaults to true for "intermission" and false for "persistent"
   partyMixEligible?: boolean
+  settings?: readonly MinigameSettingDefinition[]
   devOnly?: boolean
 }
 
@@ -197,6 +234,7 @@ export interface MinigameSessionOptions {
   sprintGoal?: number
   totalRounds?: number
   practiceMinigameId?: string
+  gameSettings?: MinigameSettingsValues
 }
 
 export interface QuizPlayerStat {
