@@ -88,6 +88,7 @@ export class PlayerManager {
       practiceRound: 1,
       avatar: pickRandomAvatarId(usedAvatars),
       accessory: DEFAULT_ACCESSORY_ID,
+      ready: false,
     }
 
     this.players.push(player)
@@ -124,6 +125,20 @@ export class PlayerManager {
       this.io.to(socket.id).emit(EVENTS.PLAYER.UPDATE, player)
       this.io.to(this.getManagerId()).emit(EVENTS.MANAGER.UPDATE_PLAYER, player)
     }
+
+    return player
+  }
+
+  setReady(socket: Socket, ready: boolean): Player | undefined {
+    const player = this.findById(socket.id)
+
+    if (!player) {
+      return undefined
+    }
+
+    player.ready = ready
+    this.io.to(socket.id).emit(EVENTS.PLAYER.UPDATE, player)
+    this.io.to(this.getManagerId()).emit(EVENTS.MANAGER.UPDATE_PLAYER, player)
 
     return player
   }
@@ -200,6 +215,7 @@ export class PlayerManager {
       player.points = 0
       player.streak = 0
       player.practiceRound = 1
+      player.ready = false
     }
   }
 

@@ -1,4 +1,8 @@
-import type { Player, SessionTimerState } from "@razzia/common/types/game"
+import type {
+  LobbyPollState,
+  Player,
+  SessionTimerState,
+} from "@razzia/common/types/game"
 import type { StatusDataMap } from "@razzia/common/types/game/status"
 import type { ManagerConfig } from "@razzia/common/types/manager"
 import {
@@ -16,6 +20,7 @@ interface ManagerStore<T> {
   status: Status<T> | null
   players: Player[]
   sessionTimer: SessionTimerState | null
+  lobbyPoll: LobbyPollState | null
 
   setConfig: (_config: ManagerConfig) => void
   setActiveQuizzId: (_id: string | null) => void
@@ -25,6 +30,7 @@ interface ManagerStore<T> {
   resetStatus: () => void
   setPlayers: (_players: Player[]) => void
   setSessionTimer: (_timer: SessionTimerState | null) => void
+  setLobbyPoll: (_poll: LobbyPollState | null) => void
 
   reset: () => void
 }
@@ -37,6 +43,7 @@ const initialState = {
   status: null,
   players: [],
   sessionTimer: null,
+  lobbyPoll: null,
 }
 
 export const useManagerStore = create<ManagerStore<StatusDataMap>>((set) => ({
@@ -53,6 +60,7 @@ export const useManagerStore = create<ManagerStore<StatusDataMap>>((set) => ({
 
   setPlayers: (players) => set({ players }),
   setSessionTimer: (sessionTimer) => set({ sessionTimer }),
+  setLobbyPoll: (lobbyPoll) => set({ lobbyPoll }),
 
   reset: () => set(initialState),
 }))

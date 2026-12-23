@@ -1,6 +1,9 @@
 import * as AlertDialog from "@radix-ui/react-alert-dialog"
 import { EVENTS } from "@razzia/common/constants"
 import type {
+  LobbyPollKind,
+  LobbyPollOption,
+  LobbyPollOptionInput,
   MinigameSelectionMode,
   MinigameSessionOptions,
   MinigameTriggerMode,
@@ -25,16 +28,18 @@ import {
   type FolderNode,
 } from "@razzia/web/features/manager/components/configurations/FolderSidebar"
 import {
-  Maximize2,
-  X,
+  BarChart3,
   Check,
+  CheckCircle2,
   Folder,
   FolderHeart,
   FolderOpen,
+  Maximize2,
   Search,
   Volume1,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -45,6 +50,8 @@ import toast from "react-hot-toast"
 import clsx from "clsx"
 import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import KickConfirmDialog from "@razzia/web/components/AlertDialog"
+import LobbyPollModal from "@razzia/web/features/game/components/LobbyPollModal"
+import LobbyPollResultsCard from "@razzia/web/features/game/components/LobbyPollResultsCard"
 
 interface Props {
   data: ManagerStatusDataMap["SHOW_ROOM"]
@@ -53,7 +60,8 @@ interface Props {
 const TIME_LIMIT_PRESETS: Array<number | null> = [null, 3, 5, 7, 10]
 
 const Room = ({ data: { text, inviteCode } }: Props) => {
-  const { gameId, players, activeQuizzId, setActiveQuizzId } = useManagerStore()
+  const { gameId, players, activeQuizzId, setActiveQuizzId, lobbyPoll } =
+    useManagerStore()
   const { socket } = useSocket()
   const webUrl = window.location.origin
   const isLocalhost =
@@ -129,7 +137,11 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
   const [selectedFolder, setSelectedFolder] = useState<string>("all")
   const [searchQuery, setSearchQuery] = useState("")
   const [playerToRemove, setPlayerToRemove] = useState<Player | null>(null)
+  const [pollModalOpen, setPollModalOpen] = useState(false)
   const modalRef = useRef<HTMLDivElement>(null)
+
+  const readyCount = playerList.filter((p) => Boolean(p.ready)).length
+  const allReady = playerList.length > 0 && readyCount === playerList.length
 
   useEffect(() => {
     if (!changeQuizOpen) {
@@ -265,6 +277,66 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
   }
 
   const handleCloseQrCode = () => setQrOpen(false)
+
+  const handleStartPoll = (payload: {
+    kind: LobbyPollKind
+    title: string
+    options: LobbyPollOptionInput[]
+  }) => {
+    if (!gameId) {
+      return
+    }
+
+    socket.emit(EVENTS.MANAGER.START_POLL, {
+      gameId,
+      data: payload,
+    })
+  }
+
+  const handleClosePoll = () => {
+    if (!gameId) {
+      return
+    }
+
+    socket.emit(EVENTS.MANAGER.CLOSE_POLL, { gameId })
+  }
+
+  const handleApplyWinner = (winner: LobbyPollOption) => {
+    if (winner.id === "mode:versus" || winner.id === "mode:versus-classic") {
+      setGameMode("versus")
+      setMinigameSelection("none")
+    } else if (winner.id === "mode:versus-minigames") {
+      setGameMode("versus")
+
+      if (minigameSelection === "none") {
+        setMinigameSelection(
+          partyMixGames.length > 0 ? "random" : (versusGames[0]?.id ?? "none"),
+        )
+      }
+    } else if (winner.id === "mode:practice") {
+      setGameMode("practice")
+    } else if (winner.id === "minigame:none") {
+      setGameMode("versus")
+      setMinigameSelection("none")
+    } else if (winner.id === "minigame:random") {
+      setGameMode("versus")
+      setMinigameSelection("random")
+    } else if (winner.id.startsWith("minigame:")) {
+      setGameMode("versus")
+      setMinigameSelection(winner.id.slice("minigame:".length))
+    }
+
+    if (gameId) {
+      socket.emit(EVENTS.MANAGER.CLOSE_POLL, { gameId })
+    }
+
+    toast.success(
+      t("game:lobby.pollAppliedToast", {
+        defaultValue: "Applied poll winner: {{option}}",
+        option: winner.label,
+      }),
+    )
+  }
 
   const handleQuizChange = (quizId: string) => {
     if (!gameId) return
@@ -426,24 +498,68 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
               {t(text)}
             </h2>
 
-            <div className="mb-5 flex items-center justify-center rounded-xl border border-white/5 bg-black/40 px-5 py-2.5 shadow-inner">
-              <span className="text-lg font-bold text-white drop-shadow-md md:text-xl">
-                {t("game:playersJoined")}{" "}
-                <span className="text-primary ml-1 font-extrabold">
-                  {totalPlayers}
+            <div className="mb-5 flex flex-wrap items-center justify-center gap-3">
+              <div className="flex items-center justify-center rounded-xl border border-white/5 bg-black/40 px-5 py-2.5 shadow-inner">
+                <span className="text-lg font-bold text-white drop-shadow-md md:text-xl">
+                  {t("game:playersJoined")}{" "}
+                  <span className="text-primary ml-1 font-extrabold">
+                    {totalPlayers}
+                  </span>
                 </span>
-              </span>
+              </div>
+
+              <div
+                className={clsx(
+                  "flex items-center gap-2 rounded-xl border px-4 py-2.5 shadow-inner transition-colors",
+                  allReady
+                    ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100"
+                    : "border-white/10 bg-black/40 text-white/85",
+                )}
+              >
+                <CheckCircle2
+                  className={clsx(
+                    "size-5 shrink-0",
+                    allReady ? "text-emerald-300" : "text-white/50",
+                  )}
+                />
+                <span className="text-base font-bold tabular-nums md:text-lg">
+                  {t("game:lobby.readyCount", {
+                    defaultValue: "Ready: {{ready}} / {{total}}",
+                    ready: readyCount,
+                    total: totalPlayers,
+                  })}
+                </span>
+              </div>
             </div>
+
+            {lobbyPoll && (
+              <LobbyPollResultsCard
+                poll={lobbyPoll}
+                onApplyWinner={handleApplyWinner}
+                onClosePoll={handleClosePoll}
+              />
+            )}
 
             {/* Players Grid with Scrollbar */}
             <div className="flex max-h-[540px] min-h-[280px] w-full flex-1 scrollbar-thin flex-wrap content-start items-start justify-center gap-3.5 overflow-y-auto rounded-xl border border-white/10 bg-black/15 p-5 lg:max-h-[58vh]">
               {playerList.map((player) => (
                 <div
                   key={player.id}
-                  className="bg-primary group flex max-w-full cursor-pointer items-center gap-3 rounded-2xl py-2.5 pr-6 pl-3.5 font-bold text-white shadow-lg transition-all hover:scale-95 hover:bg-rose-500"
+                  className={clsx(
+                    "bg-primary group relative flex max-w-full cursor-pointer items-center gap-3 rounded-2xl py-2.5 pr-6 pl-3.5 font-bold text-white shadow-lg transition-all hover:scale-95 hover:bg-rose-500",
+                    player.ready && "ring-2 ring-emerald-400/90",
+                  )}
                   onClick={handleRemoveClick(player)}
                   title={t("game:clickToRemove", "Click to remove player")}
                 >
+                  {player.ready && (
+                    <span
+                      className="absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full bg-emerald-500 text-white shadow-md ring-2 ring-slate-950/60"
+                      title={t("game:lobby.readyBadge", "Ready")}
+                    >
+                      <Check className="size-3.5 stroke-[3]" />
+                    </span>
+                  )}
                   <AvatarCharacter
                     avatar={player.avatar}
                     accessory={player.accessory}
@@ -930,6 +1046,21 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
               )}
             </div>
 
+            {/* Poll Class Button */}
+            <div className="border-t border-white/10 pt-3.5">
+              <button
+                type="button"
+                onClick={() => setPollModalOpen(true)}
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-amber-300/35 bg-amber-400/15 px-4 py-2.5 text-sm font-bold text-amber-100 transition-all hover:bg-amber-400/25 active:scale-[0.98]"
+              >
+                <BarChart3 className="size-4 text-amber-300" />
+                <span>{t("game:lobby.pollClass", "Poll Class")}</span>
+                {lobbyPoll && (
+                  <span className="size-2 animate-pulse rounded-full bg-emerald-400" />
+                )}
+              </button>
+            </div>
+
             {/* Audio Volume Control */}
             <div className="flex flex-col gap-2 border-t border-white/10 pt-3.5">
               <div className="flex items-center justify-between text-xs font-semibold tracking-wider text-white/60 uppercase">
@@ -1200,6 +1331,15 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
           }
           setPlayerToRemove(null)
         }}
+      />
+
+      {/* Lobby Poll Modal */}
+      <LobbyPollModal
+        open={pollModalOpen}
+        onOpenChange={setPollModalOpen}
+        versusGames={versusGames}
+        partyMixCount={partyMixGames.length}
+        onStartPoll={handleStartPoll}
       />
     </section>
   )

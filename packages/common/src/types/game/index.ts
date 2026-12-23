@@ -10,6 +10,7 @@ export interface Player {
   practiceRound?: number
   avatar?: string
   accessory?: string
+  ready?: boolean
 }
 
 export interface Answer {
@@ -156,6 +157,7 @@ export interface MinigameAwardWinner {
   valueLabel: string
   avatar?: string
   accessory?: string
+  ready?: boolean
 }
 
 export interface MinigameAward {
@@ -213,4 +215,27 @@ export interface SessionAward {
   subtitle?: string
   icon: string
   winners: MinigameAwardWinner[]
+}
+
+export type LobbyPollKind = "mode" | "minigame"
+
+export interface LobbyPollOptionInput {
+  id: string
+  label: string
+}
+
+export interface LobbyPollOption {
+  id: string
+  label: string
+  votes: number
+}
+
+export interface LobbyPollState {
+  id: string
+  kind: LobbyPollKind
+  title: string
+  options: LobbyPollOption[]
+  totalVotes: number
+  totalPlayers: number
+  myVoteOptionId?: string | null
 }

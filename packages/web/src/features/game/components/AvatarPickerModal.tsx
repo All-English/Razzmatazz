@@ -12,19 +12,24 @@ import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import { useSocket } from "@razzia/web/features/game/contexts/socket-context"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
 import clsx from "clsx"
-import { Shuffle, Sparkles, UserRound, X } from "lucide-react"
+import { Check, Shuffle, Sparkles, UserRound, X } from "lucide-react"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
 interface AvatarPickerModalProps {
   open: boolean
   onOpenChange: (_open: boolean) => void
+  onDoneAndReady?: () => void
 }
 
 type PickerTab = "characters" | "accessories"
 type CategoryFilter = "all" | AvatarCategory
 
-const AvatarPickerModal = ({ open, onOpenChange }: AvatarPickerModalProps) => {
+const AvatarPickerModal = ({
+  open,
+  onOpenChange,
+  onDoneAndReady,
+}: AvatarPickerModalProps) => {
   const { t } = useTranslation()
   const { socket } = useSocket()
   const { gameId, player, setPlayer } = usePlayerStore()
@@ -247,15 +252,34 @@ const AvatarPickerModal = ({ open, onOpenChange }: AvatarPickerModalProps) => {
             )}
           </div>
 
-          <div className="flex justify-end border-t border-white/10 bg-slate-950/50 px-5 py-3">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-white/10 bg-slate-950/50 px-5 py-3">
             <AlertDialog.Cancel asChild>
               <button
                 type="button"
-                className="bg-primary rounded-xl px-6 py-2 text-sm font-black text-white shadow-md transition-transform hover:brightness-110 active:scale-95"
+                className={clsx(
+                  "rounded-xl px-5 py-2 text-sm font-black transition-all active:scale-95",
+                  onDoneAndReady
+                    ? "border border-white/15 bg-white/10 text-white hover:bg-white/20"
+                    : "bg-primary text-white shadow-md hover:brightness-110",
+                )}
               >
                 {t("game:avatar.done", "Done")}
               </button>
             </AlertDialog.Cancel>
+
+            {onDoneAndReady && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDoneAndReady()
+                  onOpenChange(false)
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-500 px-5 py-2 text-sm font-black text-white shadow-md shadow-emerald-500/25 transition-all hover:bg-emerald-400 active:scale-95"
+              >
+                <Check className="size-4 stroke-[3]" />
+                <span>{t("game:avatar.doneAndReady", "Done & Ready")}</span>
+              </button>
+            )}
           </div>
         </AlertDialog.Content>
       </AlertDialog.Portal>

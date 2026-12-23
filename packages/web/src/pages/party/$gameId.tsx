@@ -27,6 +27,7 @@ const PlayerGamePage = () => {
     setGameId,
     setInviteCode,
     setStatus,
+    setLobbyPoll,
     reset,
     resetPracticeStats,
   } = usePlayerStore()
@@ -48,14 +49,20 @@ const PlayerGamePage = () => {
       status: reconnectStatus,
       player,
       currentQuestion,
+      lobbyPoll,
     }) => {
       setGameId(reconnectGameId)
       setInviteCode(inviteCode)
       setStatus(reconnectStatus.name, reconnectStatus.data)
       setPlayer(player)
       setQuestionStates(currentQuestion)
+      setLobbyPoll(lobbyPoll ?? null)
     },
   )
+
+  useEvent(EVENTS.GAME.LOBBY_POLL, (poll) => {
+    setLobbyPoll(poll)
+  })
 
   useEvent(EVENTS.PLAYER.UPDATE, (updatedPlayer) => {
     setPlayer(updatedPlayer)
@@ -64,6 +71,10 @@ const PlayerGamePage = () => {
   useEvent(EVENTS.GAME.STATUS, ({ name, data }) => {
     if (name in GAME_STATE_COMPONENTS) {
       setStatus(name, data)
+    }
+
+    if (name !== STATUS.WAIT) {
+      setLobbyPoll(null)
     }
     // New game starting — reset practice stats from previous session
     if (name === STATUS.SHOW_START) {

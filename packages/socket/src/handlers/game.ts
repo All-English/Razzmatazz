@@ -317,6 +317,24 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
     ),
   )
 
+  socket.on(EVENTS.PLAYER.SET_READY, ({ gameId, data }) =>
+    withGame(gameId, socket, (game) => game.setPlayerReady(socket, data.ready)),
+  )
+
+  socket.on(EVENTS.PLAYER.VOTE_POLL, ({ gameId, data }) =>
+    withGame(gameId, socket, (game) =>
+      game.voteLobbyPoll(socket, data.pollId, data.optionId),
+    ),
+  )
+
+  socket.on(EVENTS.MANAGER.START_POLL, ({ gameId, data }) =>
+    withManagerGame(gameId, (game) => game.startLobbyPoll(socket, data)),
+  )
+
+  socket.on(EVENTS.MANAGER.CLOSE_POLL, ({ gameId }) =>
+    withManagerGame(gameId, (game) => game.closeLobbyPoll(socket)),
+  )
+
   socket.on(EVENTS.MANAGER.START_GAME, ({ gameId, mode, options }) =>
     withManagerGame(gameId, (game) =>
       game.start(socket, (mode as GameMode) || "versus", options),

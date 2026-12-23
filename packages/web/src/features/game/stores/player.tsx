@@ -1,3 +1,4 @@
+import type { LobbyPollState } from "@razzia/common/types/game"
 import type { StatusDataMap } from "@razzia/common/types/game/status"
 import {
   createStatus,
@@ -11,6 +12,7 @@ interface PlayerState {
   practiceRound?: number
   avatar?: string
   accessory?: string
+  ready?: boolean
 }
 
 interface PlayerStore<T> {
@@ -18,6 +20,7 @@ interface PlayerStore<T> {
   inviteCode: string | null
   player: PlayerState | null
   status: Status<T> | null
+  lobbyPoll: LobbyPollState | null
   bestPracticeTime: number | null
   bestPracticeScore: number | null
   practiceHistory: Array<{ round: number; score: number; time: number }>
@@ -31,6 +34,8 @@ interface PlayerStore<T> {
   updatePoints: (points: number) => void
 
   setStatus: <K extends keyof T>(name: K, data: T[K]) => void
+  setLobbyPoll: (_poll: LobbyPollState | null) => void
+  setMyPollVote: (_pollId: string, _optionId: string) => void
   setBestPracticeTime: (bestPracticeTime: number | null) => void
   setBestPracticeScore: (bestPracticeScore: number | null) => void
   addPracticeRun: (run: { round: number; score: number; time: number }) => void
@@ -44,6 +49,7 @@ const initialState = {
   inviteCode: null,
   player: null,
   status: null,
+  lobbyPoll: null,
   bestPracticeTime: null,
   bestPracticeScore: null,
   practiceHistory: [],
@@ -74,6 +80,41 @@ export const usePlayerStore = create<PlayerStore<StatusDataMap>>((set) => ({
     })),
 
   setStatus: (name, data) => set({ status: createStatus(name, data) }),
+  setLobbyPoll: (poll) =>
+    set((state) => {
+      if (poll === null) {
+        return { lobbyPoll: null }
+      }
+
+      if (poll.myVoteOptionId !== undefined) {
+        return { lobbyPoll: poll }
+      }
+
+      const preservedVote =
+        state.lobbyPoll?.id === poll.id
+          ? (state.lobbyPoll.myVoteOptionId ?? null)
+          : null
+
+      return {
+        lobbyPoll: {
+          ...poll,
+          myVoteOptionId: preservedVote,
+        },
+      }
+    }),
+  setMyPollVote: (pollId, optionId) =>
+    set((state) => {
+      if (state.lobbyPoll?.id !== pollId) {
+        return state
+      }
+
+      return {
+        lobbyPoll: {
+          ...state.lobbyPoll,
+          myVoteOptionId: optionId,
+        },
+      }
+    }),
   setBestPracticeTime: (bestPracticeTime) => set({ bestPracticeTime }),
   setBestPracticeScore: (bestPracticeScore) => set({ bestPracticeScore }),
   addPracticeRun: (run) =>

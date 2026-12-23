@@ -37,6 +37,7 @@ const ManagerGamePage = () => {
     reset,
     setActiveQuizzId,
     setSessionTimer,
+    setLobbyPoll,
   } = useManagerStore()
   const { setQuestionStates } = useQuestionStore()
   const { mode, setMode } = useGameModeStore()
@@ -49,11 +50,19 @@ const ManagerGamePage = () => {
       if (name === STATUS.SHOW_ROOM || name === STATUS.FINISHED) {
         setSessionTimer(null)
       }
+
+      if (name !== STATUS.SHOW_ROOM) {
+        setLobbyPoll(null)
+      }
     }
   })
 
   useEvent(EVENTS.GAME.SESSION_TIMER, (timer) => {
     setSessionTimer(timer)
+  })
+
+  useEvent(EVENTS.GAME.LOBBY_POLL, (poll) => {
+    setLobbyPoll(poll)
   })
 
   useEffect(() => {
@@ -79,6 +88,7 @@ const ManagerGamePage = () => {
       quizzId,
       mode: reconnectMode,
       sessionTimer,
+      lobbyPoll,
     }) => {
       setGameId(reconnectGameId)
       setInviteCode(inviteCode)
@@ -87,6 +97,7 @@ const ManagerGamePage = () => {
       setQuestionStates(currentQuestion)
       setActiveQuizzId(quizzId)
       setSessionTimer(sessionTimer ?? null)
+      setLobbyPoll(lobbyPoll ?? null)
       if (reconnectMode) {
         setMode(reconnectMode)
       }

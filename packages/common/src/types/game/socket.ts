@@ -3,6 +3,9 @@ import type {
   GameMode,
   GameResult,
   GameUpdateQuestion,
+  LobbyPollKind,
+  LobbyPollOptionInput,
+  LobbyPollState,
   MinigameManifest,
   MinigamePlayer,
   MinigameRoundResult,
@@ -88,6 +91,7 @@ export interface ServerToClientEvents {
   [EVENTS.GAME.PLAYER_ANSWER]: (_count: number) => void
   [EVENTS.GAME.PRACTICE_WRONG]: () => void
   [EVENTS.GAME.SESSION_TIMER]: (_timer: SessionTimerState | null) => void
+  [EVENTS.GAME.LOBBY_POLL]: (_poll: LobbyPollState | null) => void
 
   // Player events
   [EVENTS.PLAYER.CHECK_PIN_RESULT]: (_data: { valid: boolean }) => void
@@ -100,8 +104,10 @@ export interface ServerToClientEvents {
       points: number
       avatar?: string
       accessory?: string
+      ready?: boolean
     }
     currentQuestion: GameUpdateQuestion
+    lobbyPoll?: LobbyPollState | null
   }) => void
   [EVENTS.PLAYER.UPDATE_LEADERBOARD]: (_data: { leaderboard: Player[] }) => void
   [EVENTS.PLAYER.UPDATE]: (_player: Player) => void
@@ -116,6 +122,7 @@ export interface ServerToClientEvents {
     quizzId: string
     mode?: GameMode
     sessionTimer?: SessionTimerState | null
+    lobbyPoll?: LobbyPollState | null
   }) => void
   [EVENTS.MANAGER.CONFIG]: (_config: ManagerConfig) => void
   [EVENTS.QUIZZ.DATA]: (_quizz: QuizzWithId) => void
@@ -225,6 +232,14 @@ export interface ClientToServerEvents {
     oldName: string
     newName: string
   }) => void
+  [EVENTS.MANAGER.START_POLL]: (
+    _message: MessageWithoutStatus<{
+      kind: LobbyPollKind
+      title: string
+      options: LobbyPollOptionInput[]
+    }>,
+  ) => void
+  [EVENTS.MANAGER.CLOSE_POLL]: (_message: MessageGameId) => void
 
   // Player actions
   [EVENTS.PLAYER.CHECK_PIN]: (_inviteCode: string) => void
@@ -250,6 +265,12 @@ export interface ClientToServerEvents {
   [EVENTS.PLAYER.PRACTICE_RESTART]: (_message: { gameId: string }) => void
   [EVENTS.PLAYER.UPDATE_AVATAR]: (
     _message: MessageWithoutStatus<{ avatar?: string; accessory?: string }>,
+  ) => void
+  [EVENTS.PLAYER.SET_READY]: (
+    _message: MessageWithoutStatus<{ ready: boolean }>,
+  ) => void
+  [EVENTS.PLAYER.VOTE_POLL]: (
+    _message: MessageWithoutStatus<{ pollId: string; optionId: string }>,
   ) => void
 
   // Results actions

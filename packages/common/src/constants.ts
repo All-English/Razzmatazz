@@ -13,6 +13,7 @@ export const EVENTS = {
     CREATE: "game:create",
     PRACTICE_WRONG: "game:practiceWrong",
     SESSION_TIMER: "game:sessionTimer",
+    LOBBY_POLL: "game:lobbyPoll",
   },
   PLAYER: {
     SUCCESS_RECONNECT: "player:successReconnect",
@@ -27,6 +28,8 @@ export const EVENTS = {
     PRACTICE_SUBMIT: "player:practiceSubmit",
     PRACTICE_RESTART: "player:practiceRestart",
     UPDATE_AVATAR: "player:updateAvatar",
+    SET_READY: "player:setReady",
+    VOTE_POLL: "player:votePoll",
     UPDATE: "player:update",
   },
   MANAGER: {
@@ -60,6 +63,8 @@ export const EVENTS = {
     CREATE_FOLDER: "manager:createFolder",
     DELETE_FOLDER: "manager:deleteFolder",
     RENAME_FOLDER: "manager:renameFolder",
+    START_POLL: "manager:startPoll",
+    CLOSE_POLL: "manager:closePoll",
   },
   QUIZZ: {
     GET: "quizz:get",

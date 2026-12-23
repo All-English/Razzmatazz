@@ -1,10 +1,14 @@
 import { EVENTS } from "@razzia/common/constants"
 import type {
   GameMode,
+  GameResult,
+  LobbyPollKind,
+  LobbyPollOption,
+  LobbyPollOptionInput,
+  LobbyPollState,
   Player,
   Quizz,
   QuizzWithId,
-  GameResult,
 } from "@razzia/common/types/game"
 import type { Server, Socket } from "@razzia/common/types/game/socket"
 import {
@@ -57,6 +61,13 @@ class Game {
     string,
     { name: Status; data: StatusDataMap[Status] }
   >()
+  private lobbyPoll: {
+    id: string
+    kind: LobbyPollKind
+    title: string
+    options: LobbyPollOptionInput[]
+    votesByClientId: Map<string, string>
+  } | null = null
   readonly pendingLobbyLeaves = new Map<string, NodeJS.Timeout>()
   private pendingManagerLobbyLeave: NodeJS.Timeout | null = null
 
@@ -172,6 +183,52 @@ class Game {
     this.io.to(target).emit(EVENTS.GAME.STATUS, statusData)
   }
 
+  private buildLobbyPollState(clientId?: string): LobbyPollState | null {
+    if (!this.lobbyPoll) {
+      return null
+    }
+
+    const counts = new Map<string, number>()
+
+    for (const optionId of this.lobbyPoll.votesByClientId.values()) {
+      counts.set(optionId, (counts.get(optionId) ?? 0) + 1)
+    }
+
+    const options: LobbyPollOption[] = this.lobbyPoll.options.map((opt) => ({
+      id: opt.id,
+      label: opt.label,
+      votes: counts.get(opt.id) ?? 0,
+    }))
+
+    const base: LobbyPollState = {
+      id: this.lobbyPoll.id,
+      kind: this.lobbyPoll.kind,
+      title: this.lobbyPoll.title,
+      options,
+      totalVotes: this.lobbyPoll.votesByClientId.size,
+      totalPlayers: this.playerManager.joinedCount(),
+    }
+
+    if (clientId !== undefined) {
+      base.myVoteOptionId = this.lobbyPoll.votesByClientId.get(clientId) ?? null
+    }
+
+    return base
+  }
+
+  private broadcastLobbyPoll(): void {
+    this.io
+      .to(this.gameId)
+      .emit(EVENTS.GAME.LOBBY_POLL, this.buildLobbyPollState())
+  }
+
+  private clearLobbyPoll(): void {
+    if (this.lobbyPoll !== null) {
+      this.lobbyPoll = null
+      this.broadcastLobbyPoll()
+    }
+  }
+
   // Player actions
 
   join(socket: Socket, username: string) {
@@ -179,6 +236,8 @@ class Game {
 
     if (this.started) {
       this.round.playerJoinedMidGame(socket, this.lastBroadcastStatus)
+    } else if (this.lobbyPoll) {
+      this.broadcastLobbyPoll()
     }
   }
 
@@ -190,6 +249,11 @@ class Game {
 
       if (target) {
         this.round.handlePlayerLeave(target)
+
+        if (this.lobbyPoll) {
+          this.lobbyPoll.votesByClientId.delete(target.clientId)
+          this.broadcastLobbyPoll()
+        }
       }
     }
   }
@@ -204,6 +268,90 @@ class Game {
     }
 
     this.playerManager.updateAvatar(socket, avatar, accessory)
+  }
+
+  setPlayerReady(socket: Socket, ready: boolean): void {
+    if (this.started) {
+      return
+    }
+
+    this.playerManager.setReady(socket, ready)
+  }
+
+  startLobbyPoll(
+    socket: Socket,
+    payload: {
+      kind: LobbyPollKind
+      title: string
+      options: LobbyPollOptionInput[]
+    },
+  ): void {
+    if (this._manager.id !== socket.id || this.started) {
+      return
+    }
+
+    const seen = new Set<string>()
+    const cleanOptions: LobbyPollOptionInput[] = []
+
+    for (const option of payload.options) {
+      const id = option.id.trim()
+      const label = option.label.trim()
+
+      if (id.length === 0 || label.length === 0 || seen.has(id)) {
+        continue
+      }
+
+      seen.add(id)
+      cleanOptions.push({ id, label })
+
+      if (cleanOptions.length >= 12) {
+        break
+      }
+    }
+
+    if (cleanOptions.length < 2) {
+      return
+    }
+
+    this.lobbyPoll = {
+      id: uuid(),
+      kind: payload.kind,
+      title: payload.title.trim() || "Class Poll",
+      options: cleanOptions,
+      votesByClientId: new Map(),
+    }
+    this.broadcastLobbyPoll()
+  }
+
+  closeLobbyPoll(socket: Socket): void {
+    if (this._manager.id !== socket.id) {
+      return
+    }
+
+    this.clearLobbyPoll()
+  }
+
+  voteLobbyPoll(socket: Socket, pollId: string, optionId: string): void {
+    if (this.started || !this.lobbyPoll || this.lobbyPoll.id !== pollId) {
+      return
+    }
+
+    const player = this.playerManager.findById(socket.id)
+
+    if (!player) {
+      return
+    }
+
+    const isValidOption = this.lobbyPoll.options.some(
+      (opt) => opt.id === optionId,
+    )
+
+    if (!isValidOption) {
+      return
+    }
+
+    this.lobbyPoll.votesByClientId.set(player.clientId, optionId)
+    this.broadcastLobbyPoll()
   }
 
   // Reconnect
@@ -239,6 +387,7 @@ class Game {
           quizzId: this.quizzId,
           mode: this.mode,
           sessionTimer: this.round.getSessionTimerState(),
+          lobbyPoll: this.started ? null : this.buildLobbyPollState(),
         })
         socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
         this.syncManagerAfterReconnect(socket)
@@ -266,6 +415,7 @@ class Game {
       quizzId: this.quizzId,
       mode: this.mode,
       sessionTimer: this.round.getSessionTimerState(),
+      lobbyPoll: this.started ? null : this.buildLobbyPollState(),
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
     this.syncManagerAfterReconnect(socket)
@@ -345,7 +495,11 @@ class Game {
             points: player.points,
             avatar: player.avatar,
             accessory: player.accessory,
+            ready: Boolean(player.ready),
           },
+          lobbyPoll: this.started
+            ? null
+            : this.buildLobbyPollState(player.clientId),
         })
         socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
         this.playerManager.broadcastCount()
@@ -409,7 +563,9 @@ class Game {
         points: player.points,
         avatar: player.avatar,
         accessory: player.accessory,
+        ready: Boolean(player.ready),
       },
+      lobbyPoll: this.started ? null : this.buildLobbyPollState(player.clientId),
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
     this.playerManager.broadcastCount()
@@ -456,6 +612,12 @@ class Game {
     const removedPlayer = this.playerManager.removeByClientId(clientId)
     if (removedPlayer) {
       this.round.handlePlayerLeave(removedPlayer)
+
+      if (this.lobbyPoll) {
+        this.lobbyPoll.votesByClientId.delete(removedPlayer.clientId)
+        this.broadcastLobbyPoll()
+      }
+
       this.io
         .to(this._manager.id)
         .emit(EVENTS.MANAGER.REMOVE_PLAYER, removedPlayer.id)
@@ -501,6 +663,8 @@ class Game {
     options?: RoundStartOptions,
   ) {
     if (!this.started && this._manager.id === socket.id) {
+      this.clearLobbyPoll()
+
       const awayPlayers = this.playerManager
         .getAll()
         .filter((p) => !p.connected)
@@ -613,6 +777,7 @@ class Game {
     this.lastBroadcastStatus = null
     this.managerStatus = null
     this.playerStatus.clear()
+    this.lobbyPoll = null
 
     const players = this.playerManager.getAll()
     const roomStatus = {
@@ -635,6 +800,7 @@ class Game {
       inviteCode: this.inviteCode,
     })
     this.io.to(this._manager.id).emit(EVENTS.GAME.SESSION_TIMER, null)
+    this.io.to(this.gameId).emit(EVENTS.GAME.LOBBY_POLL, null)
     this.io.to(this._manager.id).emit(EVENTS.MANAGER.SUCCESS_RECONNECT, {
       gameId: this.gameId,
       inviteCode: this.inviteCode,
@@ -644,6 +810,7 @@ class Game {
       quizzId: this.quizzId,
       mode: this.mode,
       sessionTimer: null,
+      lobbyPoll: null,
     })
 
     // Refresh counts for everyone
@@ -685,6 +852,7 @@ class Game {
     this.cooldown.abort()
     this.playerManager.broadcastCount.cancel()
     this.round.reset()
+    this.lobbyPoll = null
     this.clearManagerLobbyTimeout()
     for (const timeout of this.pendingLobbyLeaves.values()) {
       clearTimeout(timeout)

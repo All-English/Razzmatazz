@@ -91,6 +91,23 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
     oldName: nonEmptyString,
     newName: nonEmptyString,
   }),
+  [EVENTS.MANAGER.START_POLL]: z.object({
+    gameId: z.string().optional(),
+    data: z.object({
+      kind: z.enum(["mode", "minigame"]),
+      title: z.string(),
+      options: z
+        .array(
+          z.object({
+            id: nonEmptyString,
+            label: nonEmptyString,
+          }),
+        )
+        .min(2)
+        .max(12),
+    }),
+  }),
+  [EVENTS.MANAGER.CLOSE_POLL]: optionalGameIdObject,
 
   // Quizz actions
   [EVENTS.QUIZZ.GET]: nonEmptyString,
@@ -145,6 +162,19 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
     data: z.object({
       avatar: z.string().optional(),
       accessory: z.string().optional(),
+    }),
+  }),
+  [EVENTS.PLAYER.SET_READY]: z.object({
+    gameId: z.string().optional(),
+    data: z.object({
+      ready: z.boolean(),
+    }),
+  }),
+  [EVENTS.PLAYER.VOTE_POLL]: z.object({
+    gameId: z.string().optional(),
+    data: z.object({
+      pollId: nonEmptyString,
+      optionId: nonEmptyString,
     }),
   }),
 

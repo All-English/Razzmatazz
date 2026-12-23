@@ -1,5 +1,9 @@
 import { EVENTS } from "@razzia/common/constants"
-import type { Quizz, QuizzWithId } from "@razzia/common/types/game"
+import type {
+  LobbyPollState,
+  Quizz,
+  QuizzWithId,
+} from "@razzia/common/types/game"
 import type { Server, Socket } from "@razzia/common/types/game/socket"
 import { STATUS, type StatusDataMap } from "@razzia/common/types/game/status"
 import { gameSocketHandlers } from "@razzia/socket/handlers/game"
@@ -781,6 +785,238 @@ describe("Game service and handlers", () => {
           (e.args[0] as { activeGameId: string | null }).activeGameId === null,
       ),
     ).toBe(true)
+
+    manager.logout(host.socket)
+  })
+})
+
+describe("lobby ready indicator and voting poll", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    Registry.getInstance().cleanup()
+    vi.clearAllMocks()
+    vi.mocked(convexService.isConvexMode).mockReturnValue(false)
+    vi.useRealTimers()
+  })
+
+  it("toggles player.ready, persists across reconnect, resets on playAgain, and ignores changes after start", async () => {
+    const server = createMockServer()
+    const host = createMockSocket("ready-host", "ready-host-client")
+    const alice = createMockSocket("ready-alice-1", "ready-alice-client")
+    const aliceReconnect = createMockSocket("ready-alice-2", "ready-alice-client")
+    const registry = Registry.getInstance()
+
+    const game = new Game(server.io, host.socket, sampleQuiz)
+    registry.addGame(game)
+
+    manager.login(host.socket, { mode: "local" })
+    gameSocketHandlers({ io: server.io, socket: host.socket })
+    gameSocketHandlers({ io: server.io, socket: alice.socket })
+
+    game.join(alice.socket, "Alice")
+    expect(game.players[0].ready).toBe(false)
+
+    server.emitted.length = 0
+    alice.trigger(EVENTS.PLAYER.SET_READY, {
+      gameId: game.gameId,
+      data: { ready: true },
+    })
+
+    expect(game.players[0].ready).toBe(true)
+    expect(
+      server.emitted.some(
+        (e) =>
+          e.target === alice.socket.id &&
+          e.event === EVENTS.PLAYER.UPDATE &&
+          (e.args[0] as { ready?: boolean }).ready === true,
+      ),
+    ).toBe(true)
+    expect(
+      server.emitted.some(
+        (e) =>
+          e.target === host.socket.id &&
+          e.event === EVENTS.MANAGER.UPDATE_PLAYER &&
+          (e.args[0] as { ready?: boolean }).ready === true,
+      ),
+    ).toBe(true)
+
+    // Reconnect preserves ready state
+    game.reconnectPlayer(aliceReconnect.socket)
+    const reconnectPayload = aliceReconnect.emitted.find(
+      (e) => e.event === EVENTS.PLAYER.SUCCESS_RECONNECT,
+    )?.args[0] as { player: { ready?: boolean } }
+    expect(reconnectPayload.player.ready).toBe(true)
+
+    // Starting the game is never blocked even if another player is unready
+    const bob = createMockSocket("ready-bob", "ready-bob-client")
+    game.join(bob.socket, "Bob")
+    expect(game.players.find((p) => p.username === "Bob")?.ready).toBe(false)
+
+    const startPromise = game.start(host.socket, "versus")
+    await advanceToBuildSentence()
+    await startPromise
+
+    expect(game.started).toBe(true)
+
+    // Ready changes are ignored once the game has started
+    server.emitted.length = 0
+    game.setPlayerReady(bob.socket, true)
+    expect(game.players.find((p) => p.username === "Bob")?.ready).toBe(false)
+    expect(
+      server.emitted.some((e) => e.event === EVENTS.MANAGER.UPDATE_PLAYER),
+    ).toBe(false)
+
+    // Returning to lobby resets ready state for everyone
+    game.playAgain(host.socket)
+    expect(game.players.every((p) => p.ready === false)).toBe(true)
+
+    manager.logout(host.socket)
+  })
+
+  it("handles starting polls, voting, vote changes, late joins, reconnects, kicks, close, and start clearing", async () => {
+    const server = createMockServer()
+    const host = createMockSocket("poll-host", "poll-host-client")
+    const alice = createMockSocket("poll-alice-1", "poll-alice-client")
+    const aliceReconnect = createMockSocket("poll-alice-2", "poll-alice-client")
+    const bob = createMockSocket("poll-bob", "poll-bob-client")
+    const carol = createMockSocket("poll-carol", "poll-carol-client")
+    const registry = Registry.getInstance()
+
+    const game = new Game(server.io, host.socket, sampleQuiz)
+    registry.addGame(game)
+
+    manager.login(host.socket, { mode: "local" })
+    gameSocketHandlers({ io: server.io, socket: host.socket })
+    gameSocketHandlers({ io: server.io, socket: alice.socket })
+    gameSocketHandlers({ io: server.io, socket: bob.socket })
+
+    game.join(alice.socket, "Alice")
+    game.join(bob.socket, "Bob")
+
+    const getLatestPoll = (): LobbyPollState | null => {
+      const pollEvents = server.emitted.filter(
+        (e) => e.target === game.gameId && e.event === EVENTS.GAME.LOBBY_POLL,
+      )
+
+      if (pollEvents.length === 0) {
+        return null
+      }
+
+      return pollEvents.at(-1)?.args[0] as LobbyPollState | null
+    }
+
+    // Fewer than 2 valid options are ignored
+    server.emitted.length = 0
+    host.trigger(EVENTS.MANAGER.START_POLL, {
+      gameId: game.gameId,
+      data: {
+        kind: "mode",
+        title: "Invalid",
+        options: [{ id: "only-one", label: "Only One" }],
+      },
+    })
+    expect(server.emitted).toHaveLength(0)
+
+    // Valid poll broadcasts with 0 votes
+    host.trigger(EVENTS.MANAGER.START_POLL, {
+      gameId: game.gameId,
+      data: {
+        kind: "mode",
+        title: "Vote: Game Mode",
+        options: [
+          { id: "mode:versus-classic", label: "Versus (Classic)" },
+          { id: "mode:practice", label: "Practice" },
+        ],
+      },
+    })
+
+    const initialPoll = getLatestPoll()
+    expect(initialPoll).not.toBeNull()
+    expect(initialPoll?.totalVotes).toBe(0)
+    expect(initialPoll?.totalPlayers).toBe(2)
+
+    const pollId = initialPoll?.id ?? ""
+
+    // Ignore mismatched pollId or unknown optionId
+    const emitCountBeforeInvalid = server.emitted.length
+    alice.trigger(EVENTS.PLAYER.VOTE_POLL, {
+      gameId: game.gameId,
+      data: { pollId: "wrong-poll", optionId: "mode:practice" },
+    })
+    alice.trigger(EVENTS.PLAYER.VOTE_POLL, {
+      gameId: game.gameId,
+      data: { pollId, optionId: "mode:unknown" },
+    })
+    expect(server.emitted.length).toBe(emitCountBeforeInvalid)
+
+    // Alice votes and changes vote without double counting
+    alice.trigger(EVENTS.PLAYER.VOTE_POLL, {
+      gameId: game.gameId,
+      data: { pollId, optionId: "mode:practice" },
+    })
+    alice.trigger(EVENTS.PLAYER.VOTE_POLL, {
+      gameId: game.gameId,
+      data: { pollId, optionId: "mode:versus-classic" },
+    })
+    bob.trigger(EVENTS.PLAYER.VOTE_POLL, {
+      gameId: game.gameId,
+      data: { pollId, optionId: "mode:practice" },
+    })
+
+    const afterVotes = getLatestPoll()
+    expect(afterVotes?.totalVotes).toBe(2)
+    expect(afterVotes?.options).toEqual([
+      { id: "mode:versus-classic", label: "Versus (Classic)", votes: 1 },
+      { id: "mode:practice", label: "Practice", votes: 1 },
+    ])
+
+    // Late joiner triggers poll broadcast with updated totalPlayers
+    game.join(carol.socket, "Carol")
+    expect(getLatestPoll()?.totalPlayers).toBe(3)
+
+    // Reconnecting voter keeps myVoteOptionId
+    game.reconnectPlayer(aliceReconnect.socket)
+    const aliceReconnectPayload = aliceReconnect.emitted.find(
+      (e) => e.event === EVENTS.PLAYER.SUCCESS_RECONNECT,
+    )?.args[0] as { lobbyPoll?: LobbyPollState | null }
+    expect(aliceReconnectPayload.lobbyPoll?.myVoteOptionId).toBe(
+      "mode:versus-classic",
+    )
+
+    // Kicking Bob removes his vote from the tally
+    game.kickPlayer(host.socket, bob.socket.id)
+    const afterKick = getLatestPoll()
+    expect(afterKick?.totalVotes).toBe(1)
+    expect(afterKick?.totalPlayers).toBe(2)
+    expect(
+      afterKick?.options.find((opt) => opt.id === "mode:practice")?.votes,
+    ).toBe(0)
+
+    // Closing poll broadcasts null
+    host.trigger(EVENTS.MANAGER.CLOSE_POLL, { gameId: game.gameId })
+    expect(getLatestPoll()).toBeNull()
+
+    // Starting the game clears any open poll
+    host.trigger(EVENTS.MANAGER.START_POLL, {
+      gameId: game.gameId,
+      data: {
+        kind: "mode",
+        title: "Vote Again",
+        options: [
+          { id: "mode:versus-classic", label: "Versus (Classic)" },
+          { id: "mode:practice", label: "Practice" },
+        ],
+      },
+    })
+    expect(getLatestPoll()).not.toBeNull()
+
+    const startPromise = game.start(host.socket, "versus")
+    await advanceToBuildSentence()
+    await startPromise
+    expect(getLatestPoll()).toBeNull()
 
     manager.logout(host.socket)
   })
