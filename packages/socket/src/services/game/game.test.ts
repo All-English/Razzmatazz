@@ -1020,4 +1020,100 @@ describe("lobby ready indicator and voting poll", () => {
 
     manager.logout(host.socket)
   })
+
+  it("shuffles Practice Mode independently per tablet and reshuffles on practiceRestart", async () => {
+    const fourQuestionQuiz: Quizz = {
+      subject: "Practice Shuffle Quiz",
+      questions: Array.from({ length: 4 }, (_, idx) => ({
+        prompt: `Prompt ${idx}`,
+        scrambledChunks: [`chunk${idx}`, "I"],
+        correctChunks: ["I", `chunk${idx}`],
+        correctSentence: `I chunk${idx}`,
+        cooldown: 0,
+        time: 30,
+      })),
+    }
+
+    const server = createMockServer()
+    const host = createMockSocket("psh-host", "psh-host-client")
+    const alice = createMockSocket("psh-alice", "psh-alice-client")
+    const bob = createMockSocket("psh-bob", "psh-bob-client")
+
+    const game = new Game(server.io, host.socket, fourQuestionQuiz)
+    game.join(alice.socket, "Alice")
+    game.join(bob.socket, "Bob")
+
+    // Scripted Math.random so Alice Round 1, Bob Round 1, and Alice Round 2 all differ
+    const randomValues = [
+      // Alice Round 1: [0, 1, 2, 3]
+      0.99, 0.99, 0.99,
+      // Bob Round 1: [3, 2, 1, 0]
+      0.0, 0.0, 0.0,
+      // Alice Round 2: [1, 2, 3, 0]
+      0.0, 0.5, 0.99,
+    ]
+    let randIdx = 0
+    const randomSpy = vi.spyOn(Math, "random").mockImplementation(() => {
+      const value = randomValues[randIdx % randomValues.length]
+      randIdx += 1
+
+      return value
+    })
+
+    const getLastQuestionIndex = (socketId: string): number => {
+      const buildEvents = server.emitted.filter(
+        (e) =>
+          e.target === socketId &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.BUILD_SENTENCE,
+      )
+      const latest = buildEvents.at(-1)?.args[0] as {
+        data: StatusDataMap[typeof STATUS.BUILD_SENTENCE]
+      }
+
+      return latest.data.questionIndex
+    }
+
+    try {
+      const startPromise = game.start(host.socket, "practice", {
+        shuffle: true,
+      })
+      await vi.advanceTimersByTimeAsync(3_000)
+      await startPromise
+
+      const aliceRound1: number[] = []
+      const bobRound1: number[] = []
+
+      for (let step = 0; step < 4; step += 1) {
+        const aliceIdx = getLastQuestionIndex(alice.socket.id)
+        const bobIdx = getLastQuestionIndex(bob.socket.id)
+        aliceRound1.push(aliceIdx)
+        bobRound1.push(bobIdx)
+
+        game.practiceSubmit(
+          alice.socket,
+          aliceIdx,
+          fourQuestionQuiz.questions[aliceIdx].correctSentence,
+          fourQuestionQuiz.questions[aliceIdx].correctChunks,
+        )
+        game.practiceSubmit(
+          bob.socket,
+          bobIdx,
+          fourQuestionQuiz.questions[bobIdx].correctSentence,
+          fourQuestionQuiz.questions[bobIdx].correctChunks,
+        )
+        vi.advanceTimersByTime(2_500)
+      }
+
+      expect(aliceRound1).not.toEqual(bobRound1)
+      expect(new Set(aliceRound1).size).toBe(4)
+      expect(new Set(bobRound1).size).toBe(4)
+
+      game.practiceRestart(alice.socket)
+      const aliceRound2First = getLastQuestionIndex(alice.socket.id)
+      expect(aliceRound2First).not.toBe(aliceRound1[0])
+    } finally {
+      randomSpy.mockRestore()
+    }
+  })
 })

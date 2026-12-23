@@ -313,4 +313,154 @@ describe("SprintManager", () => {
     expect(sprint.isActive()).toBe(false)
     expect(progressEvents[progressEvents.length - 1]?.status).toBe("failed")
   })
+
+  it("shuffles independently per player and avoids repeating back-to-back on wrap", () => {
+    const fiveQuestions: Question[] = Array.from({ length: 5 }, (_, idx) => ({
+      prompt: `Q${idx}`,
+      scrambledChunks: [`word${idx}`, "I"],
+      correctChunks: ["I", `word${idx}`],
+      correctSentence: `I word${idx}`,
+      cooldown: 0,
+      time: 30,
+    }))
+    const players = [makePlayer("a", "Alice"), makePlayer("b", "Bob")]
+    const sentStatuses: Array<{
+      target: string
+      status: string
+      data: StatusDataMap[keyof StatusDataMap]
+    }> = []
+
+    const sprint = new SprintManager({
+      getQuestions: () => fiveQuestions,
+      getPlayers: () => players,
+      getPlayerById: (socketId) => players.find((p) => p.id === socketId),
+      sendStatus: (target, status, data) => {
+        sentStatuses.push({ target, status, data })
+      },
+      emitProgress: vi.fn(),
+      emitWrong: vi.fn(),
+      emitUpdateQuestion: vi.fn(),
+      onQuizAttempt: vi.fn(),
+      onSprintUnlocked: vi.fn(),
+    })
+
+    const randomValues = [
+      // Alice pass 1: [0, 1, 2, 3, 4] (starts with 0, ends with 4)
+      0.99, 0.99, 0.99, 0.99,
+      // Bob pass 1: [1, 2, 3, 4, 0] (starts with 1 != 0)
+      0.0, 0.0, 0.0, 0.0,
+      // Alice wrap pass 2: produces [4, 1, 2, 3, 0] so avoidFirst guard swaps index 0 (4) with index 1 (1)
+      0.0, 0.99, 0.99, 0.99, 0.0,
+    ]
+    let randIdx = 0
+    const randomSpy = vi.spyOn(Math, "random").mockImplementation(() => {
+      const value = randomValues[randIdx % randomValues.length]
+      randIdx += 1
+
+      return value
+    })
+
+    try {
+      sprint.configure({ durationSec: 60, goal: 20, shuffle: true })
+      sprint.startNextRound()
+
+      const aliceOrder: number[] = []
+      const bobOrder: number[] = []
+
+      const initialAlice = sprint.getQuestionStatusForPlayer(players[0])
+      const initialBob = sprint.getQuestionStatusForPlayer(players[1])
+
+      expect(initialAlice?.status.data.questionIndex).not.toBe(
+        initialBob?.status.data.questionIndex,
+      )
+
+      for (let step = 0; step < 6; step += 1) {
+        const current = sprint.getQuestionStatusForPlayer(players[0])
+        const qIndex = current?.status.data.questionIndex ?? 0
+        aliceOrder.push(qIndex)
+
+        sprint.submit("sock-a", {
+          questionIndex: qIndex,
+          submittedSentence: fiveQuestions[qIndex].correctSentence,
+          submittedChunks: fiveQuestions[qIndex].correctChunks,
+        })
+        vi.advanceTimersByTime(1000)
+      }
+
+      const bobCurrent = sprint.getQuestionStatusForPlayer(players[1])
+      bobOrder.push(bobCurrent?.status.data.questionIndex ?? 0)
+
+      expect(new Set(aliceOrder.slice(0, 5)).size).toBe(5)
+      expect(aliceOrder[5]).not.toBe(aliceOrder[4])
+      expect(bobOrder[0]).not.toBe(aliceOrder[0])
+    } finally {
+      randomSpy.mockRestore()
+    }
+  })
+
+  it("repeats missed questions two sentences later and persists across sprint rounds", () => {
+    const fiveQuestions: Question[] = Array.from({ length: 5 }, (_, idx) => ({
+      prompt: `Q${idx}`,
+      scrambledChunks: [`word${idx}`, "I"],
+      correctChunks: ["I", `word${idx}`],
+      correctSentence: `I word${idx}`,
+      cooldown: 0,
+      time: 30,
+    }))
+    const players = [makePlayer("a", "Alice")]
+    let unlockedCount = 0
+
+    const sprint = new SprintManager({
+      getQuestions: () => fiveQuestions,
+      getPlayers: () => players,
+      getPlayerById: (socketId) => players.find((p) => p.id === socketId),
+      sendStatus: vi.fn(),
+      emitProgress: vi.fn(),
+      emitWrong: vi.fn(),
+      emitUpdateQuestion: vi.fn(),
+      onQuizAttempt: vi.fn(),
+      onSprintUnlocked: () => {
+        unlockedCount += 1
+      },
+    })
+
+    sprint.configure({ durationSec: 60, goal: 1, shuffle: false })
+    sprint.startNextRound()
+
+    // Miss Q0 once, then solve Q0 to trigger unlock before the spaced repeat arrives
+    sprint.submit("sock-a", {
+      questionIndex: 0,
+      submittedSentence: "wrong",
+      submittedChunks: ["word0", "I"],
+    })
+    sprint.submit("sock-a", {
+      questionIndex: 0,
+      submittedSentence: "I word0",
+      submittedChunks: ["I", "word0"],
+    })
+
+    vi.advanceTimersByTime(2500)
+    expect(unlockedCount).toBe(1)
+
+    // Start Round 2 — Alice's queued repeat of Q0 must still be waiting after Q1 and Q2
+    sprint.configure({ durationSec: 60, goal: 10, shuffle: false })
+    sprint.startNextRound()
+
+    const seen: number[] = []
+
+    for (let step = 0; step < 5; step += 1) {
+      const current = sprint.getQuestionStatusForPlayer(players[0])
+      const qIndex = current?.status.data.questionIndex ?? 0
+      seen.push(qIndex)
+
+      sprint.submit("sock-a", {
+        questionIndex: qIndex,
+        submittedSentence: fiveQuestions[qIndex].correctSentence,
+        submittedChunks: fiveQuestions[qIndex].correctChunks,
+      })
+      vi.advanceTimersByTime(1000)
+    }
+
+    expect(seen).toEqual([1, 2, 0, 3, 4])
+  })
 })

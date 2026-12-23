@@ -40,6 +40,60 @@ export interface SprintConfig {
   durationSec?: number
   goal?: number
   totalRounds?: number
+  shuffle?: boolean
+}
+
+interface SprintPlayerDeck {
+  queue: number[]
+  servedStep: number
+}
+
+const buildDeckPass = (
+  count: number,
+  shuffle: boolean,
+  avoidFirst?: number,
+): number[] => {
+  const indices = Array.from({ length: count }, (_, idx) => idx)
+
+  if (!shuffle || count <= 1) {
+    return indices
+  }
+
+  // Durstenfeld shuffle
+  for (let i = indices.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const temp = indices[i]
+    indices[i] = indices[j]
+    indices[j] = temp
+  }
+
+  if (avoidFirst !== undefined && indices[0] === avoidFirst) {
+    const swapIdx = 1 + Math.floor(Math.random() * (count - 1))
+    const [temp] = indices
+    indices[0] = indices[swapIdx]
+    indices[swapIdx] = temp
+  }
+
+  return indices
+}
+
+const scheduleMissedRepeat = (
+  deck: SprintPlayerDeck,
+  missedIndex: number,
+  questionCount: number,
+): void => {
+  if (questionCount < 2) {
+    return
+  }
+
+  const lookahead = deck.queue.slice(0, 3)
+
+  if (lookahead.includes(missedIndex)) {
+    return
+  }
+
+  const insertAt = Math.min(2, deck.queue.length)
+  deck.queue.splice(insertAt, 0, missedIndex)
 }
 
 export interface SprintSubmission {
@@ -72,7 +126,7 @@ export interface SprintManagerOptions {
 
 export class SprintManager {
   private readonly opts: SprintManagerOptions
-  private readonly playerQuestionIndex = new Map<string, number>()
+  private readonly playerDecks = new Map<string, SprintPlayerDeck>()
   private readonly playerErrors = new Map<string, number>()
   private readonly playerPendingNext = new Set<string>()
   private readonly playerTimeouts = new Set<ReturnType<typeof setTimeout>>()
@@ -82,6 +136,7 @@ export class SprintManager {
   private runSeq = 0
 
   private active = false
+  private shuffle = false
   private roundNumber = 0
   private totalRounds = 0
   private durationSec = DEFAULT_SPRINT_DURATION_SEC
@@ -119,6 +174,7 @@ export class SprintManager {
         ? Math.floor(config.totalRounds)
         : 0
 
+    this.shuffle = Boolean(config.shuffle)
     this.roundNumber = 0
   }
 
@@ -186,7 +242,8 @@ export class SprintManager {
       return
     }
 
-    const qIndex = this.getPlayerQuestionIndex(player.clientId)
+    const deck = this.ensureDeck(player.clientId, questions.length)
+    const [qIndex] = deck.queue
 
     if (submission.questionIndex !== qIndex) {
       return
@@ -210,14 +267,21 @@ export class SprintManager {
     }
 
     const errors = this.playerErrors.get(player.clientId) ?? 0
+    const hadErrors = errors > 0
     const points = Math.max(200, 1000 - errors * 200)
 
     this.playerErrors.set(player.clientId, 0)
     player.points += points
     this.opts.onQuizAttempt({ player, correct: true, points })
 
-    const nextIndex = (qIndex + 1) % questions.length
-    this.playerQuestionIndex.set(player.clientId, nextIndex)
+    deck.queue.shift()
+    deck.servedStep += 1
+    this.ensureDeck(player.clientId, questions.length, qIndex)
+
+    if (hadErrors) {
+      scheduleMissedRepeat(deck, qIndex, questions.length)
+    }
+
     this.current += 1
     this.recentSolver = player.username
 
@@ -279,12 +343,13 @@ export class SprintManager {
       return null
     }
 
-    const qIndex = this.getPlayerQuestionIndex(player.clientId)
+    const deck = this.ensureDeck(player.clientId, questions.length)
+    const [qIndex] = deck.queue
     const question = questions[qIndex]
 
     return {
       currentQuestion: {
-        current: qIndex + 1,
+        current: (deck.servedStep % questions.length) + 1,
         total: questions.length,
       },
       status: {
@@ -319,20 +384,40 @@ export class SprintManager {
     this.status = "active"
     this.recentSolver = undefined
     this.endingSession = false
-    this.playerQuestionIndex.clear()
+    this.shuffle = false
+    this.playerDecks.clear()
     this.playerErrors.clear()
   }
 
-  private getPlayerQuestionIndex(clientId: string): number {
-    const questions = this.opts.getQuestions()
+  private ensureDeck(
+    clientId: string,
+    questionCount: number,
+    lastServed?: number,
+  ): SprintPlayerDeck {
+    let deck = this.playerDecks.get(clientId)
 
-    if (questions.length === 0) {
-      return 0
+    if (!deck || deck.queue.some((idx) => idx >= questionCount)) {
+      deck = {
+        queue: buildDeckPass(questionCount, this.shuffle),
+        servedStep: 0,
+      }
+      this.playerDecks.set(clientId, deck)
     }
 
-    const stored = this.playerQuestionIndex.get(clientId) ?? 0
+    const targetLength = Math.min(4, Math.max(2, questionCount))
 
-    return stored % questions.length
+    while (deck.queue.length < targetLength) {
+      const prevIndex =
+        deck.queue.length > 0 ? deck.queue[deck.queue.length - 1] : lastServed
+      const avoidFirst =
+        this.shuffle && questionCount > 1 ? prevIndex : undefined
+
+      deck.queue.push(
+        ...buildDeckPass(questionCount, this.shuffle, avoidFirst),
+      )
+    }
+
+    return deck
   }
 
   private computeGoal(): number {
