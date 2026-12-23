@@ -1,6 +1,7 @@
 import tailwindcss from "@tailwindcss/vite"
 import { tanstackRouter } from "@tanstack/router-plugin/vite"
 import react from "@vitejs/plugin-react"
+import { randomBytes } from "node:crypto"
 import { fileURLToPath } from "url"
 import { defineConfig } from "vite"
 import { VitePWA } from "vite-plugin-pwa"
@@ -43,12 +44,25 @@ const getScopeExtensions = () => {
 }
 
 const scopeExtensions = getScopeExtensions()
+const buildId = `${version}-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`
 
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(version),
+    __BUILD_ID__: JSON.stringify(buildId),
   },
   plugins: [
+    {
+      name: "emit-build-version",
+      apply: "build",
+      generateBundle() {
+        this.emitFile({
+          type: "asset",
+          fileName: "version.json",
+          source: JSON.stringify({ buildId, version }),
+        })
+      },
+    },
     tanstackRouter({
       target: "react",
       routeToken: "layout",
@@ -58,8 +72,8 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: "autoUpdate",
-      includeAssets: ["icon.svg", "sounds/*.mp3"],
+      selfDestroying: true,
+      injectRegister: null,
       manifest: {
         name: "Razzmatazz",
         short_name: "Razzmatazz",
@@ -94,10 +108,6 @@ export default defineConfig({
             purpose: "maskable",
           },
         ],
-      },
-      workbox: {
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,mp3,json,woff,woff2}"],
       },
     }),
   ],

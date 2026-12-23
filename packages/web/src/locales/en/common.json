@@ -23,5 +23,7 @@
   "change": "Change",
   "active": "Active",
   "close": "Close",
-  "goBack": "Go Back"
+  "goBack": "Go Back",
+  "updateAvailable": "Update ready",
+  "updateNow": "Refresh"
 }

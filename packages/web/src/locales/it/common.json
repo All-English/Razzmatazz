@@ -25,5 +25,7 @@
   "change": "Modifica",
   "active": "Attivo",
   "close": "Chiudi",
-  "goBack": "Indietro"
+  "goBack": "Indietro",
+  "updateAvailable": "Aggiornamento pronto",
+  "updateNow": "Aggiorna"
 }

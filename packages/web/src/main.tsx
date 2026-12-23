@@ -8,12 +8,28 @@ import { RouterProvider, createRouter } from "@tanstack/react-router"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 
-if (import.meta.env.DEV && "serviceWorker" in navigator) {
-  navigator.serviceWorker.getRegistrations().then((registrations) => {
-    for (const registration of registrations) {
-      registration.unregister()
-    }
-  })
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker
+    .getRegistrations()
+    .then((registrations) => {
+      for (const registration of registrations) {
+        registration.unregister().catch(() => undefined)
+      }
+    })
+    .catch(() => undefined)
+}
+
+if ("caches" in window) {
+  window.caches
+    .keys()
+    .then((cacheNames) => {
+      for (const cacheName of cacheNames) {
+        if (cacheName.startsWith("workbox-")) {
+          window.caches.delete(cacheName).catch(() => undefined)
+        }
+      }
+    })
+    .catch(() => undefined)
 }
 
 const router = createRouter({ routeTree, context: { socket: socketClient } })

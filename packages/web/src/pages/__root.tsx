@@ -1,3 +1,4 @@
+import AppUpdateWatcher from "@razzia/web/components/AppUpdateWatcher"
 import ConnectionBanner from "@razzia/web/components/ConnectionBanner"
 import ErrorPage from "@razzia/web/components/ErrorPage"
 import NotFound from "@razzia/web/components/NotFound"
@@ -27,6 +28,7 @@ const GameLayout = () => {
   return (
     <div className="bg-secondary antialiased">
       <ConnectionBanner />
+      <AppUpdateWatcher />
       <Outlet />
     </div>
   )

@@ -25,5 +25,7 @@
   "change": "Ändern",
   "active": "Aktiv",
   "close": "Schließen",
-  "goBack": "Zurück"
+  "goBack": "Zurück",
+  "updateAvailable": "Update bereit",
+  "updateNow": "Aktualisieren"
 }

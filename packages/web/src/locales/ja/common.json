@@ -25,5 +25,7 @@
   "change": "変更",
   "active": "アクティブ",
   "close": "閉じる",
-  "goBack": "戻る"
+  "goBack": "戻る",
+  "updateAvailable": "アップデートがあります",
+  "updateNow": "更新"
 }
