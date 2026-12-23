@@ -4,12 +4,15 @@ import {
   useEvent,
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
+import { useAudioStore } from "@razzia/web/features/game/stores/audio"
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
+import { SFX } from "@razzia/web/features/game/utils/constants"
 import clsx from "clsx"
 import { CheckCircle2, RotateCcw, SkipForward, Sparkles, Timer } from "lucide-react"
 import { AnimatePresence, motion } from "motion/react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
+import useSound from "use-sound"
 
 interface Props {
   data: ManagerStatusDataMap["SPRINT_PROGRESS"]
@@ -42,9 +45,60 @@ const SprintProgress = ({ data }: Props) => {
 
   const safeGoal = Math.max(1, goal)
   const pct = Math.min(100, Math.round((current / safeGoal) * 100))
-  const isUrgent = status === "active" && remainingSec <= 10
+  const isActive = status === "active"
+  const isUrgent = isActive && remainingSec <= 10
   const isUnlocked = status === "unlocked"
   const isFailed = status === "failed"
+
+  const [sfxPop] = useSound(SFX.ANSWERS.SOUND, { volume: 0.1 })
+  const [sfxUnlocked] = useSound(SFX.RESULTS_SOUND, { volume: 0.25 })
+  const [playMusic, { stop: stopMusic }] = useSound(SFX.ANSWERS.MUSIC, {
+    volume: 0.2,
+    interrupt: true,
+    loop: true,
+    onload: () => {
+      useAudioStore.getState().syncHowler()
+    },
+  })
+
+  const stopMusicRef = useRef(stopMusic)
+  useEffect(() => {
+    stopMusicRef.current = stopMusic
+  }, [stopMusic])
+
+  useEffect(
+    () => () => {
+      stopMusicRef.current()
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (isActive) {
+      useAudioStore.getState().syncHowler()
+      playMusic()
+    } else {
+      stopMusicRef.current()
+    }
+  }, [isActive, playMusic])
+
+  const prevCurrentRef = useRef(current)
+  useEffect(() => {
+    if (current > prevCurrentRef.current && status === "active") {
+      sfxPop()
+    }
+
+    prevCurrentRef.current = current
+  }, [current, status, sfxPop])
+
+  const prevStatusRef = useRef(status)
+  useEffect(() => {
+    if (status === "unlocked" && prevStatusRef.current !== "unlocked") {
+      sfxUnlocked()
+    }
+
+    prevStatusRef.current = status
+  }, [status, sfxUnlocked])
 
   const roundLabel =
     totalRounds > 0
