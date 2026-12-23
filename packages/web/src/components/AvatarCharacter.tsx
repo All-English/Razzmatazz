@@ -36,8 +36,8 @@ export const AvatarCharacter = ({
 }: AvatarCharacterProps) => {
   const def = getAvatarById(avatar)
   const accessorySvg = useMemo(
-    () => getAccessorySvgInner(accessory),
-    [accessory],
+    () => getAccessorySvgInner(accessory, def.id),
+    [accessory, def.id],
   )
   const bodyAnimClass = animated ? BODY_ANIM_CLASSES[pose] : ""
 

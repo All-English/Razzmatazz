@@ -77,9 +77,18 @@ Always open `packages/web/public/avatars/<id>.png` (ideally composited on a dark
      imageUrl: "/avatars/<id>.png",
      bodyColor: "#HEX",   // matches primary head color (used for procedural limbs)
      accentColor: "#HEX", // matches hands/feet tip color
+     anchors: {           // calibrated 0..128 head-box coordinates for accessories
+       top: { x: 64, y: 32, scaleX: 1 },
+       eyes: { x: 64, y: 59, scaleX: 1, scaleY: 1 },
+       lower: { x: 64, y: 80, scaleX: 1 },
+       chin: { x: 64, y: 106, scaleX: 1 },
+       sides: { x: 64, y: 66, scaleX: 1, scaleY: 1 },
+     },
    },
    ```
-   (Only register IDs whose `.png` actually exists on disk!)
+   (Only register IDs whose `.png` actually exists on disk! Calibrate `anchors`
+   in `0..128` head-box space so hats, glasses, mustaches, bowties, and
+   headphones sit cleanly on the character's head and face.)
 2. **`packages/common/src/avatars/prompts.json`** — add the matching entry to
    `characters` with the exact `subjectPrompt` and `createdAt` date (`YYYY-MM-DD`).
 

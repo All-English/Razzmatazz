@@ -1,3 +1,28 @@
+import {
+  type AccessoryAnchor,
+  getAccessoryById,
+  getAvatarById,
+} from "./catalog"
+
+export const ACCESSORY_SVG_PAD = 16
+
+export interface AccessoryPlacement {
+  anchorX: number
+  anchorY: number
+  baseX: number
+  baseY: number
+  scaleX: number
+  scaleY: number
+}
+
+const ACCESSORY_BASELINE: Record<AccessoryAnchor, { x: number; y: number }> = {
+  top: { x: 64, y: 32 },
+  eyes: { x: 64, y: 59 },
+  lower: { x: 64, y: 80 },
+  chin: { x: 64, y: 106 },
+  sides: { x: 64, y: 66 },
+}
+
 const ACCESSORY_SVG_INNER: Record<string, string> = {
   crown: [
     '<path d="M35 32 L31 12 L49 23 L64 6 L79 23 L97 12 L93 32 Z" fill="#FACC15" stroke="#1E293B" stroke-width="4" stroke-linejoin="round"/>',
@@ -64,11 +89,11 @@ const ACCESSORY_SVG_INNER: Record<string, string> = {
   ].join(""),
 
   shades: [
-    '<rect x="24" y="51" width="80" height="7" rx="3.5" fill="#1E293B"/>',
-    '<path d="M27 51 H59 V60 C59 68 52 71 43 71 C34 71 27 67 27 59 Z" fill="#0F172A" stroke="#1E293B" stroke-width="3.6" stroke-linejoin="round"/>',
-    '<path d="M69 51 H101 V59 C101 67 94 71 85 71 C76 71 69 68 69 60 Z" fill="#0F172A" stroke="#1E293B" stroke-width="3.6" stroke-linejoin="round"/>',
-    '<line x1="34" y1="64" x2="43" y2="55" stroke="#38BDF8" stroke-width="3" stroke-linecap="round" opacity="0.85"/>',
-    '<line x1="76" y1="64" x2="85" y2="55" stroke="#38BDF8" stroke-width="3" stroke-linecap="round" opacity="0.85"/>',
+    '<rect x="24" y="49" width="80" height="7" rx="3.5" fill="#1E293B"/>',
+    '<path d="M27 49 H59 V58 C59 66 52 69 43 69 C34 69 27 65 27 57 Z" fill="#0F172A" stroke="#1E293B" stroke-width="3.6" stroke-linejoin="round"/>',
+    '<path d="M69 49 H101 V57 C101 65 94 69 85 69 C76 69 69 66 69 58 Z" fill="#0F172A" stroke="#1E293B" stroke-width="3.6" stroke-linejoin="round"/>',
+    '<line x1="34" y1="62" x2="43" y2="53" stroke="#38BDF8" stroke-width="3" stroke-linecap="round" opacity="0.85"/>',
+    '<line x1="76" y1="62" x2="85" y2="53" stroke="#38BDF8" stroke-width="3" stroke-linecap="round" opacity="0.85"/>',
   ].join(""),
 
   "nerd-glasses": [
@@ -107,12 +132,56 @@ const ACCESSORY_SVG_INNER: Record<string, string> = {
   ].join(""),
 }
 
-export const getAccessorySvgInner = (accessoryId?: string | null): string => {
+export const getAccessoryPlacement = (
+  avatarId?: string | null,
+  accessoryId?: string | null,
+): AccessoryPlacement | null => {
+  if (
+    !accessoryId ||
+    accessoryId === "none" ||
+    !Object.hasOwn(ACCESSORY_SVG_INNER, accessoryId)
+  ) {
+    return null
+  }
+
+  const avatar = getAvatarById(avatarId)
+  const acc = getAccessoryById(accessoryId)
+  const point = avatar.anchors[acc.anchor]
+  const base = ACCESSORY_BASELINE[acc.anchor]
+  const scaleX = point.scaleX ?? 1
+  const scaleY = point.scaleY ?? scaleX
+
+  return {
+    anchorX: point.x,
+    anchorY: point.y,
+    baseX: base.x,
+    baseY: base.y,
+    scaleX,
+    scaleY,
+  }
+}
+
+export const getAccessorySvgInner = (
+  accessoryId?: string | null,
+  avatarId?: string | null,
+): string => {
   if (!accessoryId || accessoryId === "none") {
     return ""
   }
 
-  return ACCESSORY_SVG_INNER[accessoryId] ?? ""
+  const inner = ACCESSORY_SVG_INNER[accessoryId] ?? ""
+
+  if (!inner || !avatarId) {
+    return inner
+  }
+
+  const placement = getAccessoryPlacement(avatarId, accessoryId)
+
+  if (!placement) {
+    return inner
+  }
+
+  return `<g transform="translate(${placement.anchorX} ${placement.anchorY}) scale(${placement.scaleX} ${placement.scaleY}) translate(${-placement.baseX} ${-placement.baseY})">${inner}</g>`
 }
 
 export const getAccessoryDataUrl = (accessoryId?: string | null): string => {
@@ -122,7 +191,9 @@ export const getAccessoryDataUrl = (accessoryId?: string | null): string => {
     return ""
   }
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">${inner}</svg>`
+  const pad = ACCESSORY_SVG_PAD
+  const span = 128 + pad * 2
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-pad} ${-pad} ${span} ${span}" width="${span}" height="${span}">${inner}</svg>`
 
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }

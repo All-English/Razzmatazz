@@ -5,6 +5,7 @@ import {
   DEFAULT_AVATAR_ID,
   getAccessoryById,
   getAccessoryDataUrl,
+  getAccessoryPlacement,
   getAccessorySvgInner,
   getAvatarById,
   isValidAccessoryId,
@@ -91,5 +92,48 @@ describe("avatar catalog", () => {
     for (let i = 0; i < 20; i += 1) {
       expect(nonNone).toContain(pickRandomAccessoryId(false))
     }
+  })
+
+  it("defines valid per-avatar anchors and transforms accessory SVG per avatar", () => {
+    const anchorKeys = ["top", "eyes", "lower", "chin", "sides"] as const
+
+    for (const avatar of BUILTIN_AVATARS) {
+      for (const key of anchorKeys) {
+        const pt = avatar.anchors[key]
+        expect(Number.isFinite(pt.x)).toBe(true)
+        expect(Number.isFinite(pt.y)).toBe(true)
+        expect(pt.x).toBeGreaterThanOrEqual(0)
+        expect(pt.x).toBeLessThanOrEqual(128)
+        expect(pt.y).toBeGreaterThanOrEqual(0)
+        expect(pt.y).toBeLessThanOrEqual(128)
+
+        if (pt.scaleX !== undefined) {
+          expect(pt.scaleX).toBeGreaterThanOrEqual(0.5)
+          expect(pt.scaleX).toBeLessThanOrEqual(1.6)
+        }
+
+        if (pt.scaleY !== undefined) {
+          expect(pt.scaleY).toBeGreaterThanOrEqual(0.5)
+          expect(pt.scaleY).toBeLessThanOrEqual(1.6)
+        }
+      }
+    }
+
+    expect(getAccessoryPlacement("bloop", "none")).toBeNull()
+    expect(getAccessoryPlacement("bloop", "jetpack")).toBeNull()
+
+    const ribbitEyes = getAccessoryPlacement("ribbit", "nerd-glasses")
+    const beepEyes = getAccessoryPlacement("beep", "nerd-glasses")
+    const shinobiEyes = getAccessoryPlacement("shinobi", "nerd-glasses")
+
+    expect(ribbitEyes?.anchorY).toBeLessThan(45)
+    expect(beepEyes?.anchorY).toBeGreaterThan(70)
+    expect(shinobiEyes?.anchorX).toBeLessThan(60)
+
+    const rawSvg = getAccessorySvgInner("nerd-glasses")
+    const beepSvg = getAccessorySvgInner("nerd-glasses", "beep")
+
+    expect(rawSvg).not.toContain("<g transform=")
+    expect(beepSvg).toContain('<g transform="translate(')
   })
 })

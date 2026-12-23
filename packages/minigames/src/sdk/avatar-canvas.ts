@@ -1,8 +1,10 @@
 import {
+  ACCESSORY_SVG_PAD,
   BUILTIN_ACCESSORIES,
   BUILTIN_AVATARS,
   type AvatarPose,
   getAccessoryDataUrl,
+  getAccessoryPlacement,
   getAvatarById,
 } from "@razzia/common/avatars"
 
@@ -917,20 +919,29 @@ const drawCharacterBody = (
     ctx.stroke()
   }
 
-  // Layer 4: Accessory overlay aligned to the head box
+  // Layer 4: Accessory overlay aligned to the avatar's head anchor
   const accUrl = getAccessoryDataUrl(accessoryId)
+  const placement = getAccessoryPlacement(avatar.id, accessoryId)
 
-  if (accUrl) {
+  if (accUrl && placement) {
     const accImg = getOrLoadImage(accUrl)
 
     if (accImg) {
-      ctx.drawImage(
-        accImg,
-        -headSize / 2,
-        headCenterY - headSize / 2,
-        headSize,
-        headSize,
+      const unit = headSize / 128
+      const originX = -headSize / 2
+      const originY = headCenterY - headSize / 2
+      const pad = ACCESSORY_SVG_PAD * unit
+      const drawSpan = (128 + ACCESSORY_SVG_PAD * 2) * unit
+
+      ctx.save()
+      ctx.translate(
+        originX + placement.anchorX * unit,
+        originY + placement.anchorY * unit,
       )
+      ctx.scale(placement.scaleX, placement.scaleY)
+      ctx.translate(-placement.baseX * unit, -placement.baseY * unit)
+      ctx.drawImage(accImg, -pad, -pad, drawSpan, drawSpan)
+      ctx.restore()
     }
   }
 
