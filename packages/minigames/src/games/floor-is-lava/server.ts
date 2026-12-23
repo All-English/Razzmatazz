@@ -5,6 +5,7 @@ import type {
   MinigamePlayer,
   MinigameServerContext,
   MinigameServerPlugin,
+  MinigameSettingsValues,
 } from "../../sdk"
 import { floorIsLavaManifest } from "./manifest"
 
@@ -80,6 +81,70 @@ const ORTHO_DIRS = [
 ] as const
 
 export type MapDifficulty = "standard" | "spicy" | "inferno"
+
+export type DifficultyPreset = "easy" | "normal" | "hard"
+
+export interface DifficultyConfig {
+  warningSec: Readonly<Record<MapDifficulty, number>>
+  dangerRatioOffset: number
+  maxDangerRatio: number
+  minSafeTiles: number
+  closeCallWindowSec: number
+  lavaGraceMargin: number
+}
+
+export const DIFFICULTY_CONFIGS: Readonly<
+  Record<DifficultyPreset, DifficultyConfig>
+> = {
+  easy: {
+    warningSec: {
+      standard: 3.5,
+      spicy: 3.2,
+      inferno: 2.95,
+    },
+    dangerRatioOffset: -0.12,
+    maxDangerRatio: 0.72,
+    minSafeTiles: 7,
+    closeCallWindowSec: 1.2,
+    lavaGraceMargin: 0.18,
+  },
+  normal: {
+    warningSec: {
+      standard: STANDARD_WARNING_SEC,
+      spicy: SPICY_WARNING_SEC,
+      inferno: INFERNO_WARNING_SEC,
+    },
+    dangerRatioOffset: 0,
+    maxDangerRatio: 0.85,
+    minSafeTiles: MIN_SAFE_TILES,
+    closeCallWindowSec: CLOSE_CALL_WINDOW_SEC,
+    lavaGraceMargin: LAVA_GRACE_MARGIN,
+  },
+  hard: {
+    warningSec: {
+      standard: 2.4,
+      spicy: 2.2,
+      inferno: 2.05,
+    },
+    dangerRatioOffset: 0.06,
+    maxDangerRatio: 0.85,
+    minSafeTiles: 4,
+    closeCallWindowSec: 0.85,
+    lavaGraceMargin: LAVA_GRACE_MARGIN,
+  },
+}
+
+export function resolveDifficultyPreset(
+  settings?: Readonly<MinigameSettingsValues>,
+): DifficultyPreset {
+  const raw = settings?.difficulty
+
+  if (raw === "easy" || raw === "normal" || raw === "hard") {
+    return raw
+  }
+
+  return "normal"
+}
 
 export type WarningPattern = "islands" | "scatter"
 
@@ -162,6 +227,7 @@ export interface FloorIsLavaSession {
   mapId: string
   mapName: string
   difficulty: MapDifficulty
+  difficultyPreset: DifficultyPreset
   barriers: number[]
   phase: FloorIsLavaPhase
   wave: number
@@ -289,17 +355,10 @@ const manhattanDist = (left: number, right: number): number =>
 
 const roundTenth = (value: number): number => Math.round(value * 10) / 10
 
-const getWarningDurationSec = (difficulty: MapDifficulty): number => {
-  if (difficulty === "inferno") {
-    return INFERNO_WARNING_SEC
-  }
-
-  if (difficulty === "spicy") {
-    return SPICY_WARNING_SEC
-  }
-
-  return STANDARD_WARNING_SEC
-}
+const getWarningDurationSec = (
+  difficulty: MapDifficulty,
+  preset: DifficultyPreset = "normal",
+): number => DIFFICULTY_CONFIGS[preset].warningSec[difficulty]
 
 const getDangerRatios = (difficulty: MapDifficulty): readonly number[] => {
   if (difficulty === "inferno") {
@@ -916,20 +975,33 @@ export function selectWarningTiles(options: {
   barriers: readonly number[]
   wave: number
   difficulty: MapDifficulty
+  difficultyPreset?: DifficultyPreset
   previousSafeTiles?: readonly number[]
   pattern?: WarningPattern
 }): number[] {
-  const { barriers, wave, difficulty, previousSafeTiles, pattern } = options
+  const {
+    barriers,
+    wave,
+    difficulty,
+    difficultyPreset,
+    previousSafeTiles,
+    pattern,
+  } = options
+  const config = DIFFICULTY_CONFIGS[difficultyPreset ?? "normal"]
   const openTiles = getOpenTiles(barriers)
 
-  if (openTiles.length <= MIN_SAFE_TILES) {
+  if (openTiles.length <= config.minSafeTiles) {
     return []
   }
 
   const ratios = getDangerRatios(difficulty)
   const ratioIndex = clamp(Math.floor(wave) - 1, 0, ratios.length - 1)
-  const ratio = ratios[ratioIndex]
-  const maxWarning = openTiles.length - MIN_SAFE_TILES
+  const ratio = clamp(
+    ratios[ratioIndex] + config.dangerRatioOffset,
+    0.2,
+    config.maxDangerRatio,
+  )
+  const maxWarning = openTiles.length - config.minSafeTiles
   const targetWarning = clamp(
     Math.round(openTiles.length * ratio),
     1,
@@ -999,8 +1071,10 @@ export function isFootInLava(options: {
   y: number
   lavaTiles: ReadonlySet<number>
   barriers: ReadonlySet<number>
+  graceMargin?: number
 }): boolean {
-  const { x, y, lavaTiles, barriers } = options
+  const { x, y, lavaTiles, barriers, graceMargin } = options
+  const margin = graceMargin ?? LAVA_GRACE_MARGIN
   const tileIndex = tileIndexOf(x, y)
 
   if (!lavaTiles.has(tileIndex)) {
@@ -1017,7 +1091,7 @@ export function isFootInLava(options: {
     const closestX = clamp(x, col, col + 1)
     const closestY = clamp(y, row, row + 1)
 
-    if (Math.hypot(x - closestX, y - closestY) <= LAVA_GRACE_MARGIN) {
+    if (Math.hypot(x - closestX, y - closestY) <= margin) {
       return false
     }
   }
@@ -1563,6 +1637,8 @@ const updateCloseCallFlags = (
   warningSet: ReadonlySet<number>,
 ): void => {
   const { sessionState } = ctx
+  const closeCallWindow =
+    DIFFICULTY_CONFIGS[sessionState.difficultyPreset].closeCallWindowSec
 
   for (const player of ctx.players) {
     const avatar = getAvatar(sessionState, player.clientId)
@@ -1579,7 +1655,7 @@ const updateCloseCallFlags = (
     } else if (avatar.wasOnWarningTile) {
       avatar.wasOnWarningTile = false
 
-      if (sessionState.phaseTimeLeft < CLOSE_CALL_WINDOW_SEC) {
+      if (sessionState.phaseTimeLeft < closeCallWindow) {
         avatar.pendingCloseCallWave = sessionState.wave
       }
     }
@@ -1633,6 +1709,8 @@ const checkLavaAndCloseCalls = (
       y: avatar.y,
       lavaTiles: lavaSet,
       barriers: barrierSet,
+      graceMargin:
+        DIFFICULTY_CONFIGS[sessionState.difficultyPreset].lavaGraceMargin,
     })
 
     if (inLava) {
@@ -1953,7 +2031,10 @@ const advanceActivePhase = (
       return
     }
 
-    const warningDuration = getWarningDurationSec(sessionState.difficulty)
+    const warningDuration = getWarningDurationSec(
+      sessionState.difficulty,
+      sessionState.difficultyPreset,
+    )
 
     sessionState.phase = "warning"
     sessionState.phaseDuration = warningDuration
@@ -1964,6 +2045,7 @@ const advanceActivePhase = (
       barriers: sessionState.barriers,
       wave: sessionState.wave,
       difficulty: sessionState.difficulty,
+      difficultyPreset: sessionState.difficultyPreset,
       previousSafeTiles,
     })
     const warningSet = new Set(warningTiles)
@@ -2200,6 +2282,7 @@ export const floorIsLavaServerPlugin: MinigameServerPlugin<FloorIsLavaSession> =
       mapId: ARENA_PRESETS[0].id,
       mapName: ARENA_PRESETS[0].name,
       difficulty: ARENA_PRESETS[0].difficulty,
+      difficultyPreset: "normal",
       barriers: [...ARENA_PRESETS[0].barriers],
       phase: "countdown",
       wave: 1,
@@ -2236,6 +2319,7 @@ export const floorIsLavaServerPlugin: MinigameServerPlugin<FloorIsLavaSession> =
       sessionState.mapId = firstMap.id
       sessionState.mapName = firstMap.name
       sessionState.difficulty = firstMap.difficulty
+      sessionState.difficultyPreset = resolveDifficultyPreset(ctx.settings)
       sessionState.barriers = [...firstMap.barriers]
       sessionState.phase = "countdown"
       sessionState.wave = 1

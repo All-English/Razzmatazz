@@ -11,5 +11,20 @@ export const floorIsLavaManifest: MinigameManifest = {
   supportsPractice: false,
   minPlayers: 1,
   defaultDurationSec: 95,
+  settings: [
+    {
+      id: "difficulty",
+      label: "Difficulty",
+      description:
+        "Adjusts tile warning time, lava coverage, and edge forgiveness.",
+      type: "select",
+      options: [
+        { value: "easy", label: "Easy" },
+        { value: "normal", label: "Normal" },
+        { value: "hard", label: "Hard" },
+      ],
+      defaultValue: "normal",
+    },
+  ],
   devOnly: false,
 }

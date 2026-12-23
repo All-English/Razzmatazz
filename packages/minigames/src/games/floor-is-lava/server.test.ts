@@ -3,6 +3,7 @@ import type {
   MinigamePlayer,
   MinigameRoundResult,
   MinigameServerContext,
+  MinigameSettingsValues,
 } from "../../sdk"
 import { floorIsLavaManifest } from "./manifest"
 import {
@@ -15,6 +16,7 @@ import {
   clampMoveVector,
   COUNTDOWN_DURATION_SEC,
   countSafeComponents,
+  DIFFICULTY_CONFIGS,
   DROP_DURATION_SEC,
   floorIsLavaServerPlugin,
   GEM_PICKUP_RADIUS,
@@ -30,6 +32,7 @@ import {
   PLAYER_RADIUS,
   PLAYER_SPEED,
   resolveArenaCollision,
+  resolveDifficultyPreset,
   RUBY_GEM_POINTS,
   SCRAMBLE_DURATION_SEC,
   selectWarningTiles,
@@ -40,6 +43,7 @@ import {
   TILE_COUNT,
   TOTAL_HEATS,
   TRANSITION_DURATION_SEC,
+  type DifficultyPreset,
   type FloorIsLavaFrame,
   type FloorIsLavaSession,
   type WarningPattern,
@@ -93,6 +97,7 @@ const makePlayer = (
 const createHarness = (
   players: MinigamePlayer[],
   existingSession?: FloorIsLavaSession,
+  settings?: MinigameSettingsValues,
 ): TestHarness => {
   const allEvents: EmittedEvent[] = []
   const hostEvents: EmittedEvent[] = []
@@ -113,7 +118,7 @@ const createHarness = (
   const ctx: MinigameServerContext<FloorIsLavaSession> = {
     roundNumber: 1,
     players,
-    settings: {},
+    settings: settings ?? {},
     sessionState:
       existingSession ?? floorIsLavaServerPlugin.createSessionState(),
     emitToAll: (event, payload) => {
@@ -333,6 +338,21 @@ describe("Floor Is Lava server plugin", () => {
       supportsPractice: false,
       minPlayers: 1,
       defaultDurationSec: 95,
+      settings: [
+        {
+          id: "difficulty",
+          label: "Difficulty",
+          description:
+            "Adjusts tile warning time, lava coverage, and edge forgiveness.",
+          type: "select",
+          options: [
+            { value: "easy", label: "Easy" },
+            { value: "normal", label: "Normal" },
+            { value: "hard", label: "Hard" },
+          ],
+          defaultValue: "normal",
+        },
+      ],
       devOnly: false,
     })
   })
@@ -1493,5 +1513,198 @@ describe("Floor Is Lava server plugin", () => {
         (award) => award.id === "gem-hunter",
       ),
     ).toBeUndefined()
+  })
+
+  it("resolves lobby difficulty presets and defaults invalid values to normal", () => {
+    expect(resolveDifficultyPreset()).toBe("normal")
+    expect(resolveDifficultyPreset({})).toBe("normal")
+    expect(resolveDifficultyPreset({ difficulty: "extreme" })).toBe("normal")
+    expect(resolveDifficultyPreset({ difficulty: 123 })).toBe("normal")
+    expect(resolveDifficultyPreset({ difficulty: "easy" })).toBe("easy")
+    expect(resolveDifficultyPreset({ difficulty: "normal" })).toBe("normal")
+    expect(resolveDifficultyPreset({ difficulty: "hard" })).toBe("hard")
+  })
+
+  it("scales warning durations across all 3 heats for easy, normal, and hard presets", () => {
+    const presets: readonly DifficultyPreset[] = ["easy", "normal", "hard"]
+
+    for (const preset of presets) {
+      const config = DIFFICULTY_CONFIGS[preset]
+      const harness = createHarness(
+        [makePlayer("p1", "c1", "Ava")],
+        undefined,
+        {
+          difficulty: preset,
+        },
+      )
+
+      floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+      stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
+      expect(harness.ctx.sessionState.phaseDuration).toBe(
+        config.warningSec.standard,
+      )
+
+      const heat1SafePos = tileCenter(
+        findSafeTile(
+          harness.ctx.sessionState.barriers,
+          harness.ctx.sessionState.warningTiles,
+        ),
+      )
+
+      harness.ctx.sessionState.avatars.c1.x = heat1SafePos.x
+      harness.ctx.sessionState.avatars.c1.y = heat1SafePos.y
+      harness.fireHeatTimer()
+      stepLoop(harness, config.warningSec.standard + DROP_DURATION_SEC)
+      harness.flushTimeoutAt(0)
+      stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
+      expect(harness.ctx.sessionState.phaseDuration).toBe(
+        config.warningSec.spicy,
+      )
+
+      const heat2SafePos = tileCenter(
+        findSafeTile(
+          harness.ctx.sessionState.barriers,
+          harness.ctx.sessionState.warningTiles,
+        ),
+      )
+
+      harness.ctx.sessionState.avatars.c1.x = heat2SafePos.x
+      harness.ctx.sessionState.avatars.c1.y = heat2SafePos.y
+      harness.fireHeatTimer()
+      stepLoop(harness, config.warningSec.spicy + DROP_DURATION_SEC)
+      harness.flushTimeoutAt(1)
+      stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
+      expect(harness.ctx.sessionState.phaseDuration).toBe(
+        config.warningSec.inferno,
+      )
+    }
+  })
+
+  it("scales warning tile counts, minimum safe tiles, and keeps arenas reachable across presets", () => {
+    const [arena] = ARENA_PRESETS
+    const openCount = TILE_COUNT - arena.barriers.length
+    const easyWave1 = selectWarningTiles({
+      barriers: arena.barriers,
+      wave: 1,
+      difficulty: arena.difficulty,
+      difficultyPreset: "easy",
+      pattern: "scatter",
+    })
+    const normalWave1 = selectWarningTiles({
+      barriers: arena.barriers,
+      wave: 1,
+      difficulty: arena.difficulty,
+      difficultyPreset: "normal",
+      pattern: "scatter",
+    })
+    const hardWave1 = selectWarningTiles({
+      barriers: arena.barriers,
+      wave: 1,
+      difficulty: arena.difficulty,
+      difficultyPreset: "hard",
+      pattern: "scatter",
+    })
+
+    expect(easyWave1.length).toBeLessThan(normalWave1.length)
+    expect(normalWave1.length).toBeLessThan(hardWave1.length)
+
+    const presets: readonly DifficultyPreset[] = ["easy", "normal", "hard"]
+
+    for (const preset of presets) {
+      const config = DIFFICULTY_CONFIGS[preset]
+
+      for (const arenaPreset of ARENA_PRESETS) {
+        const warningTiles = selectWarningTiles({
+          barriers: arenaPreset.barriers,
+          wave: 4,
+          difficulty: arenaPreset.difficulty,
+          difficultyPreset: preset,
+          pattern: "scatter",
+        })
+        const presetOpenCount = TILE_COUNT - arenaPreset.barriers.length
+
+        expect(presetOpenCount - warningTiles.length).toBeGreaterThanOrEqual(
+          config.minSafeTiles,
+        )
+        expect(
+          getMaxBfsDistToSafe(arenaPreset.barriers, warningTiles),
+        ).toBeLessThanOrEqual(5)
+      }
+    }
+
+    expect(openCount - easyWave1.length).toBeGreaterThanOrEqual(
+      DIFFICULTY_CONFIGS.easy.minSafeTiles,
+    )
+    expect(DIFFICULTY_CONFIGS.easy.minSafeTiles).toBe(7)
+    expect(DIFFICULTY_CONFIGS.normal.minSafeTiles).toBe(5)
+    expect(DIFFICULTY_CONFIGS.hard.minSafeTiles).toBe(4)
+  })
+
+  it("applies wider lava edge forgiveness on easy mode only", () => {
+    const presets: readonly DifficultyPreset[] = ["easy", "normal", "hard"]
+
+    for (const preset of presets) {
+      const harness = createHarness(
+        [makePlayer("p1", "c1", "Ava")],
+        undefined,
+        {
+          difficulty: preset,
+        },
+      )
+
+      floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+      stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
+
+      harness.ctx.sessionState.barriers = []
+      harness.ctx.sessionState.warningTiles = [17]
+      harness.ctx.sessionState.avatars.c1.x = 3.16
+      harness.ctx.sessionState.avatars.c1.y = 2.5
+
+      stepLoop(harness, DIFFICULTY_CONFIGS[preset].warningSec.standard)
+
+      expect(harness.ctx.sessionState.phase).toBe("drop")
+      expect(harness.ctx.sessionState.avatars.c1.alive).toBe(preset === "easy")
+    }
+  })
+
+  it("scales close-call escape windows for easy, normal, and hard presets", () => {
+    const runEscapeTest = (
+      preset: DifficultyPreset,
+      exitWithRemainingSec: number,
+    ): number => {
+      const harness = createHarness(
+        [makePlayer("p1", "c1", "Ava")],
+        undefined,
+        {
+          difficulty: preset,
+        },
+      )
+
+      floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+      stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
+
+      const { barriers, warningTiles } = harness.ctx.sessionState
+      const [hazardTile] = warningTiles
+      const hazardPos = tileCenter(hazardTile)
+      const safePos = tileCenter(findSafeTile(barriers, warningTiles))
+      const warningSec = DIFFICULTY_CONFIGS[preset].warningSec.standard
+
+      harness.ctx.sessionState.avatars.c1.x = hazardPos.x
+      harness.ctx.sessionState.avatars.c1.y = hazardPos.y
+      stepLoop(harness, warningSec - exitWithRemainingSec - 0.05)
+
+      harness.ctx.sessionState.avatars.c1.x = safePos.x
+      harness.ctx.sessionState.avatars.c1.y = safePos.y
+      stepLoop(harness, 0.05)
+      stepLoop(harness, exitWithRemainingSec + 0.05)
+
+      return harness.ctx.sessionState.avatars.c1.closeCalls
+    }
+
+    expect(runEscapeTest("easy", 1.1)).toBe(1)
+    expect(runEscapeTest("normal", 1.1)).toBe(0)
+    expect(runEscapeTest("normal", 0.9)).toBe(1)
+    expect(runEscapeTest("hard", 0.9)).toBe(0)
+    expect(runEscapeTest("hard", 0.75)).toBe(1)
   })
 })
