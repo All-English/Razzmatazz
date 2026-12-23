@@ -3205,21 +3205,21 @@ const renderPlayerCameraScene = (
     (meState.alive ||
       meState.stumbleProgress !== null ||
       frame.phase === "countdown")
-  let targetZoom = clamp(fitBoardZoom, 0.36, 1.35)
+  let targetZoom = clamp(fitBoardZoom, 0.32, 1.35)
   let targetX = CANVAS_WIDTH / 2
   let targetY = ORIGIN_Y + BOARD_H / 2 + 12
 
   if (shouldFollowMe) {
     const targetVisibleTiles = clamp(
-      3.15 + ((minDim - 360) / 400) * 1.15,
-      3.1,
-      4.4,
+      4.85 + ((minDim - 360) / 400) * 1.15,
+      4.75,
+      6.1,
     )
     const tileUnit = (TILE_W + TILE_H) / 2
     targetZoom = clamp(
       minDim / targetVisibleTiles / tileUnit,
-      Math.max(0.45, fitBoardZoom),
-      1.65,
+      Math.max(0.32, fitBoardZoom),
+      1.35,
     )
     const { px, py } = worldToPixel(meState.x, meState.y)
     const halfW = width / (2 * targetZoom)
