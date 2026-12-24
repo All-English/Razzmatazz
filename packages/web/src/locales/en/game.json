@@ -49,6 +49,8 @@
   "waitingForAnswers": "Waiting for the players to answer",
   "waitingForPlayers": "Waiting for players",
   "allChunksPlaced": "All chunks placed!",
+  "clear": "Clear",
+  "tapToMoveHint": "Tap where to move it (tap again to cancel)",
   "wordBank": "Word Bank",
   "practiceCompleteHeader": "Great job!",
   "practiceCompleteSub": "You finished all the questions! 🎉",

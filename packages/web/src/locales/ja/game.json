@@ -74,6 +74,8 @@
   "waitingForHost": "ホストを待っています…",
   "waitingForNextGame": "次のゲームが始まるのを待っています…",
   "waitingForPlayers": "プレイヤーを待っています",
+  "clear": "クリア",
+  "tapToMoveHint": "移動先をタップ（もう一度タップでキャンセル）",
   "wordBank": "ワードバンク",
   "wrong": "残念！",
   "wrongMessages": [

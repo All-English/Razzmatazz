@@ -75,6 +75,8 @@
   "waitingForHost": "En attente de l'hôte…",
   "waitingForNextGame": "En attente du prochain jeu…",
   "waitingForPlayers": "En attente des joueurs",
+  "clear": "Effacer",
+  "tapToMoveHint": "Appuyez où le déplacer (appuyez à nouveau pour annuler)",
   "wordBank": "Banque de mots",
   "wrong": "Dommage",
   "wrongMessages": [

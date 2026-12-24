@@ -74,6 +74,8 @@
   "waitingForHost": "호스트를 기다리는 중…",
   "waitingForNextGame": "다음 게임 시작을 기다리는 중…",
   "waitingForPlayers": "플레이어 대기 중",
+  "clear": "지우기",
+  "tapToMoveHint": "이동할 위치를 탭하세요 (다시 탭하면 취소)",
   "wordBank": "단어 은행",
   "wrong": "더 시도해 보세요!",
   "wrongMessages": [

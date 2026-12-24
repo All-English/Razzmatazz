@@ -74,6 +74,8 @@
   "waitingForHost": "Warten auf den Gastgeber…",
   "waitingForNextGame": "Warten auf das nächste Spiel…",
   "waitingForPlayers": "Warten auf Spieler",
+  "clear": "Leeren",
+  "tapToMoveHint": "Tippe auf die Zielposition (erneut tippen zum Abbrechen)",
   "wordBank": "Wortbank",
   "wrong": "Schade",
   "wrongMessages": [
