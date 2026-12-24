@@ -1,4 +1,8 @@
-import type { MEDIA_TYPES } from "@razzia/common/constants"
+import type {
+  MEDIA_TYPES,
+  QUESTION_TYPES,
+  SCORING_MODES,
+} from "@razzia/common/constants"
 
 export interface Player {
   id: string
@@ -13,10 +17,27 @@ export interface Player {
   ready?: boolean
 }
 
+export type QuestionType = (typeof QUESTION_TYPES)[keyof typeof QUESTION_TYPES]
+
+export type ScoringMode = (typeof SCORING_MODES)[keyof typeof SCORING_MODES]
+
+export interface MultiQuestionOptions {
+  scoringMode: ScoringMode
+}
+
+export type QuestionOptions = MultiQuestionOptions
+
+export interface AnswerSubmission {
+  submittedSentence?: string
+  submittedChunks?: string[]
+  answerIds?: number[]
+}
+
 export interface Answer {
   playerId: string
-  submittedSentence: string
-  submittedChunks: string[]
+  submittedSentence?: string
+  submittedChunks?: string[]
+  answerIds?: number[]
   points: number
 }
 
@@ -28,15 +49,37 @@ export interface QuestionMedia {
   url: string
 }
 
-export interface Question {
+export interface BaseQuestion {
   prompt: string
-  scrambledChunks: string[]
-  correctChunks: string[]
-  correctSentence: string
   media?: QuestionMedia
   cooldown: number
   time: number
 }
+
+export interface SentenceQuestion extends BaseQuestion {
+  type?: typeof QUESTION_TYPES.SENTENCE
+  scrambledChunks: string[]
+  correctChunks: string[]
+  correctSentence: string
+}
+
+export interface SingleChoiceQuestion extends BaseQuestion {
+  type: typeof QUESTION_TYPES.SINGLE
+  answers: string[]
+  solutions: number[]
+}
+
+export interface MultiChoiceQuestion extends BaseQuestion {
+  type: typeof QUESTION_TYPES.MULTI
+  answers: string[]
+  solutions: number[]
+  options?: MultiQuestionOptions
+}
+
+export type ChoiceQuestion = SingleChoiceQuestion | MultiChoiceQuestion
+
+export type Question =
+  SentenceQuestion | SingleChoiceQuestion | MultiChoiceQuestion
 
 export interface Quizz {
   subject: string
@@ -64,6 +107,9 @@ export interface GameUpdateQuestion {
 export interface PlayerAnswerRecord {
   playerName: string
   submittedSentence: string | null
+  answerIds?: number[] | null
+  correct?: boolean
+  points?: number
 }
 
 export type QuestionResult = Question & {

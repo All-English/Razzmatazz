@@ -54,7 +54,9 @@
     "promptEmpty": "プロンプトを空にすることはできません",
     "sentenceEmpty": "正しい文を空にすることはできません",
     "tooFewChunks": "問題には少なくとも2つのシャッフルされたチャンクが必要です",
-    "invalidChunksOrder": "シャッフルされたチャンクが正しい文と一致しません"
+    "invalidChunksOrder": "シャッフルされたチャンクが正しい文と一致しません",
+    "noSolution": "少なくとも1つの正解を選択する必要があります",
+    "invalidSolution": "選択された正解が無効です"
   },
   "route": {
     "back": "ホームに戻る",

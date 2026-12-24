@@ -56,5 +56,33 @@
   "storyImportPlaceholder": "ここにテキストを入力または貼り付けてください...",
   "storyImportTitle": "テキストをインポート",
   "titleQuizzPlaceholder": "クイズのタイトル...",
-  "unsavedChangesConfirm": "保存されていない変更があります。本当に移動しますか？"
+  "unsavedChangesConfirm": "保存されていない変更があります。本当に移動しますか？",
+  "questionType": {
+    "label": "問題タイプ",
+    "sentence": "文の組み立て",
+    "single": "単一選択",
+    "multi": "複数選択",
+    "shortSentence": "文",
+    "shortSingle": "単一",
+    "shortMulti": "複数"
+  },
+  "scoringMode": {
+    "label": "採点モード",
+    "strict": "厳格",
+    "strictHint": "不正解を選ばず、すべての正解を選んだ場合のみ満点になります。",
+    "balanced": "バランス",
+    "balancedHint": "正解ごとに部分点を加算し、不正解ごとに減点します。",
+    "lenient": "寛容",
+    "lenientHint": "正解ごとに部分点を加算し、不正解の減点はありません。"
+  },
+  "choice": {
+    "answersLabel": "選択肢",
+    "answerPlaceholder": "回答 {{label}}",
+    "markCorrect": "正解としてマーク",
+    "selectOneHint": "正解を1つ選択してください。",
+    "selectMultipleHint": "正解を1つ以上選択してください。",
+    "noSolutionWarning": "少なくとも1つの正解を選択してください。",
+    "addChoice": "選択肢を追加",
+    "removeChoice": "選択肢を削除"
+  }
 }

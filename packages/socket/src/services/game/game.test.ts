@@ -3,6 +3,7 @@ import type {
   LobbyPollState,
   Quizz,
   QuizzWithId,
+  SentenceQuestion,
 } from "@razzia/common/types/game"
 import type { Server, Socket } from "@razzia/common/types/game/socket"
 import { STATUS, type StatusDataMap } from "@razzia/common/types/game/status"
@@ -806,7 +807,10 @@ describe("lobby ready indicator and voting poll", () => {
     const server = createMockServer()
     const host = createMockSocket("ready-host", "ready-host-client")
     const alice = createMockSocket("ready-alice-1", "ready-alice-client")
-    const aliceReconnect = createMockSocket("ready-alice-2", "ready-alice-client")
+    const aliceReconnect = createMockSocket(
+      "ready-alice-2",
+      "ready-alice-client",
+    )
     const registry = Registry.getInstance()
 
     const game = new Game(server.io, host.socket, sampleQuiz)
@@ -1022,17 +1026,18 @@ describe("lobby ready indicator and voting poll", () => {
   })
 
   it("shuffles Practice Mode independently per tablet and reshuffles on practiceRestart", async () => {
-    const fourQuestionQuiz: Quizz = {
-      subject: "Practice Shuffle Quiz",
-      questions: Array.from({ length: 4 }, (_, idx) => ({
-        prompt: `Prompt ${idx}`,
-        scrambledChunks: [`chunk${idx}`, "I"],
-        correctChunks: ["I", `chunk${idx}`],
-        correctSentence: `I chunk${idx}`,
-        cooldown: 0,
-        time: 30,
-      })),
-    }
+    const fourQuestionQuiz: { subject: string; questions: SentenceQuestion[] } =
+      {
+        subject: "Practice Shuffle Quiz",
+        questions: Array.from({ length: 4 }, (_, idx) => ({
+          prompt: `Prompt ${idx}`,
+          scrambledChunks: [`chunk${idx}`, "I"],
+          correctChunks: ["I", `chunk${idx}`],
+          correctSentence: `I chunk${idx}`,
+          cooldown: 0,
+          time: 30,
+        })),
+      }
 
     const server = createMockServer()
     const host = createMockSocket("psh-host", "psh-host-client")
@@ -1115,5 +1120,590 @@ describe("lobby ready indicator and voting poll", () => {
     } finally {
       randomSpy.mockRestore()
     }
+  })
+
+  it("handles mixed Versus quiz (sentence + single + multi) with exact order, no leaked solutions, scoring modes, and history", async () => {
+    const mixedQuiz: Quizz = {
+      subject: "Mixed Versus Quiz",
+      questions: [
+        {
+          type: "sentence",
+          prompt: "Build greeting",
+          scrambledChunks: ["world", "Hello"],
+          correctChunks: ["Hello", "world"],
+          correctSentence: "Hello world",
+          cooldown: 3,
+          time: 30,
+        },
+        {
+          type: "single",
+          prompt: "Pick capital of France",
+          answers: ["Berlin", "Paris", "Rome", "Madrid"],
+          solutions: [1],
+          cooldown: 3,
+          time: 30,
+        },
+        {
+          type: "multi",
+          prompt: "Pick primes (balanced)",
+          answers: ["2", "4", "3", "6"],
+          solutions: [0, 2],
+          options: { scoringMode: "balanced" },
+          cooldown: 3,
+          time: 30,
+        },
+        {
+          type: "multi",
+          prompt: "Pick vowels (lenient)",
+          answers: ["a", "b", "e", "c"],
+          solutions: [0, 2],
+          options: { scoringMode: "lenient" },
+          cooldown: 3,
+          time: 30,
+        },
+        {
+          type: "multi",
+          prompt: "Pick evens (strict)",
+          answers: ["2", "3", "4", "5"],
+          solutions: [0, 2],
+          options: { scoringMode: "strict" },
+          cooldown: 3,
+          time: 30,
+        },
+      ],
+    }
+
+    let savedResult: Record<string, unknown> | null = null
+    const server = createMockServer()
+    const host = createMockSocket("mix-host", "mix-host-client")
+    const alice = createMockSocket("mix-alice", "mix-alice-client")
+    const bob = createMockSocket("mix-bob", "mix-bob-client")
+    const registry = Registry.getInstance()
+
+    const game = new Game(server.io, host.socket, mixedQuiz, (res) => {
+      savedResult = res as unknown as Record<string, unknown>
+    })
+    registry.addGame(game)
+
+    gameSocketHandlers({ io: server.io, socket: alice.socket })
+    gameSocketHandlers({ io: server.io, socket: bob.socket })
+
+    game.join(alice.socket, "Alice")
+    game.join(bob.socket, "Bob")
+
+    // Reconnect in lobby must exclude MCQ answers from correctSentences
+    const aliceLobbyReconnect = createMockSocket(
+      "mix-alice-rc",
+      "mix-alice-client",
+    )
+    game.reconnectPlayer(aliceLobbyReconnect.socket)
+    const lobbyReconnectPayload = aliceLobbyReconnect.emitted.find(
+      (e) => e.event === EVENTS.PLAYER.SUCCESS_RECONNECT,
+    )?.args[0] as {
+      status: { name: string; data: { correctSentences?: string[] } }
+    }
+    expect(lobbyReconnectPayload.status.data.correctSentences).toEqual([
+      "Hello world",
+    ])
+    // Update quiz & playAgain previews checked via updateQuiz
+    game.updateQuiz(mixedQuiz)
+    const waitAfterUpdate = server.emitted
+      .filter(
+        (e) =>
+          e.target === aliceLobbyReconnect.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.WAIT,
+      )
+      .at(-1)?.args[0] as { data: { correctSentences?: string[] } }
+    expect(waitAfterUpdate.data.correctSentences).toEqual(["Hello world"])
+
+    gameSocketHandlers({ io: server.io, socket: aliceLobbyReconnect.socket })
+
+    const getLastStatus = (
+      target: string,
+      statusName: string,
+    ): StatusDataMap[keyof StatusDataMap] | undefined =>
+      (
+        server.emitted
+          .filter(
+            (e) =>
+              e.target === target &&
+              e.event === EVENTS.GAME.STATUS &&
+              (e.args[0] as { name: string }).name === statusName,
+          )
+          .at(-1)?.args[0] as
+          { data: StatusDataMap[keyof StatusDataMap] } | undefined
+      )?.data
+
+    const startPromise = game.start(host.socket, "versus")
+    await advanceToBuildSentence()
+    await startPromise
+
+    // Q0: Sentence
+    game.submitAnswer(aliceLobbyReconnect.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    game.submitAnswer(bob.socket, {
+      submittedSentence: "world Hello",
+      submittedChunks: ["world", "Hello"],
+    })
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    // Q1: Single-choice via SUBMIT_ANSWER socket event
+    game.nextRound(host.socket)
+    await vi.advanceTimersByTimeAsync(3_000)
+    const q1Show = getLastStatus(
+      game.gameId,
+      STATUS.SHOW_QUESTION,
+    ) as StatusDataMap[typeof STATUS.SHOW_QUESTION]
+    expect(q1Show.questionType).toBe("single")
+    expect(q1Show.scrambledChunks).toBeUndefined()
+    expect("solutions" in q1Show).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    const q1Build = getLastStatus(
+      game.gameId,
+      STATUS.BUILD_SENTENCE,
+    ) as StatusDataMap[typeof STATUS.BUILD_SENTENCE]
+    expect(q1Build.questionType).toBe("single")
+    expect(q1Build.answers).toEqual(["Berlin", "Paris", "Rome", "Madrid"])
+    expect("solutions" in q1Build).toBe(false)
+
+    aliceLobbyReconnect.trigger(EVENTS.PLAYER.SUBMIT_ANSWER, {
+      gameId: game.gameId,
+      data: { answerIds: [1] },
+    })
+    bob.trigger(EVENTS.PLAYER.SUBMIT_ANSWER, {
+      gameId: game.gameId,
+      data: { answerIds: [0] },
+    })
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    const q1AliceResult = getLastStatus(
+      aliceLobbyReconnect.socket.id,
+      STATUS.SHOW_RESULT,
+    ) as StatusDataMap[typeof STATUS.SHOW_RESULT]
+    expect(q1AliceResult).toMatchObject({
+      questionType: "single",
+      correct: true,
+      answers: ["Berlin", "Paris", "Rome", "Madrid"],
+      submittedAnswerIds: [1],
+      correctAnswerIds: [1],
+    })
+    const q1Responses = getLastStatus(
+      host.socket.id,
+      STATUS.SHOW_RESPONSES,
+    ) as StatusDataMap[typeof STATUS.SHOW_RESPONSES]
+    expect(q1Responses).toMatchObject({
+      questionType: "single",
+      answers: ["Berlin", "Paris", "Rome", "Madrid"],
+      solutions: [1],
+      responses: { 0: 1, 1: 1 },
+      correctCount: 1,
+      totalCount: 2,
+    })
+
+    // Q2: Multi-select balanced (Alice picks [0] -> 0.5x, Bob picks [0, 1] -> 0x)
+    game.nextRound(host.socket)
+    await vi.advanceTimersByTimeAsync(3_000)
+    const q2Build = getLastStatus(
+      game.gameId,
+      STATUS.BUILD_SENTENCE,
+    ) as StatusDataMap[typeof STATUS.BUILD_SENTENCE]
+    expect(q2Build.questionType).toBe("multi")
+    expect(q2Build.options).toEqual({ scoringMode: "balanced" })
+    expect(q2Build.answers).toEqual(["2", "4", "3", "6"])
+    expect("solutions" in q2Build).toBe(false)
+
+    const aliceBeforeQ2 = game.players.find(
+      (p) => p.username === "Alice",
+    )!.points
+    game.submitAnswer(aliceLobbyReconnect.socket, { answerIds: [0] })
+    game.submitAnswer(bob.socket, { answerIds: [0, 1] })
+    await vi.advanceTimersByTimeAsync(1_000)
+    const q2AliceResult = getLastStatus(
+      aliceLobbyReconnect.socket.id,
+      STATUS.SHOW_RESULT,
+    ) as StatusDataMap[typeof STATUS.SHOW_RESULT]
+    const q2BobResult = getLastStatus(
+      bob.socket.id,
+      STATUS.SHOW_RESULT,
+    ) as StatusDataMap[typeof STATUS.SHOW_RESULT]
+    expect(q2AliceResult.correct).toBe(true)
+    expect(q2AliceResult.points).toBe(500)
+    expect(q2AliceResult.myPoints).toBe(aliceBeforeQ2 + 500)
+    expect(q2BobResult.correct).toBe(false)
+    expect(q2BobResult.points).toBe(0)
+
+    // Q3: Multi-select lenient (Alice picks [0, 1, 2] -> 1.0x, Bob picks [0] -> 0.5x)
+    game.nextRound(host.socket)
+    await vi.advanceTimersByTimeAsync(3_000)
+    game.submitAnswer(aliceLobbyReconnect.socket, { answerIds: [0, 1, 2] })
+    game.submitAnswer(bob.socket, { answerIds: [0] })
+    await vi.advanceTimersByTimeAsync(1_000)
+    const q3AliceResult = getLastStatus(
+      aliceLobbyReconnect.socket.id,
+      STATUS.SHOW_RESULT,
+    ) as StatusDataMap[typeof STATUS.SHOW_RESULT]
+    const q3BobResult = getLastStatus(
+      bob.socket.id,
+      STATUS.SHOW_RESULT,
+    ) as StatusDataMap[typeof STATUS.SHOW_RESULT]
+    expect(q3AliceResult.correct).toBe(true)
+    expect(q3AliceResult.points).toBe(1000)
+    expect(q3BobResult.correct).toBe(true)
+    expect(q3BobResult.points).toBe(500)
+
+    // Q4: Multi-select strict (Alice picks [0] -> 0x, Bob picks [0, 2] -> 1.0x)
+    game.nextRound(host.socket)
+    await vi.advanceTimersByTimeAsync(3_000)
+    game.submitAnswer(aliceLobbyReconnect.socket, { answerIds: [0] })
+    game.submitAnswer(bob.socket, { answerIds: [0, 2] })
+    await vi.advanceTimersByTimeAsync(1_000)
+    const q4AliceResult = getLastStatus(
+      aliceLobbyReconnect.socket.id,
+      STATUS.SHOW_RESULT,
+    ) as StatusDataMap[typeof STATUS.SHOW_RESULT]
+    const q4BobResult = getLastStatus(
+      bob.socket.id,
+      STATUS.SHOW_RESULT,
+    ) as StatusDataMap[typeof STATUS.SHOW_RESULT]
+    expect(q4AliceResult.correct).toBe(false)
+    expect(q4AliceResult.points).toBe(0)
+    expect(q4BobResult.correct).toBe(true)
+    expect(q4BobResult.points).toBe(1000)
+
+    game.showLeaderboard()
+    expect(savedResult).not.toBeNull()
+    const history = (
+      savedResult as unknown as {
+        questions: Array<{
+          playerAnswers: Array<{
+            playerName: string
+            submittedSentence: string | null
+            answerIds?: number[] | null
+            correct?: boolean
+            points?: number
+          }>
+        }>
+      }
+    ).questions
+    expect(history[1]?.playerAnswers[0]).toMatchObject({
+      playerName: "Alice",
+      submittedSentence: "B: Paris",
+      answerIds: [1],
+      correct: true,
+    })
+
+    // playAgain lobby WAIT previews also exclude MCQ answers
+    game.playAgain(host.socket)
+    const waitAfterPlayAgain = server.emitted
+      .filter(
+        (e) =>
+          e.target === aliceLobbyReconnect.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.WAIT,
+      )
+      .at(-1)?.args[0] as { data: { correctSentences?: string[] } }
+    expect(waitAfterPlayAgain.data.correctSentences).toEqual(["Hello world"])
+
+    game.destroy()
+  })
+
+  it("locks wrong MCQ answers in Easy Mode without PRACTICE_WRONG while keeping retry for sentence questions", async () => {
+    const easyMixedQuiz: Quizz = {
+      subject: "Easy Mode Mixed",
+      questions: [
+        {
+          type: "single",
+          prompt: "2 + 2?",
+          answers: ["3", "4"],
+          solutions: [1],
+          cooldown: 3,
+          time: 30,
+        },
+        {
+          type: "sentence",
+          prompt: "Say hi",
+          scrambledChunks: ["hi", "Say"],
+          correctChunks: ["Say", "hi"],
+          correctSentence: "Say hi",
+          cooldown: 3,
+          time: 30,
+        },
+      ],
+    }
+
+    const server = createMockServer()
+    const host = createMockSocket("em-host", "em-host-client")
+    const alice = createMockSocket("em-alice", "em-alice-client")
+    const game = new Game(server.io, host.socket, easyMixedQuiz)
+
+    game.join(alice.socket, "Alice")
+
+    const startPromise = game.start(host.socket, "versus", { easyMode: true })
+    await advanceToBuildSentence()
+    await startPromise
+
+    // Wrong MCQ tap locks immediately and sends WAIT without PRACTICE_WRONG
+    game.submitAnswer(alice.socket, { answerIds: [0] })
+    expect(
+      alice.emitted.some((e) => e.event === EVENTS.GAME.PRACTICE_WRONG),
+    ).toBe(false)
+    expect(
+      server.emitted.some(
+        (e) =>
+          e.target === alice.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.WAIT,
+      ),
+    ).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    const mcqResult = server.emitted
+      .filter(
+        (e) =>
+          e.target === alice.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.SHOW_RESULT,
+      )
+      .at(-1)?.args[0] as { data: StatusDataMap[typeof STATUS.SHOW_RESULT] }
+    expect(mcqResult.data).toMatchObject({
+      questionType: "single",
+      correct: false,
+      points: 0,
+      submittedAnswerIds: [0],
+      correctAnswerIds: [1],
+    })
+
+    // Wrong sentence tap in Easy Mode still emits PRACTICE_WRONG and allows retry
+    game.nextRound(host.socket)
+    await vi.advanceTimersByTimeAsync(3_000)
+    game.submitAnswer(alice.socket, {
+      submittedSentence: "hi Say",
+      submittedChunks: ["hi", "Say"],
+    })
+    expect(
+      alice.emitted.some((e) => e.event === EVENTS.GAME.PRACTICE_WRONG),
+    ).toBe(true)
+    expect(
+      server.emitted.filter(
+        (e) =>
+          e.target === alice.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.WAIT,
+      ),
+    ).toHaveLength(1)
+
+    game.destroy()
+  })
+
+  it("marks wrong MCQ as wrong and advances in Practice Mode while ignoring stale double-taps", async () => {
+    const practiceMixedQuiz: Quizz = {
+      subject: "Practice Mixed",
+      questions: [
+        {
+          type: "single",
+          prompt: "Pick A",
+          answers: ["A", "B", "C"],
+          solutions: [0],
+          cooldown: 0,
+          time: 30,
+        },
+        {
+          type: "multi",
+          prompt: "Pick 0 and 2",
+          answers: ["zero", "one", "two"],
+          solutions: [0, 2],
+          options: { scoringMode: "balanced" },
+          cooldown: 0,
+          time: 30,
+        },
+      ],
+    }
+
+    const server = createMockServer()
+    const host = createMockSocket("pm-host", "pm-host-client")
+    const alice = createMockSocket("pm-alice", "pm-alice-client")
+    const registry = Registry.getInstance()
+
+    const game = new Game(server.io, host.socket, practiceMixedQuiz)
+    registry.addGame(game)
+    gameSocketHandlers({ io: server.io, socket: alice.socket })
+
+    game.join(alice.socket, "Alice")
+
+    const startPromise = game.start(host.socket, "practice")
+    await vi.advanceTimersByTimeAsync(3_000)
+    await startPromise
+
+    const q0Build = server.emitted
+      .filter(
+        (e) =>
+          e.target === alice.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.BUILD_SENTENCE,
+      )
+      .at(-1)?.args[0] as { data: StatusDataMap[typeof STATUS.BUILD_SENTENCE] }
+    expect(q0Build.data.questionType).toBe("single")
+    expect(q0Build.data.answers).toEqual(["A", "B", "C"])
+    expect("solutions" in q0Build.data).toBe(false)
+
+    // Wrong tap via PRACTICE_SUBMIT socket handler
+    alice.trigger(EVENTS.PLAYER.PRACTICE_SUBMIT, {
+      gameId: game.gameId,
+      data: { questionIndex: 0, answerIds: [1] },
+    })
+
+    // Double-tap on already-answered questionIndex 0 is ignored
+    alice.trigger(EVENTS.PLAYER.PRACTICE_SUBMIT, {
+      gameId: game.gameId,
+      data: { questionIndex: 0, answerIds: [0] },
+    })
+
+    expect(
+      server.emitted.some(
+        (e) =>
+          e.target === alice.socket.id &&
+          e.event === EVENTS.GAME.PRACTICE_WRONG,
+      ),
+    ).toBe(false)
+
+    const resultEvents = server.emitted.filter(
+      (e) =>
+        e.target === alice.socket.id &&
+        e.event === EVENTS.GAME.STATUS &&
+        (e.args[0] as { name: string }).name === STATUS.SHOW_RESULT,
+    )
+    expect(resultEvents).toHaveLength(1)
+    expect(
+      (
+        resultEvents[0]?.args[0] as {
+          data: StatusDataMap[typeof STATUS.SHOW_RESULT]
+        }
+      ).data,
+    ).toMatchObject({
+      questionType: "single",
+      correct: false,
+      points: 0,
+      myPoints: 0,
+      answers: ["A", "B", "C"],
+      submittedAnswerIds: [1],
+      correctAnswerIds: [0],
+    })
+
+    // Advances to Q1 after 2.5s
+    await vi.advanceTimersByTimeAsync(2_500)
+    const q1Build = server.emitted
+      .filter(
+        (e) =>
+          e.target === alice.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.BUILD_SENTENCE,
+      )
+      .at(-1)?.args[0] as { data: StatusDataMap[typeof STATUS.BUILD_SENTENCE] }
+    expect(q1Build.data.questionIndex).toBe(1)
+    expect(q1Build.data.questionType).toBe("multi")
+    expect("solutions" in q1Build.data).toBe(false)
+
+    // Partial credit on Q1 (balanced: [0] out of [0, 2] -> 500 points)
+    game.practiceSubmit(alice.socket, { questionIndex: 1, answerIds: [0] })
+    const q1Result = server.emitted
+      .filter(
+        (e) =>
+          e.target === alice.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.SHOW_RESULT,
+      )
+      .at(-1)?.args[0] as { data: StatusDataMap[typeof STATUS.SHOW_RESULT] }
+    expect(q1Result.data).toMatchObject({
+      questionType: "multi",
+      correct: true,
+      points: 500,
+      myPoints: 500,
+      submittedAnswerIds: [0],
+      correctAnswerIds: [0, 2],
+    })
+
+    await vi.advanceTimersByTimeAsync(2_500)
+    expect(
+      server.emitted.some(
+        (e) =>
+          e.target === alice.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.FINISHED,
+      ),
+    ).toBe(true)
+
+    game.destroy()
+  })
+
+  it("allows creating and switching to mixed Convex quizzes without sentence mismatch errors", async () => {
+    vi.mocked(convexService.isConvexMode).mockReturnValue(true)
+
+    const mixedQuizA: QuizzWithId = {
+      id: "mix-a",
+      subject: "Mixed A",
+      questions: [
+        {
+          type: "single",
+          prompt: "Choose 1",
+          answers: ["One", "Two"],
+          solutions: [0],
+          cooldown: 0,
+          time: 30,
+        },
+      ],
+    }
+    const mixedQuizB: QuizzWithId = {
+      id: "mix-b",
+      subject: "Mixed B",
+      questions: [
+        {
+          type: "multi",
+          prompt: "Choose all",
+          answers: ["A", "B", "C"],
+          solutions: [0, 2],
+          options: { scoringMode: "strict" },
+          cooldown: 0,
+          time: 30,
+        },
+      ],
+    }
+
+    vi.mocked(convexService.fetchQuizForGame)
+      .mockResolvedValueOnce(mixedQuizA)
+      .mockResolvedValueOnce(mixedQuizB)
+
+    const server = createMockServer()
+    const host = createMockSocket("mix-convex-host", "mix-convex-client")
+    const registry = Registry.getInstance()
+
+    manager.login(host.socket, {
+      mode: "convex",
+      creds: { syncCode: "MIX1" },
+    })
+    gameSocketHandlers({ io: server.io, socket: host.socket })
+
+    host.trigger(EVENTS.GAME.CREATE, "mix-a")
+    await vi.waitFor(() => {
+      expect(registry.getGameCount()).toBe(1)
+    })
+
+    const [game] = registry.getAllGames()
+    host.trigger(EVENTS.MANAGER.CHANGE_QUIZ, {
+      gameId: game.gameId,
+      quizzId: "mix-b",
+    })
+    await vi.waitFor(() => {
+      expect(game.getQuizzId()).toBe("mix-b")
+    })
+
+    expect(
+      host.emitted.some((e) => e.event === EVENTS.GAME.ERROR_MESSAGE),
+    ).toBe(false)
+
+    manager.logout(host.socket)
   })
 })

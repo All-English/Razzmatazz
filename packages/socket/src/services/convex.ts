@@ -1,11 +1,12 @@
+import { QUESTION_TYPES } from "@razzia/common/constants"
 import {
   razzmatazzApi,
   type WorkspaceAuthResult,
 } from "@razzia/common/convex/api"
 import type {
   GameResult,
-  Question,
   QuizzWithId,
+  SentenceQuestion,
 } from "@razzia/common/types/game"
 import {
   deriveCorrectChunks,
@@ -55,7 +56,11 @@ const healQuestionsInMemory = (questions: unknown[]): unknown[] =>
       return raw
     }
 
-    const q = raw as Partial<Question>
+    const q = raw as Partial<SentenceQuestion>
+
+    if (q.type && q.type !== QUESTION_TYPES.SENTENCE) {
+      return raw
+    }
 
     if (
       q.correctSentence &&
@@ -71,7 +76,7 @@ const healQuestionsInMemory = (questions: unknown[]): unknown[] =>
       }
     }
 
-    return q
+    return raw
   })
 
 const delayMs = (ms: number): Promise<void> =>

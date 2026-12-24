@@ -213,5 +213,15 @@
     "noneAccessory": "Ninguno",
     "done": "Listo",
     "doneAndReady": "Listo y preparado"
-  }
+  },
+  "confirm": "Confirmar",
+  "selectAllThatApply": "Selecciona todas las que correspondan",
+  "selectOneAnswer": "Selecciona una respuesta",
+  "questionTypes": {
+    "sentence": "Constructor de oraciones",
+    "single": "Opción múltiple",
+    "multi": "Selección múltiple"
+  },
+  "yourAnswer": "Tu respuesta",
+  "correctAnswer": "Respuesta correcta"
 }

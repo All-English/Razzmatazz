@@ -211,5 +211,15 @@
     "noneAccessory": "なし",
     "done": "完了",
     "doneAndReady": "完了して準備OK"
-  }
+  },
+  "confirm": "確定",
+  "selectAllThatApply": "当てはまるものをすべて選択してください",
+  "selectOneAnswer": "回答を1つ選択してください",
+  "questionTypes": {
+    "sentence": "文の組み立て",
+    "single": "単一選択",
+    "multi": "複数選択"
+  },
+  "yourAnswer": "あなたの回答",
+  "correctAnswer": "正解"
 }

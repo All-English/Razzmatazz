@@ -1,9 +1,10 @@
+import { QUESTION_TYPES } from "@razzia/common/constants"
 import { quizzValidator } from "@razzia/common/validators/quizz"
 import {
   deriveCorrectChunks,
   isValidChunksOrder,
 } from "@razzia/web/features/quizz/utils/chunks"
-import type { Question } from "@razzia/common/types/game"
+import type { Question, SentenceQuestion } from "@razzia/common/types/game"
 import type { QuestionWithId } from "@razzia/web/features/quizz/contexts/quizz-editor-context"
 import * as AlertDialog from "@radix-ui/react-alert-dialog"
 import { Upload, X } from "lucide-react"
@@ -51,9 +52,19 @@ const BulkImportModal = ({ onImport }: Props) => {
           subject?: string
         }
 
-        // Auto-heal correctChunks & scramble correct-order chunks
+        // Auto-heal correctChunks & scramble correct-order chunks for sentence questions
         if (parsed.questions && Array.isArray(parsed.questions)) {
-          parsed.questions = parsed.questions.map((q) => {
+          parsed.questions = parsed.questions.map((rawQ) => {
+            if (
+              !rawQ ||
+              typeof rawQ !== "object" ||
+              (rawQ.type ?? QUESTION_TYPES.SENTENCE) !== QUESTION_TYPES.SENTENCE
+            ) {
+              return rawQ
+            }
+
+            const q = rawQ as Partial<SentenceQuestion>
+
             if (!q.correctSentence || !q.scrambledChunks) {
               return q
             }

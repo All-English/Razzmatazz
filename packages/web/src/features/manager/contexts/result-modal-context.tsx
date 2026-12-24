@@ -1,14 +1,46 @@
 import type {
   GameResult,
+  PlayerAnswerRecord,
   QuestionResult,
   PracticeRoundResult,
 } from "@razzia/common/types/game"
+import {
+  evaluateQuestionAnswer,
+  isSentenceQuestion,
+} from "@razzia/common/utils/questions"
 import {
   createContext,
   useContext,
   useState,
   type PropsWithChildren,
 } from "react"
+
+export const isPlayerAnswerPresent = (
+  question: QuestionResult,
+  pa: PlayerAnswerRecord,
+): boolean =>
+  isSentenceQuestion(question)
+    ? pa.submittedSentence !== null
+    : (pa.answerIds != null && pa.answerIds.length > 0) ||
+      pa.submittedSentence !== null
+
+export const isPlayerAnswerCorrect = (
+  question: QuestionResult,
+  pa: PlayerAnswerRecord,
+): boolean => {
+  if (!isPlayerAnswerPresent(question, pa)) {
+    return false
+  }
+
+  if (typeof pa.correct === "boolean") {
+    return pa.correct
+  }
+
+  return evaluateQuestionAnswer(question, {
+    submittedSentence: pa.submittedSentence ?? undefined,
+    answerIds: pa.answerIds ?? undefined,
+  }).correct
+}
 
 interface ResultModalContextType {
   result: GameResult
@@ -48,18 +80,14 @@ export const ResultModalProvider = ({ children, result, onClose }: Props) => {
   const roundResult = isPractice ? result.rounds?.[questionIndex] : undefined
 
   const answeredCount = questionResult
-    ? questionResult.playerAnswers.filter((pa) => pa.submittedSentence !== null)
-        .length
+    ? questionResult.playerAnswers.filter((pa) =>
+        isPlayerAnswerPresent(questionResult, pa),
+      ).length
     : 0
 
-  const cleanStr = (s: string) =>
-    s.toLowerCase().replace(/[\p{P}\p{S}\s]/gu, "")
   const correctCount = questionResult
-    ? questionResult.playerAnswers.filter(
-        (pa) =>
-          pa.submittedSentence !== null &&
-          cleanStr(pa.submittedSentence) ===
-            cleanStr(questionResult.correctSentence),
+    ? questionResult.playerAnswers.filter((pa) =>
+        isPlayerAnswerCorrect(questionResult, pa),
       ).length
     : 0
 

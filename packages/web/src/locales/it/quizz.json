@@ -56,5 +56,33 @@
   "storyImportPlaceholder": "C'era una volta un piccolo uccellino...",
   "storyImportTitle": "Importazione testo",
   "titleQuizzPlaceholder": "Titolo del quiz...",
-  "unsavedChangesConfirm": "Hai delle modifiche non salvate. Sei sicuro di voler uscire?"
+  "unsavedChangesConfirm": "Hai delle modifiche non salvate. Sei sicuro di voler uscire?",
+  "questionType": {
+    "label": "Tipo di domanda",
+    "sentence": "Costruzione della frase",
+    "single": "Scelta multipla",
+    "multi": "Selezione multipla",
+    "shortSentence": "Frase",
+    "shortSingle": "MCQ",
+    "shortMulti": "Multi"
+  },
+  "scoringMode": {
+    "label": "Modalità di punteggio",
+    "strict": "Rigorosa",
+    "strictHint": "Punteggio pieno solo se tutte le risposte corrette e nessuna errata sono selezionate.",
+    "balanced": "Bilanciata",
+    "balancedHint": "Punti parziali per le scelte corrette, meno quelle errate.",
+    "lenient": "Indulgente",
+    "lenientHint": "Punti parziali per ogni scelta corretta, nessuna penalità per gli errori."
+  },
+  "choice": {
+    "answersLabel": "Opzioni di risposta",
+    "answerPlaceholder": "Risposta {{label}}",
+    "markCorrect": "Segna come corretta",
+    "selectOneHint": "Seleziona l'unica risposta corretta.",
+    "selectMultipleHint": "Seleziona una o più risposte corrette.",
+    "noSolutionWarning": "Seleziona almeno una risposta corretta.",
+    "addChoice": "Aggiungi opzione",
+    "removeChoice": "Rimuovi opzione"
+  }
 }

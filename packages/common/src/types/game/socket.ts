@@ -1,5 +1,6 @@
 import { EVENTS } from "@razzia/common/constants"
 import type {
+  AnswerSubmission,
   GameMode,
   GameResult,
   GameUpdateQuestion,
@@ -255,12 +256,13 @@ export interface ClientToServerEvents {
       submittedChunks: string[]
     }>,
   ) => void
+  [EVENTS.PLAYER.SUBMIT_ANSWER]: (
+    _message: MessageWithoutStatus<AnswerSubmission>,
+  ) => void
   [EVENTS.PLAYER.PRACTICE_SUBMIT]: (
-    _message: MessageWithoutStatus<{
-      questionIndex: number
-      submittedSentence: string
-      submittedChunks: string[]
-    }>,
+    _message: MessageWithoutStatus<
+      { questionIndex: number } & AnswerSubmission
+    >,
   ) => void
   [EVENTS.PLAYER.PRACTICE_RESTART]: (_message: { gameId: string }) => void
   [EVENTS.PLAYER.UPDATE_AVATAR]: (
@@ -299,11 +301,9 @@ export interface ClientToServerEvents {
 
   // Sprint actions
   [EVENTS.SPRINT.SUBMIT]: (
-    _message: MessageWithoutStatus<{
-      questionIndex: number
-      submittedSentence: string
-      submittedChunks: string[]
-    }>,
+    _message: MessageWithoutStatus<
+      { questionIndex: number } & AnswerSubmission
+    >,
   ) => void
   [EVENTS.SPRINT.SKIP_TO_MINIGAME]: (_message: MessageGameId) => void
 

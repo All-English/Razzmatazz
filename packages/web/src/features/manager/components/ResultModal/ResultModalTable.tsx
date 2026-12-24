@@ -1,4 +1,12 @@
-import { useResultModal } from "@razzia/web/features/manager/contexts/result-modal-context"
+import {
+  formatChoiceAnswerSummary,
+  isChoiceQuestion,
+} from "@razzia/common/utils/questions"
+import {
+  isPlayerAnswerCorrect,
+  isPlayerAnswerPresent,
+  useResultModal,
+} from "@razzia/web/features/manager/contexts/result-modal-context"
 import { Check, X } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
@@ -79,31 +87,30 @@ const ResultModalTable = () => {
       </thead>
       <tbody className="divide-y divide-gray-100">
         {questionResult?.playerAnswers.map((pa, i) => {
-          const cleanStr = (s: string) =>
-            s.toLowerCase().replace(/[\p{P}\p{S}\s]/gu, "")
-          const isCorrect =
-            pa.submittedSentence !== null &&
-            questionResult &&
-            cleanStr(pa.submittedSentence) ===
-              cleanStr(questionResult.correctSentence)
+          const isAnswered = isPlayerAnswerPresent(questionResult, pa)
+          const isCorrect = isPlayerAnswerCorrect(questionResult, pa)
+          const displayAnswer = isChoiceQuestion(questionResult)
+            ? (formatChoiceAnswerSummary(questionResult.answers, pa.answerIds) ??
+              pa.submittedSentence)
+            : pa.submittedSentence
 
           return (
             <tr key={i} className="hover:bg-gray-50">
               <td className="px-5 py-2.5 font-medium">{pa.playerName}</td>
               <td className="px-4 py-2.5">
-                {pa.submittedSentence !== null ? (
+                {isAnswered && displayAnswer ? (
                   <span
                     className="block max-w-[200px] truncate text-xs text-gray-700"
-                    title={pa.submittedSentence}
+                    title={displayAnswer}
                   >
-                    {pa.submittedSentence}
+                    {displayAnswer}
                   </span>
                 ) : (
                   <span className="text-xs text-gray-400">—</span>
                 )}
               </td>
               <td className="px-4 py-2.5">
-                {pa.submittedSentence === null ? (
+                {!isAnswered ? (
                   <span className="text-xs text-gray-400">—</span>
                 ) : isCorrect ? (
                   <span className="flex items-center gap-1 text-green-600">

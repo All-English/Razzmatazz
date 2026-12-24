@@ -56,5 +56,33 @@
   "storyImportPlaceholder": "Es war einmal ein kleiner Vogel...",
   "storyImportTitle": "Textimport",
   "titleQuizzPlaceholder": "Quiz-Titel...",
-  "unsavedChangesConfirm": "Sie haben ungespeicherte Änderungen. Möchten Sie die Seite wirklich verlassen?"
+  "unsavedChangesConfirm": "Sie haben ungespeicherte Änderungen. Möchten Sie die Seite wirklich verlassen?",
+  "questionType": {
+    "label": "Fragetyp",
+    "sentence": "Satzbau",
+    "single": "Multiple Choice",
+    "multi": "Mehrfachauswahl",
+    "shortSentence": "Satz",
+    "shortSingle": "MCQ",
+    "shortMulti": "Multi"
+  },
+  "scoringMode": {
+    "label": "Bewertungsmodus",
+    "strict": "Streng",
+    "strictHint": "Volle Punktzahl nur, wenn alle richtigen und keine falschen Antworten gewählt wurden.",
+    "balanced": "Ausgewogen",
+    "balancedHint": "Teilpunkte für richtige Antworten, Abzug für falsche Antworten.",
+    "lenient": "Kulanz",
+    "lenientHint": "Teilpunkte für jede richtige Antwort, kein Abzug für falsche Antworten."
+  },
+  "choice": {
+    "answersLabel": "Antwortmöglichkeiten",
+    "answerPlaceholder": "Antwort {{label}}",
+    "markCorrect": "Als richtig markieren",
+    "selectOneHint": "Wähle die eine richtige Antwort aus.",
+    "selectMultipleHint": "Wähle eine oder mehrere richtige Antworten aus.",
+    "noSolutionWarning": "Wähle mindestens eine richtige Antwort aus.",
+    "addChoice": "Option hinzufügen",
+    "removeChoice": "Option entfernen"
+  }
 }

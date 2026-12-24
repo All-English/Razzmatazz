@@ -1,4 +1,4 @@
-import type { GameResult } from "@razzia/common/types/game"
+import type { GameResult, SentenceQuestion } from "@razzia/common/types/game"
 import {
   fetchQuizForGame,
   isConvexMode,
@@ -92,10 +92,74 @@ describe("convex service", () => {
 
     expect(quiz).not.toBeNull()
     expect(quiz?.id).toBe("quiz-1")
-    expect(quiz?.questions[0]?.correctChunks).toEqual(["Hi", "there"])
+    expect((quiz?.questions[0] as SentenceQuestion)?.correctChunks).toEqual([
+      "Hi",
+      "there",
+    ])
     expect(mockQuery).toHaveBeenCalledWith(expect.anything(), {
       syncCode: "DEMO",
       id: "quiz-1",
+    })
+  })
+
+  it("heals sentence questions without mutating single or multi choice questions", async () => {
+    mockQuery.mockResolvedValueOnce({
+      id: "quiz-mixed",
+      subject: "Mixed Quiz",
+      folder: "",
+      favorite: false,
+      updatedAt: 1000,
+      questionsJson: JSON.stringify([
+        {
+          prompt: "Say hi",
+          scrambledChunks: ["there", "Hi"],
+          correctSentence: "Hi there",
+          cooldown: 3,
+          time: 30,
+        },
+        {
+          type: "single",
+          prompt: "Pick one",
+          answers: ["A", "B"],
+          solutions: [1],
+          cooldown: 3,
+          time: 20,
+        },
+        {
+          type: "multi",
+          prompt: "Pick many",
+          answers: ["X", "Y", "Z"],
+          solutions: [0, 2],
+          options: { scoringMode: "lenient" },
+          cooldown: 3,
+          time: 25,
+        },
+      ]),
+    })
+
+    const quiz = await fetchQuizForGame({ syncCode: "DEMO" }, "quiz-mixed")
+
+    expect(quiz).not.toBeNull()
+    expect(quiz?.questions[0]).toMatchObject({
+      type: "sentence",
+      correctChunks: ["Hi", "there"],
+    })
+    expect(quiz?.questions[1]).toEqual({
+      type: "single",
+      prompt: "Pick one",
+      answers: ["A", "B"],
+      solutions: [1],
+      cooldown: 3,
+      time: 20,
+    })
+    expect(quiz?.questions[2]).toEqual({
+      type: "multi",
+      prompt: "Pick many",
+      answers: ["X", "Y", "Z"],
+      solutions: [0, 2],
+      options: { scoringMode: "lenient" },
+      cooldown: 3,
+      time: 25,
     })
   })
 

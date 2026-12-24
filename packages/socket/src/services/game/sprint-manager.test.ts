@@ -1,5 +1,9 @@
 import { PRACTICE_MODE_TIME } from "@razzia/common/constants"
-import type { Player, Question } from "@razzia/common/types/game"
+import type {
+  Player,
+  Question,
+  SentenceQuestion,
+} from "@razzia/common/types/game"
 import type { SprintProgressData } from "@razzia/common/types/game/socket"
 import { STATUS, type StatusDataMap } from "@razzia/common/types/game/status"
 import {
@@ -315,14 +319,17 @@ describe("SprintManager", () => {
   })
 
   it("shuffles independently per player and avoids repeating back-to-back on wrap", () => {
-    const fiveQuestions: Question[] = Array.from({ length: 5 }, (_, idx) => ({
-      prompt: `Q${idx}`,
-      scrambledChunks: [`word${idx}`, "I"],
-      correctChunks: ["I", `word${idx}`],
-      correctSentence: `I word${idx}`,
-      cooldown: 0,
-      time: 30,
-    }))
+    const fiveQuestions: SentenceQuestion[] = Array.from(
+      { length: 5 },
+      (_, idx) => ({
+        prompt: `Q${idx}`,
+        scrambledChunks: [`word${idx}`, "I"],
+        correctChunks: ["I", `word${idx}`],
+        correctSentence: `I word${idx}`,
+        cooldown: 0,
+        time: 30,
+      }),
+    )
     const players = [makePlayer("a", "Alice"), makePlayer("b", "Bob")]
     const sentStatuses: Array<{
       target: string
@@ -350,7 +357,8 @@ describe("SprintManager", () => {
       // Bob pass 1: [1, 2, 3, 4, 0] (starts with 1 != 0)
       0.0, 0.0, 0.0, 0.0,
       // Alice wrap pass 2: produces [4, 1, 2, 3, 0] so avoidFirst guard swaps index 0 (4) with index 1 (1)
-      0.0, 0.99, 0.99, 0.99, 0.0,
+      0.0,
+      0.99, 0.99, 0.99, 0.0,
     ]
     let randIdx = 0
     const randomSpy = vi.spyOn(Math, "random").mockImplementation(() => {
@@ -399,14 +407,17 @@ describe("SprintManager", () => {
   })
 
   it("repeats missed questions two sentences later and persists across sprint rounds", () => {
-    const fiveQuestions: Question[] = Array.from({ length: 5 }, (_, idx) => ({
-      prompt: `Q${idx}`,
-      scrambledChunks: [`word${idx}`, "I"],
-      correctChunks: ["I", `word${idx}`],
-      correctSentence: `I word${idx}`,
-      cooldown: 0,
-      time: 30,
-    }))
+    const fiveQuestions: SentenceQuestion[] = Array.from(
+      { length: 5 },
+      (_, idx) => ({
+        prompt: `Q${idx}`,
+        scrambledChunks: [`word${idx}`, "I"],
+        correctChunks: ["I", `word${idx}`],
+        correctSentence: `I word${idx}`,
+        cooldown: 0,
+        time: 30,
+      }),
+    )
     const players = [makePlayer("a", "Alice")]
     let unlockedCount = 0
 
@@ -462,5 +473,160 @@ describe("SprintManager", () => {
     }
 
     expect(seen).toEqual([1, 2, 0, 3, 4])
+  })
+
+  it("handles wrong and correct MCQ taps in Sprint Mode without leaking solutions, without incrementing goal on wrong, and with missed repeat", () => {
+    const mixedQuestions: Question[] = [
+      {
+        type: "single",
+        prompt: "MCQ 0",
+        answers: ["Wrong", "Right"],
+        solutions: [1],
+        cooldown: 0,
+        time: 30,
+      },
+      {
+        type: "sentence",
+        prompt: "S1",
+        scrambledChunks: ["one", "I"],
+        correctChunks: ["I", "one"],
+        correctSentence: "I one",
+        cooldown: 0,
+        time: 30,
+      },
+      {
+        type: "multi",
+        prompt: "MCQ 2",
+        answers: ["A", "B", "C"],
+        solutions: [0, 2],
+        options: { scoringMode: "balanced" },
+        cooldown: 0,
+        time: 30,
+      },
+      {
+        type: "sentence",
+        prompt: "S3",
+        scrambledChunks: ["three", "I"],
+        correctChunks: ["I", "three"],
+        correctSentence: "I three",
+        cooldown: 0,
+        time: 30,
+      },
+    ]
+
+    const players = [makePlayer("a", "Alice")]
+    const sentStatuses: Array<{
+      target: string
+      status: string
+      data: StatusDataMap[keyof StatusDataMap]
+    }> = []
+    const progressEvents: SprintProgressData[] = []
+    const wrongEvents: string[] = []
+    const quizAttempts: Array<{
+      clientId: string
+      correct: boolean
+      points: number
+    }> = []
+
+    const sprint = new SprintManager({
+      getQuestions: () => mixedQuestions,
+      getPlayers: () => players,
+      getPlayerById: (socketId) => players.find((p) => p.id === socketId),
+      sendStatus: (target, status, data) => {
+        sentStatuses.push({ target, status, data })
+      },
+      emitProgress: (data) => {
+        progressEvents.push(data)
+      },
+      emitWrong: (socketId) => {
+        wrongEvents.push(socketId)
+      },
+      emitUpdateQuestion: vi.fn(),
+      onQuizAttempt: ({ player, correct, points }) => {
+        quizAttempts.push({ clientId: player.clientId, correct, points })
+      },
+      onSprintUnlocked: vi.fn(),
+    })
+
+    sprint.configure({ durationSec: 60, goal: 5, shuffle: false })
+    sprint.startNextRound()
+
+    // Initial BUILD_SENTENCE for MCQ 0 preserves answer order and never leaks solutions
+    const firstBuild = sentStatuses[0]
+      ?.data as StatusDataMap[typeof STATUS.BUILD_SENTENCE]
+    expect(firstBuild.questionType).toBe("single")
+    expect(firstBuild.answers).toEqual(["Wrong", "Right"])
+    expect("solutions" in firstBuild).toBe(false)
+
+    // Wrong tap on MCQ 0: no PRACTICE_WRONG, goal stays 0, SHOW_RESULT wrong, advances after 1500ms
+    sprint.submit("sock-a", { questionIndex: 0, answerIds: [0] })
+    expect(wrongEvents).toEqual([])
+    expect(quizAttempts).toEqual([
+      { clientId: "client-a", correct: false, points: 0 },
+    ])
+    expect(sprint.getProgress().current).toBe(0)
+
+    const wrongResult = sentStatuses
+      .filter((s) => s.status === STATUS.SHOW_RESULT)
+      .at(-1)?.data as StatusDataMap[typeof STATUS.SHOW_RESULT]
+    expect(wrongResult).toMatchObject({
+      questionType: "single",
+      correct: false,
+      points: 0,
+      answers: ["Wrong", "Right"],
+      submittedAnswerIds: [0],
+      correctAnswerIds: [1],
+    })
+
+    // Not yet sent at 1000ms (uses 1500ms delay for wrong MCQ)
+    const buildCountBefore = sentStatuses.filter(
+      (s) => s.status === STATUS.BUILD_SENTENCE,
+    ).length
+    vi.advanceTimersByTime(1000)
+    expect(
+      sentStatuses.filter((s) => s.status === STATUS.BUILD_SENTENCE),
+    ).toHaveLength(buildCountBefore)
+
+    vi.advanceTimersByTime(500)
+    expect(
+      sprint.getQuestionStatusForPlayer(players[0])?.status.data.questionIndex,
+    ).toBe(1)
+
+    // Answer S1 and partial-credit multi MCQ 2, then missed MCQ 0 repeats!
+    sprint.submit("sock-a", {
+      questionIndex: 1,
+      submittedSentence: "I one",
+      submittedChunks: ["I", "one"],
+    })
+    vi.advanceTimersByTime(1000)
+
+    const multiStatus = sprint.getQuestionStatusForPlayer(players[0])?.status
+      .data
+    expect(multiStatus?.questionIndex).toBe(2)
+    expect(multiStatus?.questionType).toBe("multi")
+    expect(multiStatus?.options).toEqual({ scoringMode: "balanced" })
+    expect("solutions" in (multiStatus ?? {})).toBe(false)
+
+    sprint.submit("sock-a", { questionIndex: 2, answerIds: [0] })
+    expect(quizAttempts.at(-1)).toEqual({
+      clientId: "client-a",
+      correct: true,
+      points: 500,
+    })
+    expect(sprint.getProgress().current).toBe(2)
+
+    vi.advanceTimersByTime(1000)
+    expect(
+      sprint.getQuestionStatusForPlayer(players[0])?.status.data.questionIndex,
+    ).toBe(0)
+
+    // Solving repeated MCQ 0 increments goal to 3
+    sprint.submit("sock-a", { questionIndex: 0, answerIds: [1] })
+    expect(sprint.getProgress().current).toBe(3)
+    expect(quizAttempts.at(-1)).toEqual({
+      clientId: "client-a",
+      correct: true,
+      points: 1000,
+    })
   })
 })

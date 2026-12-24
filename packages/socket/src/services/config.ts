@@ -1,17 +1,18 @@
-import { EXAMPLE_QUIZZ } from "@razzia/common/constants"
+import { EXAMPLE_QUIZZ, QUESTION_TYPES } from "@razzia/common/constants"
 import type {
   GameResult,
   GameResultMeta,
   QuizzWithId,
   Question,
   QuizzMeta,
+  SentenceQuestion,
 } from "@razzia/common/types/game"
 import { quizzValidator } from "@razzia/common/validators/quizz"
 import {
-  isDerivationSuccessful,
   deriveCorrectChunks,
   isValidChunksOrder,
 } from "@razzia/common/utils/chunks"
+import { hasSentenceMismatch } from "@razzia/common/utils/questions"
 import { normalizeFilename } from "@razzia/socket/utils/game"
 import fs from "fs"
 import { resolve } from "path"
@@ -136,11 +137,7 @@ export const saveQuizzMetaStore = (store: QuizzMetaStore) => {
 export const getQuizzMeta = () => {
   const store = getQuizzMetaStore()
   return getQuizz(false).map(({ id, subject, questions }) => {
-    const hasMismatch = questions.some(
-      (q) =>
-        q.correctSentence.trim() !== "" &&
-        !isDerivationSuccessful(q.correctSentence, q.scrambledChunks),
-    )
+    const hasMismatch = questions.some(hasSentenceMismatch)
 
     const filePath = getPath(`quizz/${id}.json`)
     let lastModified = ""
@@ -175,16 +172,29 @@ const healQuizz = (
     : ""
   if (parsed.questions && Array.isArray(parsed.questions)) {
     parsed.questions = parsed.questions.map((q) => {
+      if (q.type && q.type !== QUESTION_TYPES.SENTENCE) {
+        return q
+      }
+
+      const sentenceQuestion = q as Partial<SentenceQuestion>
+
       if (
-        q.correctSentence &&
-        q.scrambledChunks &&
-        (!q.correctChunks ||
-          !isValidChunksOrder(q.correctSentence, q.correctChunks) ||
-          q.correctChunks.length !== q.scrambledChunks.length)
+        sentenceQuestion.correctSentence &&
+        sentenceQuestion.scrambledChunks &&
+        (!sentenceQuestion.correctChunks ||
+          !isValidChunksOrder(
+            sentenceQuestion.correctSentence,
+            sentenceQuestion.correctChunks,
+          ) ||
+          sentenceQuestion.correctChunks.length !==
+            sentenceQuestion.scrambledChunks.length)
       ) {
-        const healed = deriveCorrectChunks(q.correctSentence, q.scrambledChunks)
+        const healed = deriveCorrectChunks(
+          sentenceQuestion.correctSentence,
+          sentenceQuestion.scrambledChunks,
+        )
         if (healed.length > 0) {
-          return { ...q, correctChunks: healed }
+          return { ...sentenceQuestion, correctChunks: healed }
         }
       }
       return q

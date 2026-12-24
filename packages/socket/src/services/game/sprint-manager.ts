@@ -1,5 +1,6 @@
 import { PRACTICE_MODE_TIME } from "@razzia/common/constants"
 import type {
+  AnswerSubmission,
   GameUpdateQuestion,
   Player,
   Question,
@@ -10,31 +11,66 @@ import {
   type Status,
   type StatusDataMap,
 } from "@razzia/common/types/game/status"
+import {
+  evaluateQuestionAnswer,
+  getQuestionType,
+  isMultiQuestion,
+  isSentenceQuestion,
+} from "@razzia/common/utils/questions"
 
 const DEFAULT_SPRINT_DURATION_SEC = 60
 const UNLOCKED_DELAY_MS = 2500
 const FAILED_RETRY_DELAY_MS = 3000
 const NEXT_QUESTION_DELAY_MS = 1000
+const WRONG_CHOICE_NEXT_QUESTION_DELAY_MS = 1500
 
-const cleanAnswerText = (value: string): string =>
-  value.toLowerCase().replace(/[\p{P}\p{S}\s]/gu, "")
+export const buildActiveQuestionPayload = (
+  question: Question,
+  opts: {
+    time: number
+    totalPlayer: number
+    questionIndex: number
+    easyMode?: boolean
+    sprintMode?: boolean
+  },
+): StatusDataMap[typeof STATUS.BUILD_SENTENCE] => {
+  const base = {
+    questionType: getQuestionType(question),
+    prompt: question.prompt,
+    media: question.media,
+    time: opts.time,
+    totalPlayer: opts.totalPlayer,
+    questionIndex: opts.questionIndex,
+    ...(opts.easyMode !== undefined ? { easyMode: opts.easyMode } : {}),
+    ...(opts.sprintMode !== undefined ? { sprintMode: opts.sprintMode } : {}),
+  }
+
+  if (isSentenceQuestion(question)) {
+    return {
+      ...base,
+      scrambledChunks: question.scrambledChunks,
+      correctChunks: question.correctChunks,
+    }
+  }
+
+  return {
+    ...base,
+    answers: question.answers,
+    ...(isMultiQuestion(question) && question.options
+      ? { options: question.options }
+      : {}),
+  }
+}
 
 export const isAnswerCorrect = (
   question: Question,
   submittedSentence: string,
   submittedChunks: string[],
-): boolean => {
-  if (submittedChunks.length > 0) {
-    return (
-      JSON.stringify(submittedChunks) === JSON.stringify(question.correctChunks)
-    )
-  }
-
-  return (
-    cleanAnswerText(submittedSentence) ===
-    cleanAnswerText(question.correctSentence)
-  )
-}
+): boolean =>
+  evaluateQuestionAnswer(question, {
+    submittedSentence,
+    submittedChunks,
+  }).correct
 
 export interface SprintConfig {
   durationSec?: number
@@ -96,11 +132,7 @@ const scheduleMissedRepeat = (
   deck.queue.splice(insertAt, 0, missedIndex)
 }
 
-export interface SprintSubmission {
-  questionIndex: number
-  submittedSentence: string
-  submittedChunks: string[]
-}
+export type SprintSubmission = { questionIndex: number } & AnswerSubmission
 
 export interface SprintManagerOptions {
   getQuestions: () => Question[]
@@ -250,25 +282,54 @@ export class SprintManager {
     }
 
     const question = questions[qIndex]
+    const evaluation = evaluateQuestionAnswer(question, submission)
+    const isSentence = isSentenceQuestion(question)
 
-    const correct = isAnswerCorrect(
-      question,
-      submission.submittedSentence,
-      submission.submittedChunks,
-    )
+    if (!evaluation.correct) {
+      if (isSentence) {
+        const errors = this.playerErrors.get(player.clientId) ?? 0
+        this.playerErrors.set(player.clientId, errors + 1)
+        this.opts.onQuizAttempt({ player, correct: false, points: 0 })
+        this.opts.emitWrong(socketId)
 
-    if (!correct) {
-      const errors = this.playerErrors.get(player.clientId) ?? 0
-      this.playerErrors.set(player.clientId, errors + 1)
+        return
+      }
+
+      // Choice questions do not allow retry: mark wrong, advance deck, schedule repeat
       this.opts.onQuizAttempt({ player, correct: false, points: 0 })
-      this.opts.emitWrong(socketId)
+
+      deck.queue.shift()
+      deck.servedStep += 1
+      this.ensureDeck(player.clientId, questions.length, qIndex)
+      scheduleMissedRepeat(deck, qIndex, questions.length)
+      this.playerErrors.set(player.clientId, 0)
+
+      this.opts.sendStatus(socketId, STATUS.SHOW_RESULT, {
+        questionType: getQuestionType(question),
+        correct: false,
+        message: "game:wrong",
+        points: 0,
+        myPoints: player.points,
+        rank: 0,
+        aheadOfMe: null,
+        answers: question.answers,
+        submittedAnswerIds: submission.answerIds ?? [],
+        correctAnswerIds: question.solutions,
+      })
+
+      this.scheduleNextQuestion(
+        player.clientId,
+        WRONG_CHOICE_NEXT_QUESTION_DELAY_MS,
+      )
 
       return
     }
 
     const errors = this.playerErrors.get(player.clientId) ?? 0
-    const hadErrors = errors > 0
-    const points = Math.max(200, 1000 - errors * 200)
+    const hadErrors = isSentence && errors > 0
+    const points = isSentence
+      ? Math.max(200, 1000 - errors * 200)
+      : Math.round(1000 * evaluation.scoreMultiplier)
 
     this.playerErrors.set(player.clientId, 0)
     player.points += points
@@ -286,14 +347,23 @@ export class SprintManager {
     this.recentSolver = player.username
 
     this.opts.sendStatus(socketId, STATUS.SHOW_RESULT, {
+      questionType: getQuestionType(question),
       correct: true,
       message: "game:correct",
       points,
       myPoints: player.points,
       rank: 0,
       aheadOfMe: null,
-      submittedChunks: submission.submittedChunks,
-      correctChunks: question.correctChunks,
+      ...(isSentence
+        ? {
+            submittedChunks: submission.submittedChunks ?? [],
+            correctChunks: question.correctChunks,
+          }
+        : {
+            answers: question.answers,
+            submittedAnswerIds: submission.answerIds ?? [],
+            correctAnswerIds: question.solutions,
+          }),
     })
 
     if (this.current >= this.goal) {
@@ -354,16 +424,12 @@ export class SprintManager {
       },
       status: {
         name: STATUS.BUILD_SENTENCE,
-        data: {
-          prompt: question.prompt,
-          scrambledChunks: question.scrambledChunks,
-          media: question.media,
+        data: buildActiveQuestionPayload(question, {
           time: PRACTICE_MODE_TIME,
           totalPlayer: this.opts.getPlayers().length,
           questionIndex: qIndex,
-          correctChunks: question.correctChunks,
           sprintMode: true,
-        },
+        }),
       },
     }
   }
@@ -412,9 +478,7 @@ export class SprintManager {
       const avoidFirst =
         this.shuffle && questionCount > 1 ? prevIndex : undefined
 
-      deck.queue.push(
-        ...buildDeckPass(questionCount, this.shuffle, avoidFirst),
-      )
+      deck.queue.push(...buildDeckPass(questionCount, this.shuffle, avoidFirst))
     }
 
     return deck
@@ -538,7 +602,10 @@ export class SprintManager {
     }, FAILED_RETRY_DELAY_MS)
   }
 
-  private scheduleNextQuestion(clientId: string): void {
+  private scheduleNextQuestion(
+    clientId: string,
+    delayMs = NEXT_QUESTION_DELAY_MS,
+  ): void {
     const runId = this.runSeq
     this.playerPendingNext.add(clientId)
 
@@ -559,7 +626,7 @@ export class SprintManager {
       }
 
       this.sendQuestionToPlayer(livePlayer)
-    }, NEXT_QUESTION_DELAY_MS)
+    }, delayMs)
 
     this.playerTimeouts.add(timeout)
   }

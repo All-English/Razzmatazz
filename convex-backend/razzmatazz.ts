@@ -230,8 +230,12 @@ function computeHasMismatch(questions: unknown[]): boolean {
       return false
     }
     const q = item as {
+      type?: unknown
       correctSentence?: unknown
       scrambledChunks?: unknown
+    }
+    if (q.type !== undefined && q.type !== "sentence") {
+      return false
     }
     if (
       typeof q.correctSentence !== "string" ||

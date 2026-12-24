@@ -1,5 +1,6 @@
 import { EVENTS } from "@razzia/common/constants"
 import type {
+  AnswerSubmission,
   GameMode,
   GameResult,
   LobbyPollKind,
@@ -10,6 +11,7 @@ import type {
   Quizz,
   QuizzWithId,
 } from "@razzia/common/types/game"
+import { getQuestionLobbyPreviews } from "@razzia/common/utils/questions"
 import type { Server, Socket } from "@razzia/common/types/game/socket"
 import {
   STATUS,
@@ -477,9 +479,7 @@ class Game {
         if (status.name === STATUS.WAIT && !this.started) {
           status.data = {
             ...status.data,
-            correctSentences: this.quizz.questions.map(
-              (q) => q.correctSentence,
-            ),
+            correctSentences: getQuestionLobbyPreviews(this.quizz.questions),
           }
         }
 
@@ -543,7 +543,7 @@ class Game {
     if (status.name === STATUS.WAIT && !this.started) {
       status.data = {
         ...status.data,
-        correctSentences: this.quizz.questions.map((q) => q.correctSentence),
+        correctSentences: getQuestionLobbyPreviews(this.quizz.questions),
       }
     }
 
@@ -565,7 +565,9 @@ class Game {
         accessory: player.accessory,
         ready: Boolean(player.ready),
       },
-      lobbyPoll: this.started ? null : this.buildLobbyPollState(player.clientId),
+      lobbyPoll: this.started
+        ? null
+        : this.buildLobbyPollState(player.clientId),
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
     this.playerManager.broadcastCount()
@@ -652,7 +654,7 @@ class Game {
     for (const player of players) {
       this.sendStatus(player.id, STATUS.WAIT, {
         text: "game:waitingForPlayers",
-        correctSentences: quizz.questions.map((q) => q.correctSentence),
+        correctSentences: getQuestionLobbyPreviews(quizz.questions),
       })
     }
   }
@@ -710,26 +712,45 @@ class Game {
     this.round.sprintSkipToMinigame(socket)
   }
 
+  submitAnswer(socket: Socket, submission: AnswerSubmission): void {
+    this.round.submitAnswer(socket, submission)
+  }
+
   submitSentence(
     socket: Socket,
     submittedSentence: string,
     submittedChunks: string[],
   ) {
-    this.round.submitSentence(socket, submittedSentence, submittedChunks)
+    this.submitAnswer(socket, { submittedSentence, submittedChunks })
   }
 
+  practiceSubmit(
+    socket: Socket,
+    submission: { questionIndex: number } & AnswerSubmission,
+  ): void
   practiceSubmit(
     socket: Socket,
     questionIndex: number,
     submittedSentence: string,
     submittedChunks: string[],
+  ): void
+  practiceSubmit(
+    socket: Socket,
+    questionIndexOrSubmission:
+      number | ({ questionIndex: number } & AnswerSubmission),
+    submittedSentence?: string,
+    submittedChunks?: string[],
   ): void {
-    this.round.practiceSubmit(
-      socket,
-      questionIndex,
-      submittedSentence,
-      submittedChunks,
-    )
+    const submission =
+      typeof questionIndexOrSubmission === "number"
+        ? {
+            questionIndex: questionIndexOrSubmission,
+            submittedSentence,
+            submittedChunks,
+          }
+        : questionIndexOrSubmission
+
+    this.round.practiceSubmit(socket, submission)
   }
 
   practiceRestart(socket: Socket): void {
@@ -789,7 +810,7 @@ class Game {
     for (const player of players) {
       this.sendStatus(player.id, STATUS.WAIT, {
         text: "game:waitingForNextGame",
-        correctSentences: this.quizz.questions.map((q) => q.correctSentence),
+        correctSentences: getQuestionLobbyPreviews(this.quizz.questions),
       })
       this.io.to(player.id).emit(EVENTS.PLAYER.UPDATE, player)
     }

@@ -1,3 +1,7 @@
+import {
+  hasSentenceMismatch,
+  isSentenceQuestion,
+} from "@razzia/common/utils/questions"
 import Button from "@razzia/web/components/Button"
 import Input from "@razzia/web/components/Input"
 import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
@@ -7,7 +11,6 @@ import {
   useQuizzEditor,
   type QuestionWithId,
 } from "@razzia/web/features/quizz/contexts/quizz-editor-context"
-import { isDerivationSuccessful } from "@razzia/web/features/quizz/utils/chunks"
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { type ChangeEvent, useEffect, useState } from "react"
 import AlertDialog from "@razzia/web/components/AlertDialog"
@@ -67,10 +70,7 @@ const QuizzEditorHeader = () => {
   const handleSave = () => {
     const mismatchedIndices: number[] = []
     questions.forEach((q, index) => {
-      if (
-        q.correctSentence.trim() !== "" &&
-        !isDerivationSuccessful(q.correctSentence, q.scrambledChunks)
-      ) {
+      if (hasSentenceMismatch(q)) {
         mismatchedIndices.push(index + 1)
       }
     })
@@ -93,10 +93,7 @@ const QuizzEditorHeader = () => {
 
     const mismatchedIndices: number[] = []
     importedQuestions.forEach((q, index) => {
-      if (
-        q.correctSentence.trim() !== "" &&
-        !isDerivationSuccessful(q.correctSentence, q.scrambledChunks)
-      ) {
+      if (hasSentenceMismatch(q)) {
         mismatchedIndices.push(index + 1)
       }
     })
@@ -119,10 +116,12 @@ const QuizzEditorHeader = () => {
   }
 
   const handleStoryImport = (newQuestions: QuestionWithId[]) => {
+    const first = questions[0]
     if (
       questions.length === 1 &&
-      !questions[0].correctSentence.trim() &&
-      !questions[0].prompt.trim()
+      isSentenceQuestion(first) &&
+      !first.correctSentence.trim() &&
+      !first.prompt.trim()
     ) {
       setQuestions(newQuestions)
     } else {

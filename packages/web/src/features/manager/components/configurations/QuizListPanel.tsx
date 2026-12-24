@@ -1,4 +1,5 @@
-import { EVENTS } from "@razzia/common/constants"
+import { EVENTS, QUESTION_TYPES } from "@razzia/common/constants"
+import { hasSentenceMismatch } from "@razzia/common/utils/questions"
 import { quizzValidator } from "@razzia/common/validators/quizz"
 import Button from "@razzia/web/components/Button"
 import {
@@ -8,11 +9,10 @@ import {
 import { useConfig } from "@razzia/web/features/manager/contexts/config-context"
 import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import {
-  isDerivationSuccessful,
   deriveCorrectChunks,
   isValidChunksOrder,
 } from "@razzia/web/features/quizz/utils/chunks"
-import type { Question } from "@razzia/common/types/game"
+import type { Question, SentenceQuestion } from "@razzia/common/types/game"
 import AlertDialog from "@razzia/web/components/AlertDialog"
 import QuizKebabMenu from "@razzia/web/features/manager/components/configurations/QuizKebabMenu"
 import MoveToFolderModal from "@razzia/web/features/manager/components/configurations/MoveToFolderModal"
@@ -383,9 +383,20 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
             subject?: string
           }
 
-          // Auto-heal correctChunks & scramble correct-order chunks
+          // Auto-heal correctChunks & scramble correct-order chunks for sentence questions
           if (parsed.questions && Array.isArray(parsed.questions)) {
-            parsed.questions = parsed.questions.map((q) => {
+            parsed.questions = parsed.questions.map((rawQ) => {
+              if (
+                !rawQ ||
+                typeof rawQ !== "object" ||
+                (rawQ.type ?? QUESTION_TYPES.SENTENCE) !==
+                  QUESTION_TYPES.SENTENCE
+              ) {
+                return rawQ
+              }
+
+              const q = rawQ as Partial<SentenceQuestion>
+
               if (!q.correctSentence || !q.scrambledChunks) {
                 return q
               }
@@ -454,10 +465,7 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
           // Check for mismatch
           const mismatchedIndices: number[] = []
           result.data.questions.forEach((q, index) => {
-            if (
-              q.correctSentence.trim() !== "" &&
-              !isDerivationSuccessful(q.correctSentence, q.scrambledChunks)
-            ) {
+            if (hasSentenceMismatch(q)) {
               mismatchedIndices.push(index + 1)
             }
           })

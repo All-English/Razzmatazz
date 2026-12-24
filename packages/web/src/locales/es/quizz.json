@@ -56,5 +56,33 @@
   "storyImportPlaceholder": "Había una vez, un pequeño pájaro...",
   "storyImportTitle": "Importación de texto",
   "titleQuizzPlaceholder": "Título del cuestionario...",
-  "unsavedChangesConfirm": "Tienes cambios sin guardar. ¿Estás seguro de que quieres salir?"
+  "unsavedChangesConfirm": "Tienes cambios sin guardar. ¿Estás seguro de que quieres salir?",
+  "questionType": {
+    "label": "Tipo de pregunta",
+    "sentence": "Constructor de oraciones",
+    "single": "Opción múltiple",
+    "multi": "Selección múltiple",
+    "shortSentence": "Oración",
+    "shortSingle": "MCQ",
+    "shortMulti": "Multi"
+  },
+  "scoringMode": {
+    "label": "Modo de puntuación",
+    "strict": "Estricto",
+    "strictHint": "Puntuación completa solo si se seleccionan todas las respuestas correctas y ninguna incorrecta.",
+    "balanced": "Equilibrado",
+    "balancedHint": "Puntos parciales por aciertos, restando las opciones incorrectas.",
+    "lenient": "Flexible",
+    "lenientHint": "Puntos parciales por cada acierto, sin penalización por errores."
+  },
+  "choice": {
+    "answersLabel": "Opciones de respuesta",
+    "answerPlaceholder": "Respuesta {{label}}",
+    "markCorrect": "Marcar como correcta",
+    "selectOneHint": "Selecciona la única respuesta correcta.",
+    "selectMultipleHint": "Selecciona una o más respuestas correctas.",
+    "noSolutionWarning": "Selecciona al menos una respuesta correcta.",
+    "addChoice": "Añadir opción",
+    "removeChoice": "Eliminar opción"
+  }
 }

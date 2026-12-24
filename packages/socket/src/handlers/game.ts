@@ -18,7 +18,7 @@ import manager from "@razzia/socket/services/manager"
 import Registry from "@razzia/socket/services/registry"
 import SandboxService from "@razzia/socket/services/sandbox"
 import { withGame } from "@razzia/socket/utils/game"
-import { isDerivationSuccessful } from "@razzia/common/utils/chunks"
+import { hasSentenceMismatch } from "@razzia/common/utils/questions"
 
 export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   const registry = Registry.getInstance()
@@ -175,11 +175,7 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
           return
         }
 
-        const hasMismatch = quizz.questions.some(
-          (q) =>
-            q.correctSentence.trim() !== "" &&
-            !isDerivationSuccessful(q.correctSentence, q.scrambledChunks),
-        )
+        const hasMismatch = quizz.questions.some(hasSentenceMismatch)
 
         if (hasMismatch) {
           socket.emit(
@@ -341,20 +337,22 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
     ),
   )
 
+  socket.on(EVENTS.PLAYER.SUBMIT_ANSWER, ({ gameId, data }) =>
+    withGame(gameId, socket, (game) => game.submitAnswer(socket, data)),
+  )
+
   socket.on(EVENTS.PLAYER.SUBMIT_SENTENCE, ({ gameId, data }) =>
-    withGame(gameId, socket, (game) =>
-      game.submitSentence(socket, data.submittedSentence, data.submittedChunks),
-    ),
+    withGame(gameId, socket, (game) => game.submitAnswer(socket, data)),
   )
 
   socket.on(EVENTS.PLAYER.PRACTICE_SUBMIT, ({ gameId, data }) =>
     withGame(gameId, socket, (game) =>
-      game.practiceSubmit(
-        socket,
-        data.questionIndex,
-        data.submittedSentence,
-        data.submittedChunks,
-      ),
+      game.practiceSubmit(socket, {
+        questionIndex: data.questionIndex,
+        submittedSentence: data.submittedSentence,
+        submittedChunks: data.submittedChunks,
+        answerIds: data.answerIds,
+      }),
     ),
   )
 
@@ -512,7 +510,14 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   )
 
   socket.on(EVENTS.SPRINT.SUBMIT, ({ gameId, data }) =>
-    withGame(gameId, socket, (game) => game.sprintSubmit(socket, data)),
+    withGame(gameId, socket, (game) =>
+      game.sprintSubmit(socket, {
+        questionIndex: data.questionIndex,
+        submittedSentence: data.submittedSentence,
+        submittedChunks: data.submittedChunks,
+        answerIds: data.answerIds,
+      }),
+    ),
   )
 
   socket.on(EVENTS.SPRINT.SKIP_TO_MINIGAME, ({ gameId }) =>
@@ -554,11 +559,7 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
         return
       }
 
-      const hasMismatch = quizz.questions.some(
-        (q) =>
-          q.correctSentence.trim() !== "" &&
-          !isDerivationSuccessful(q.correctSentence, q.scrambledChunks),
-      )
+      const hasMismatch = quizz.questions.some(hasSentenceMismatch)
 
       if (hasMismatch) {
         socket.emit(EVENTS.GAME.ERROR_MESSAGE, "manager:quizz.hasMismatchError")

@@ -54,5 +54,33 @@
   "storyImportPlaceholder": "옛날 옛적에 작은 새 한 마리가 살고 있었습니다...",
   "storyImportTitle": "텍스트 가져오기",
   "titleQuizzPlaceholder": "퀴즈 제목...",
-  "unsavedChangesConfirm": "저장되지 않은 변경 사항이 있습니다. 정말로 나가시겠습니까?"
+  "unsavedChangesConfirm": "저장되지 않은 변경 사항이 있습니다. 정말로 나가시겠습니까?",
+  "questionType": {
+    "label": "문제 유형",
+    "sentence": "문장 만들기",
+    "single": "객관식 (단일)",
+    "multi": "객관식 (복수)",
+    "shortSentence": "문장",
+    "shortSingle": "단일",
+    "shortMulti": "복수"
+  },
+  "scoringMode": {
+    "label": "채점 방식",
+    "strict": "엄격",
+    "strictHint": "오답 없이 모든 정답을 선택해야 만점을 받습니다.",
+    "balanced": "균형",
+    "balancedHint": "정답 선택은 부분 점수를 부여하고, 오답 선택은 감점합니다.",
+    "lenient": "관대",
+    "lenientHint": "정답 선택마다 부분 점수를 부여하며 오답 감점이 없습니다."
+  },
+  "choice": {
+    "answersLabel": "보기",
+    "answerPlaceholder": "보기 {{label}}",
+    "markCorrect": "정답으로 표시",
+    "selectOneHint": "정답을 하나 선택하세요.",
+    "selectMultipleHint": "정답을 하나 이상 선택하세요.",
+    "noSolutionWarning": "최소 한 개 이상의 정답을 선택하세요.",
+    "addChoice": "보기 추가",
+    "removeChoice": "보기 삭제"
+  }
 }

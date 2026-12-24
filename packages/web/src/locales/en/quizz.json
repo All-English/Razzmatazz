@@ -54,5 +54,33 @@
   "saveMismatchConfirm": "Warning: The chunks for question(s) {{questions}} do not match their correct sentences. If you save, players may be graded incorrectly on those questions.\n\nDo you want to save anyway?",
   "importMismatchWarning": "Import Warning ({{subject}}): The chunks for question(s) {{questions}} do not match their correct sentences. Please check them.",
   "previewMismatchPlaceholder": "Cannot display preview: scrambled chunks do not align with the correct sentence.",
-  "unsavedChangesConfirm": "You have unsaved changes. Are you sure you want to leave?"
+  "unsavedChangesConfirm": "You have unsaved changes. Are you sure you want to leave?",
+  "questionType": {
+    "label": "Question Type",
+    "sentence": "Sentence Builder",
+    "single": "Multiple Choice",
+    "multi": "Multi-Select",
+    "shortSentence": "Sentence",
+    "shortSingle": "MCQ",
+    "shortMulti": "Multi"
+  },
+  "scoringMode": {
+    "label": "Scoring Mode",
+    "strict": "Strict",
+    "strictHint": "Full points only if all correct answers and no wrong answers are selected.",
+    "balanced": "Balanced",
+    "balancedHint": "Partial points for correct choices, minus wrong choices.",
+    "lenient": "Lenient",
+    "lenientHint": "Partial points for each correct choice, no penalty for wrong choices."
+  },
+  "choice": {
+    "answersLabel": "Answer Choices",
+    "answerPlaceholder": "Answer {{label}}",
+    "markCorrect": "Mark as correct",
+    "selectOneHint": "Select the single correct answer.",
+    "selectMultipleHint": "Select one or more correct answers.",
+    "noSolutionWarning": "Select at least one correct answer.",
+    "addChoice": "Add choice",
+    "removeChoice": "Remove choice"
+  }
 }

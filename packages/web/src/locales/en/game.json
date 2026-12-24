@@ -215,5 +215,15 @@
     "noneAccessory": "None",
     "done": "Done",
     "doneAndReady": "Done & Ready"
-  }
+  },
+  "confirm": "Confirm",
+  "selectAllThatApply": "Select all that apply",
+  "selectOneAnswer": "Select one answer",
+  "questionTypes": {
+    "sentence": "Sentence Builder",
+    "single": "Multiple Choice",
+    "multi": "Multi-Select"
+  },
+  "yourAnswer": "Your answer",
+  "correctAnswer": "Correct answer"
 }

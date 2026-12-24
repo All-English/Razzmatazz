@@ -2,10 +2,12 @@ import {
   EVENTS,
   MEDIA_TYPES,
   PRACTICE_MODE_TIME,
+  QUESTION_TYPES,
 } from "@razzia/common/constants"
 import type { QuestionMediaType } from "@razzia/common/types/game"
 import type { CommonStatusDataMap } from "@razzia/common/types/game/status"
 import QuestionMedia from "@razzia/web/components/QuestionMedia"
+import ChoiceQuestionView from "@razzia/web/features/game/components/states/ChoiceQuestionView"
 import {
   useEvent,
   useSocket,
@@ -83,12 +85,12 @@ const DISABLED_MUSIC_MEDIA: QuestionMediaType[] = [
 const SentenceBuilderInner = ({
   data: {
     prompt,
-    scrambledChunks,
+    scrambledChunks = [],
     media,
     time,
     totalPlayer,
     questionIndex,
-    correctChunks,
+    correctChunks = [],
     easyMode,
     sprintMode,
   },
@@ -1095,11 +1097,18 @@ const SentenceBuilderInner = ({
   )
 }
 
-const SentenceBuilder = (props: Props) => (
-  <SentenceBuilderInner
-    key={`${props.data.questionIndex}-${props.data.prompt}`}
-    {...props}
-  />
-)
+const SentenceBuilder = (props: Props) => {
+  const questionType = props.data.questionType ?? QUESTION_TYPES.SENTENCE
+  const questionKey = `${props.data.questionIndex}-${props.data.prompt}`
+
+  if (
+    questionType === QUESTION_TYPES.SINGLE ||
+    questionType === QUESTION_TYPES.MULTI
+  ) {
+    return <ChoiceQuestionView key={questionKey} {...props} />
+  }
+
+  return <SentenceBuilderInner key={questionKey} {...props} />
+}
 
 export default SentenceBuilder

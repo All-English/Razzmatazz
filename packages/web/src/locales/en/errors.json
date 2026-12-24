@@ -50,7 +50,12 @@
     "sentenceEmpty": "Correct sentence cannot be empty",
     "subjectEmpty": "Subject cannot be empty",
     "tooFewChunks": "A question must have at least 2 chunks",
-    "invalidChunksOrder": "The correct chunks order does not reconstruct the correct sentence."
+    "invalidChunksOrder": "The correct chunks order does not reconstruct the correct sentence.",
+    "answerEmpty": "Answer choices cannot be empty",
+    "tooFewAnswers": "At least 2 answer choices are required",
+    "tooManyAnswers": "At most 4 answer choices are allowed",
+    "noSolution": "At least one correct answer must be selected",
+    "invalidSolution": "Selected correct answer is invalid"
   },
   "route": {
     "back": "Go back home",

@@ -1,4 +1,8 @@
-import { EVENTS } from "@razzia/common/constants"
+import {
+  EVENTS,
+  QUESTION_TYPES,
+  SCORING_MODES,
+} from "@razzia/common/constants"
 import {
   razzmatazzApi,
   syncApi,
@@ -13,6 +17,12 @@ import type {
   Question,
   QuizzWithId,
 } from "@razzia/common/types/game"
+import {
+  hasSentenceMismatch,
+  isSentenceQuestion,
+  isSingleQuestion,
+} from "@razzia/common/utils/questions"
+import { quizzValidator } from "@razzia/common/validators/quizz"
 import type { ManagerConfig } from "@razzia/common/types/manager"
 import {
   clearSharedSyncCredentials,
@@ -25,7 +35,6 @@ import {
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
-import { isDerivationSuccessful } from "@razzia/web/features/quizz/utils/chunks"
 import {
   getConvexClient,
   IS_CONVEX_MODE,
@@ -192,22 +201,46 @@ const toMappedError = (err: unknown, fallbackKey: string): Error => {
 }
 
 const sanitizeQuestions = (questions: Question[]): Question[] =>
-  questions.map((q) => ({
-    prompt: q.prompt,
-    scrambledChunks: q.scrambledChunks,
-    correctChunks: q.correctChunks,
-    correctSentence: q.correctSentence,
-    ...(q.media ? { media: q.media } : {}),
-    cooldown: q.cooldown,
-    time: q.time,
-  }))
+  questions.map((q) => {
+    const base = {
+      prompt: q.prompt,
+      ...(q.media ? { media: q.media } : {}),
+      cooldown: q.cooldown,
+      time: q.time,
+    }
+
+    if (isSentenceQuestion(q)) {
+      return {
+        ...base,
+        type: QUESTION_TYPES.SENTENCE,
+        scrambledChunks: q.scrambledChunks,
+        correctChunks: q.correctChunks,
+        correctSentence: q.correctSentence,
+      }
+    }
+
+    if (isSingleQuestion(q)) {
+      return {
+        ...base,
+        type: QUESTION_TYPES.SINGLE,
+        answers: q.answers,
+        solutions: q.solutions,
+      }
+    }
+
+    return {
+      ...base,
+      type: QUESTION_TYPES.MULTI,
+      answers: q.answers,
+      solutions: q.solutions,
+      options: {
+        scoringMode: q.options?.scoringMode ?? SCORING_MODES.BALANCED,
+      },
+    }
+  })
 
 const computeQuizMeta = (questions: Question[]) => {
-  const hasMismatch = questions.some(
-    (q) =>
-      q.correctSentence.trim() !== "" &&
-      !isDerivationSuccessful(q.correctSentence, q.scrambledChunks),
-  )
+  const hasMismatch = questions.some(hasSentenceMismatch)
 
   return { questionCount: questions.length, hasMismatch }
 }
@@ -1021,13 +1054,26 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
       folder?: string
     }): Promise<{ id: string }> => {
       const cleanQuestions = sanitizeQuestions(data.questions)
-      const { questionCount, hasMismatch } = computeQuizMeta(cleanQuestions)
+      const parsed = quizzValidator.safeParse({
+        subject: data.subject,
+        questions: cleanQuestions,
+      })
+
+      if (!parsed.success) {
+        throw new Error(
+          parsed.error.issues[0]?.message ?? "errors:quizz.failedToSave",
+        )
+      }
+
+      const { questionCount, hasMismatch } = computeQuizMeta(
+        parsed.data.questions,
+      )
 
       try {
         return await createQuizMutation({
           ...requireAuthArgs(),
-          subject: data.subject,
-          questionsJson: JSON.stringify(cleanQuestions),
+          subject: parsed.data.subject,
+          questionsJson: JSON.stringify(parsed.data.questions),
           questionCount,
           hasMismatch,
           ...(data.folder ? { folder: data.folder } : {}),
@@ -1046,14 +1092,27 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
       questions: Question[]
     }): Promise<{ id: string }> => {
       const cleanQuestions = sanitizeQuestions(data.questions)
-      const { questionCount, hasMismatch } = computeQuizMeta(cleanQuestions)
+      const parsed = quizzValidator.safeParse({
+        subject: data.subject,
+        questions: cleanQuestions,
+      })
+
+      if (!parsed.success) {
+        throw new Error(
+          parsed.error.issues[0]?.message ?? "errors:quizz.failedToUpdate",
+        )
+      }
+
+      const { questionCount, hasMismatch } = computeQuizMeta(
+        parsed.data.questions,
+      )
 
       try {
         return await updateQuizMutation({
           ...requireAuthArgs(),
           id: data.id,
-          subject: data.subject,
-          questionsJson: JSON.stringify(cleanQuestions),
+          subject: parsed.data.subject,
+          questionsJson: JSON.stringify(parsed.data.questions),
           questionCount,
           hasMismatch,
         })

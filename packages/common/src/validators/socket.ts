@@ -1,4 +1,4 @@
-import { EVENTS } from "@razzia/common/constants"
+import { EVENTS, MAX_ANSWERS } from "@razzia/common/constants"
 import type { ClientToServerEvents } from "@razzia/common/types/game/socket"
 import { z } from "zod"
 
@@ -31,13 +31,42 @@ const minigameActionMessageSchema = z.object({
   }),
 })
 
+const answerIdsSchema = z.array(z.number().int().min(0)).min(1).max(MAX_ANSWERS)
+
+const hasSubmissionPayload = (data: {
+  submittedSentence?: string
+  submittedChunks?: string[]
+  answerIds?: number[]
+}): boolean =>
+  (data.answerIds !== undefined && data.answerIds.length > 0) ||
+  data.submittedSentence !== undefined ||
+  (data.submittedChunks !== undefined && data.submittedChunks.length > 0)
+
+const answerSubmissionMessageSchema = z.object({
+  gameId: z.string().optional(),
+  data: z
+    .object({
+      submittedSentence: z.string().optional(),
+      submittedChunks: z.array(z.string()).optional(),
+      answerIds: answerIdsSchema.optional(),
+    })
+    .refine(hasSubmissionPayload, {
+      message: "Submission must include answerIds or sentence data",
+    }),
+})
+
 const indexedSubmissionMessageSchema = z.object({
   gameId: z.string().optional(),
-  data: z.object({
-    questionIndex: z.number().int().min(0),
-    submittedSentence: z.string(),
-    submittedChunks: z.array(z.string()),
-  }),
+  data: z
+    .object({
+      questionIndex: z.number().int().min(0),
+      submittedSentence: z.string().optional(),
+      submittedChunks: z.array(z.string()).optional(),
+      answerIds: answerIdsSchema.optional(),
+    })
+    .refine(hasSubmissionPayload, {
+      message: "Submission must include answerIds or sentence data",
+    }),
 })
 
 export type ValidatedClientEvent = Exclude<
@@ -158,6 +187,7 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
       submittedChunks: z.array(z.string()),
     }),
   }),
+  [EVENTS.PLAYER.SUBMIT_ANSWER]: answerSubmissionMessageSchema,
   [EVENTS.PLAYER.PRACTICE_SUBMIT]: indexedSubmissionMessageSchema,
   [EVENTS.PLAYER.PRACTICE_RESTART]: gameIdObject,
   [EVENTS.PLAYER.UPDATE_AVATAR]: z.object({

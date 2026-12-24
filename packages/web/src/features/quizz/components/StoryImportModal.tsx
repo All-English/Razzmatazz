@@ -1,4 +1,5 @@
 import * as AlertDialog from "@radix-ui/react-alert-dialog"
+import { QUESTION_TYPES } from "@razzia/common/constants"
 import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import type { QuestionWithId } from "@razzia/web/features/quizz/contexts/quizz-editor-context"
 import {
@@ -687,6 +688,7 @@ const StoryImportModal = ({ onImport }: Props) => {
 
       return {
         id: uuid(),
+        type: QUESTION_TYPES.SENTENCE,
         prompt,
         scrambledChunks: generatedChunks,
         correctChunks,

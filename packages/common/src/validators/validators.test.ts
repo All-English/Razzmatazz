@@ -1,4 +1,4 @@
-import { EVENTS } from "@razzia/common/constants"
+import { EVENTS, QUESTION_TYPES, SCORING_MODES } from "@razzia/common/constants"
 import { usernameValidator } from "@razzia/common/validators/auth"
 import { quizzValidator } from "@razzia/common/validators/quizz"
 import { clientEventValidators } from "@razzia/common/validators/socket"
@@ -89,6 +89,156 @@ describe("quizzValidator", () => {
     expect(quizzValidator.safeParse(buildValidQuiz(-1)).success).toBe(false)
     expect(quizzValidator.safeParse(buildValidQuiz(5.5)).success).toBe(false)
   })
+
+  it("normalizes legacy sentence questions without type to type='sentence'", () => {
+    const result = quizzValidator.safeParse(buildValidQuiz())
+
+    expect(result.success).toBe(true)
+
+    if (result.success) {
+      expect(result.data.questions[0]?.type).toBe(QUESTION_TYPES.SENTENCE)
+    }
+  })
+
+  it("accepts mixed quizzes with sentence, single, and multi questions", () => {
+    const mixedQuiz = {
+      subject: "Mixed Quiz",
+      questions: [
+        {
+          type: QUESTION_TYPES.SENTENCE,
+          prompt: "Translate this sentence.",
+          scrambledChunks: ["world", "Hello"],
+          correctChunks: ["Hello", "world"],
+          correctSentence: "Hello world",
+          cooldown: 5,
+          time: 30,
+        },
+        {
+          type: QUESTION_TYPES.SINGLE,
+          prompt: "Which planet is red?",
+          answers: ["Earth", "Mars", "Venus"],
+          solutions: [1],
+          cooldown: 5,
+          time: 20,
+        },
+        {
+          type: QUESTION_TYPES.MULTI,
+          prompt: "Select all prime numbers.",
+          answers: ["2", "3", "4", "5"],
+          solutions: [0, 1, 3],
+          options: { scoringMode: SCORING_MODES.STRICT },
+          cooldown: 5,
+          time: 25,
+        },
+        {
+          type: QUESTION_TYPES.MULTI,
+          prompt: "Select all primary colors.",
+          answers: ["Red", "Blue", "Green"],
+          solutions: [0, 1],
+          cooldown: 5,
+          time: 25,
+        },
+      ],
+    }
+
+    const result = quizzValidator.safeParse(mixedQuiz)
+
+    expect(result.success).toBe(true)
+
+    if (result.success) {
+      expect(result.data.questions.map((q) => q.type)).toEqual([
+        QUESTION_TYPES.SENTENCE,
+        QUESTION_TYPES.SINGLE,
+        QUESTION_TYPES.MULTI,
+        QUESTION_TYPES.MULTI,
+      ])
+    }
+  })
+
+  it("rejects invalid single-choice questions with expected error keys", () => {
+    const baseSingle = {
+      type: QUESTION_TYPES.SINGLE,
+      prompt: "Pick one",
+      answers: ["A", "B", "C"],
+      solutions: [0],
+      cooldown: 5,
+      time: 20,
+    }
+
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ ...baseSingle, answers: ["Only one"] }, "errors:quizz.tooFewAnswers"],
+      [
+        { ...baseSingle, answers: ["A", "B", "C", "D", "E"] },
+        "errors:quizz.tooManyAnswers",
+      ],
+      [{ ...baseSingle, answers: ["A", ""] }, "errors:quizz.answerEmpty"],
+      [{ ...baseSingle, solutions: [] }, "errors:quizz.noSolution"],
+      [{ ...baseSingle, solutions: [0, 1] }, "errors:quizz.invalidSolution"],
+      [{ ...baseSingle, solutions: [3] }, "errors:quizz.invalidSolution"],
+      [{ ...baseSingle, solutions: [-1] }, "errors:quizz.invalidSolution"],
+    ]
+
+    for (const [question, expectedMessage] of cases) {
+      const result = quizzValidator.safeParse({
+        subject: "Single Validation",
+        questions: [question],
+      })
+
+      expect(result.success).toBe(false)
+
+      if (!result.success) {
+        expect(result.error.issues.map((issue) => issue.message)).toContain(
+          expectedMessage,
+        )
+      }
+    }
+  })
+
+  it("rejects invalid multi-choice questions with expected error keys", () => {
+    const baseMulti = {
+      type: QUESTION_TYPES.MULTI,
+      prompt: "Pick all that apply",
+      answers: ["A", "B", "C"],
+      solutions: [0, 2],
+      options: { scoringMode: SCORING_MODES.BALANCED },
+      cooldown: 5,
+      time: 20,
+    }
+
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ ...baseMulti, answers: ["Only one"] }, "errors:quizz.tooFewAnswers"],
+      [
+        { ...baseMulti, answers: ["A", "B", "C", "D", "E"] },
+        "errors:quizz.tooManyAnswers",
+      ],
+      [{ ...baseMulti, answers: ["", "B"] }, "errors:quizz.answerEmpty"],
+      [{ ...baseMulti, solutions: [] }, "errors:quizz.noSolution"],
+      [{ ...baseMulti, solutions: [0, 3] }, "errors:quizz.invalidSolution"],
+      [{ ...baseMulti, solutions: [1, 1] }, "errors:quizz.invalidSolution"],
+      [{ ...baseMulti, solutions: [-1] }, "errors:quizz.invalidSolution"],
+    ]
+
+    for (const [question, expectedMessage] of cases) {
+      const result = quizzValidator.safeParse({
+        subject: "Multi Validation",
+        questions: [question],
+      })
+
+      expect(result.success).toBe(false)
+
+      if (!result.success) {
+        expect(result.error.issues.map((issue) => issue.message)).toContain(
+          expectedMessage,
+        )
+      }
+    }
+
+    const badScoringMode = quizzValidator.safeParse({
+      subject: "Bad Scoring Mode",
+      questions: [{ ...baseMulti, options: { scoringMode: "unknown" } }],
+    })
+    expect(badScoringMode.success).toBe(false)
+  })
 })
 
 describe("clientEventValidators", () => {
@@ -161,6 +311,25 @@ describe("clientEventValidators", () => {
         },
       ],
       [
+        EVENTS.PLAYER.SUBMIT_ANSWER,
+        {
+          gameId: "game-1",
+          data: {
+            answerIds: [0, 2],
+          },
+        },
+      ],
+      [
+        EVENTS.PLAYER.SUBMIT_ANSWER,
+        {
+          gameId: "game-1",
+          data: {
+            submittedSentence: "Hello world",
+            submittedChunks: ["Hello", "world"],
+          },
+        },
+      ],
+      [
         EVENTS.PLAYER.PRACTICE_SUBMIT,
         {
           gameId: "game-1",
@@ -168,6 +337,16 @@ describe("clientEventValidators", () => {
             questionIndex: 0,
             submittedSentence: "Hello world",
             submittedChunks: ["Hello", "world"],
+          },
+        },
+      ],
+      [
+        EVENTS.PLAYER.PRACTICE_SUBMIT,
+        {
+          gameId: "game-1",
+          data: {
+            questionIndex: 1,
+            answerIds: [1],
           },
         },
       ],
@@ -193,6 +372,16 @@ describe("clientEventValidators", () => {
             questionIndex: 1,
             submittedSentence: "Hello world",
             submittedChunks: ["Hello", "world"],
+          },
+        },
+      ],
+      [
+        EVENTS.SPRINT.SUBMIT,
+        {
+          gameId: "game-1",
+          data: {
+            questionIndex: 2,
+            answerIds: [0, 3],
           },
         },
       ],
@@ -269,6 +458,19 @@ describe("clientEventValidators", () => {
         [EVENTS.PLAYER.LOGIN, null],
         [EVENTS.PLAYER.LOGIN, { gameId: "g1" }],
         [EVENTS.PLAYER.SUBMIT_SENTENCE, { gameId: "g1", data: null }],
+        [EVENTS.PLAYER.SUBMIT_ANSWER, { gameId: "g1", data: {} }],
+        [
+          EVENTS.PLAYER.SUBMIT_ANSWER,
+          { gameId: "g1", data: { answerIds: [] } },
+        ],
+        [
+          EVENTS.PLAYER.SUBMIT_ANSWER,
+          { gameId: "g1", data: { answerIds: [-1] } },
+        ],
+        [
+          EVENTS.PLAYER.SUBMIT_ANSWER,
+          { gameId: "g1", data: { answerIds: [0, 1, 2, 3, 4] } },
+        ],
         [
           EVENTS.PLAYER.PRACTICE_SUBMIT,
           {
@@ -280,10 +482,23 @@ describe("clientEventValidators", () => {
             },
           },
         ],
+        [
+          EVENTS.PLAYER.PRACTICE_SUBMIT,
+          {
+            gameId: "g1",
+            data: {
+              questionIndex: 0,
+            },
+          },
+        ],
         [EVENTS.MINIGAME.LIST, null],
         [EVENTS.MINIGAME.PLAYER_ACTION, { gameId: "g1", data: { type: "" } }],
         [EVENTS.MINIGAME.HOST_ACTION, null],
         [EVENTS.SPRINT.SUBMIT, { gameId: "g1" }],
+        [
+          EVENTS.SPRINT.SUBMIT,
+          { gameId: "g1", data: { questionIndex: 0, answerIds: [] } },
+        ],
         [EVENTS.SANDBOX.CREATE, null],
         [EVENTS.SANDBOX.CREATE, { minigameId: "" }],
         [EVENTS.SANDBOX.REMOVE_BOT, { sandboxId: "sb-1" }],

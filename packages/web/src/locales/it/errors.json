@@ -54,7 +54,9 @@
     "chunkEmpty": "Il frammento non può essere vuoto",
     "promptEmpty": "Il prompt non può essere vuoto",
     "sentenceEmpty": "La frase corretta non può essere vuota",
-    "tooFewChunks": "La domanda deve avere almeno 2 frammenti mischiati"
+    "tooFewChunks": "La domanda deve avere almeno 2 frammenti mischiati",
+    "noSolution": "È necessario selezionare almeno una risposta corretta",
+    "invalidSolution": "La risposta corretta selezionata non è valida"
   },
   "route": {
     "back": "Torna alla home",

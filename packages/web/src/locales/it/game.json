@@ -213,5 +213,15 @@
     "noneAccessory": "Nessuno",
     "done": "Fatto",
     "doneAndReady": "Fatto e pronto"
-  }
+  },
+  "confirm": "Conferma",
+  "selectAllThatApply": "Seleziona tutte le risposte valide",
+  "selectOneAnswer": "Seleziona una risposta",
+  "questionTypes": {
+    "sentence": "Costruzione della frase",
+    "single": "Scelta multipla",
+    "multi": "Selezione multipla"
+  },
+  "yourAnswer": "La tua risposta",
+  "correctAnswer": "Risposta corretta"
 }

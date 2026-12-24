@@ -1,4 +1,19 @@
-import type { Question, QuizzWithId } from "@razzia/common/types/game"
+import { QUESTION_TYPES, SCORING_MODES } from "@razzia/common/constants"
+import type {
+  BaseQuestion,
+  MultiChoiceQuestion,
+  Question,
+  QuestionType,
+  QuizzWithId,
+  SentenceQuestion,
+  SingleChoiceQuestion,
+} from "@razzia/common/types/game"
+import {
+  getQuestionType,
+  isChoiceQuestion,
+  isSentenceQuestion,
+  isSingleQuestion,
+} from "@razzia/common/utils/questions"
 import {
   deriveCorrectChunks,
   isValidChunksOrder,
@@ -16,6 +31,12 @@ export type QuestionWithId = Question & {
   id: string
 }
 
+export type QuestionPatch =
+  | Partial<BaseQuestion>
+  | Partial<Omit<SentenceQuestion, "type">>
+  | Partial<Omit<SingleChoiceQuestion, "type">>
+  | Partial<Omit<MultiChoiceQuestion, "type">>
+
 interface QuizzEditorContextType {
   quizzId: string | null
   subject: string
@@ -24,11 +45,12 @@ interface QuizzEditorContextType {
   currentIndex: number
   currentQuestion: QuestionWithId
   setCurrentIndex: (_index: number) => void
-  addQuestion: () => void
-  duplicateQuestion: (index: number) => void
+  addQuestion: (_type?: QuestionType) => void
+  changeQuestionType: (_index: number, _nextType: QuestionType) => void
+  duplicateQuestion: (_index: number) => void
   removeQuestion: (_index: number) => void
   reorderQuestions: (_from: number, _to: number) => void
-  updateQuestion: (_index: number, _updates: Partial<QuestionWithId>) => void
+  updateQuestion: (_index: number, _updates: QuestionPatch) => void
   setQuestions: (_questions: QuestionWithId[]) => void
   isDirty: boolean
   hasSaved: boolean
@@ -37,30 +59,118 @@ interface QuizzEditorContextType {
 
 const QuizzEditorContext = createContext<QuizzEditorContextType | null>(null)
 
-const defaultQuestion = (): QuestionWithId => ({
-  id: uuid(),
-  prompt: "",
-  scrambledChunks: ["", ""],
-  correctChunks: ["", ""],
-  correctSentence: "",
-  cooldown: 5,
-  time: 30,
-})
+const createDefaultQuestion = (
+  type: QuestionType = QUESTION_TYPES.SENTENCE,
+): QuestionWithId => {
+  const base = {
+    id: uuid(),
+    prompt: "",
+    cooldown: 5,
+    time: 30,
+  }
+
+  if (type === QUESTION_TYPES.SINGLE) {
+    return {
+      ...base,
+      type: QUESTION_TYPES.SINGLE,
+      answers: ["", "", "", ""],
+      solutions: [0],
+    }
+  }
+
+  if (type === QUESTION_TYPES.MULTI) {
+    return {
+      ...base,
+      type: QUESTION_TYPES.MULTI,
+      answers: ["", "", "", ""],
+      solutions: [0],
+      options: { scoringMode: SCORING_MODES.BALANCED },
+    }
+  }
+
+  return {
+    ...base,
+    type: QUESTION_TYPES.SENTENCE,
+    scrambledChunks: ["", ""],
+    correctChunks: ["", ""],
+    correctSentence: "",
+  }
+}
 
 const clampIndex = (index: number, array: unknown[]) =>
   Math.max(0, Math.min(index, array.length - 1))
 
 const toQuestionWithId = (q: Question): QuestionWithId => {
-  const correctChunks =
-    q.correctChunks.length === q.scrambledChunks.length &&
-    isValidChunksOrder(q.correctSentence, q.correctChunks)
-      ? q.correctChunks
-      : deriveCorrectChunks(q.correctSentence, q.scrambledChunks)
+  if (isSentenceQuestion(q)) {
+    const correctChunks =
+      q.correctChunks.length === q.scrambledChunks.length &&
+      isValidChunksOrder(q.correctSentence, q.correctChunks)
+        ? q.correctChunks
+        : deriveCorrectChunks(q.correctSentence, q.scrambledChunks)
+
+    return {
+      ...q,
+      id: uuid(),
+      type: QUESTION_TYPES.SENTENCE,
+      correctChunks,
+    }
+  }
+
+  if (isSingleQuestion(q)) {
+    return {
+      ...q,
+      id: uuid(),
+      type: QUESTION_TYPES.SINGLE,
+      answers: [...q.answers],
+      solutions: [...q.solutions],
+    }
+  }
 
   return {
     ...q,
     id: uuid(),
-    correctChunks,
+    type: QUESTION_TYPES.MULTI,
+    answers: [...q.answers],
+    solutions: [...q.solutions],
+    options: {
+      scoringMode: q.options?.scoringMode ?? SCORING_MODES.BALANCED,
+    },
+  }
+}
+
+const normalizeQuestion = (q: Question) => {
+  const base = {
+    type: getQuestionType(q),
+    prompt: q.prompt,
+    cooldown: q.cooldown,
+    time: q.time,
+    media: q.media,
+  }
+
+  if (isSentenceQuestion(q)) {
+    return {
+      ...base,
+      scrambledChunks: q.scrambledChunks,
+      correctChunks: q.correctChunks,
+      correctSentence: q.correctSentence,
+    }
+  }
+
+  if (isSingleQuestion(q)) {
+    return {
+      ...base,
+      answers: q.answers,
+      solutions: q.solutions,
+    }
+  }
+
+  return {
+    ...base,
+    answers: q.answers,
+    solutions: q.solutions,
+    options: {
+      scoringMode: q.options?.scoringMode ?? SCORING_MODES.BALANCED,
+    },
   }
 }
 
@@ -78,7 +188,7 @@ export const QuizzEditorProvider = ({
   const [questions, setQuestions] = useState<QuestionWithId[]>(
     initialData
       ? initialData.questions.map(toQuestionWithId)
-      : [defaultQuestion()],
+      : [createDefaultQuestion()],
   )
   const [currentIndex, setCurrentIndex] = useState(0)
   const currentQuestion = questions[clampIndex(currentIndex, questions)]
@@ -90,10 +200,11 @@ export const QuizzEditorProvider = ({
   }, [initialData])
 
   const initialNormalizedQuestions = useMemo(() => {
-    const sourceQuestions = initialData
+    const sourceQuestions: Question[] = initialData
       ? initialData.questions
       : [
           {
+            type: QUESTION_TYPES.SENTENCE,
             prompt: "",
             scrambledChunks: ["", ""],
             correctChunks: ["", ""],
@@ -103,15 +214,7 @@ export const QuizzEditorProvider = ({
           },
         ]
 
-    return sourceQuestions.map((q) => ({
-      prompt: q.prompt,
-      scrambledChunks: q.scrambledChunks,
-      correctChunks: q.correctChunks,
-      correctSentence: q.correctSentence,
-      cooldown: q.cooldown,
-      time: q.time,
-      media: q.media,
-    }))
+    return sourceQuestions.map(normalizeQuestion)
   }, [initialData])
 
   const isDirty = useMemo(() => {
@@ -119,19 +222,9 @@ export const QuizzEditorProvider = ({
     if (questions.length !== initialNormalizedQuestions.length) return true
 
     for (let i = 0; i < questions.length; i++) {
-      const q = questions[i]
-      const initQ = initialNormalizedQuestions[i]
-
       if (
-        q.prompt !== initQ.prompt ||
-        q.correctSentence !== initQ.correctSentence ||
-        q.cooldown !== initQ.cooldown ||
-        q.time !== initQ.time ||
-        JSON.stringify(q.scrambledChunks) !==
-          JSON.stringify(initQ.scrambledChunks) ||
-        JSON.stringify(q.correctChunks) !==
-          JSON.stringify(initQ.correctChunks) ||
-        JSON.stringify(q.media) !== JSON.stringify(initQ.media)
+        JSON.stringify(normalizeQuestion(questions[i])) !==
+        JSON.stringify(initialNormalizedQuestions[i])
       ) {
         return true
       }
@@ -140,9 +233,85 @@ export const QuizzEditorProvider = ({
     return false
   }, [subject, initialNormalizedSubject, questions, initialNormalizedQuestions])
 
-  const addQuestion = () => {
-    setQuestions((prev) => [...prev, defaultQuestion()])
-    setCurrentIndex(questions.length)
+  const addQuestion = (type?: QuestionType) => {
+    const active = questions[clampIndex(currentIndex, questions)]
+    const nextType =
+      type ?? (active ? getQuestionType(active) : QUESTION_TYPES.SENTENCE)
+    const nextIndex = questions.length
+
+    setQuestions((prev) => [...prev, createDefaultQuestion(nextType)])
+    setCurrentIndex(nextIndex)
+  }
+
+  const changeQuestionType = (index: number, nextType: QuestionType) => {
+    setQuestions((prev) =>
+      prev.map((q, i) => {
+        if (i !== index) return q
+        if (getQuestionType(q) === nextType) return q
+
+        const base = {
+          id: q.id,
+          prompt: q.prompt,
+          ...(q.media ? { media: q.media } : {}),
+          cooldown: q.cooldown,
+          time: q.time,
+        }
+
+        if (nextType === QUESTION_TYPES.SENTENCE) {
+          return {
+            ...base,
+            type: QUESTION_TYPES.SENTENCE,
+            scrambledChunks: ["", ""],
+            correctChunks: ["", ""],
+            correctSentence: "",
+          }
+        }
+
+        if (isChoiceQuestion(q)) {
+          const answers = [...q.answers]
+
+          if (nextType === QUESTION_TYPES.SINGLE) {
+            const firstSolution = q.solutions[0] ?? 0
+            const validSolution =
+              firstSolution >= 0 && firstSolution < answers.length
+                ? firstSolution
+                : 0
+
+            return {
+              ...base,
+              type: QUESTION_TYPES.SINGLE,
+              answers,
+              solutions: [validSolution],
+            }
+          }
+
+          return {
+            ...base,
+            type: QUESTION_TYPES.MULTI,
+            answers,
+            solutions: q.solutions.length > 0 ? [...q.solutions] : [0],
+            options: { scoringMode: SCORING_MODES.BALANCED },
+          }
+        }
+
+        if (nextType === QUESTION_TYPES.SINGLE) {
+          return {
+            ...base,
+            type: QUESTION_TYPES.SINGLE,
+            answers: ["", "", "", ""],
+            solutions: [0],
+          }
+        }
+
+        return {
+          ...base,
+          type: QUESTION_TYPES.MULTI,
+          answers: ["", "", "", ""],
+          solutions: [0],
+          options: { scoringMode: SCORING_MODES.BALANCED },
+        }
+      }),
+    )
   }
 
   const duplicateQuestion = (index: number) => {
@@ -183,17 +352,24 @@ export const QuizzEditorProvider = ({
     setCurrentIndex(to)
   }
 
-  const updateQuestion = (index: number, updates: Partial<QuestionWithId>) => {
+  const updateQuestion = (index: number, updates: QuestionPatch) => {
     setQuestions((prev) =>
       prev.map((q, i) => {
         if (i !== index) return q
 
-        const next = { ...q, ...updates }
+        const next = {
+          ...q,
+          ...updates,
+          type: getQuestionType(q),
+        } as QuestionWithId
 
-        // If the sentence or scrambled chunks changed, re-derive the correct order in the background
+        // If the sentence or scrambled chunks changed on a sentence question, re-derive the correct order
         if (
-          updates.correctSentence !== undefined ||
-          updates.scrambledChunks !== undefined
+          isSentenceQuestion(next) &&
+          (("correctSentence" in updates &&
+            updates.correctSentence !== undefined) ||
+            ("scrambledChunks" in updates &&
+              updates.scrambledChunks !== undefined))
         ) {
           next.correctChunks = deriveCorrectChunks(
             next.correctSentence,
@@ -217,6 +393,7 @@ export const QuizzEditorProvider = ({
         currentQuestion,
         setCurrentIndex,
         addQuestion,
+        changeQuestionType,
         duplicateQuestion,
         removeQuestion,
         reorderQuestions,

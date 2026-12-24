@@ -212,5 +212,15 @@
     "noneAccessory": "Keine",
     "done": "Fertig",
     "doneAndReady": "Fertig & Bereit"
-  }
+  },
+  "confirm": "Bestätigen",
+  "selectAllThatApply": "Alle zutreffenden Antworten auswählen",
+  "selectOneAnswer": "Eine Antwort auswählen",
+  "questionTypes": {
+    "sentence": "Satzbau",
+    "single": "Multiple Choice",
+    "multi": "Mehrfachauswahl"
+  },
+  "yourAnswer": "Deine Antwort",
+  "correctAnswer": "Richtige Antwort"
 }

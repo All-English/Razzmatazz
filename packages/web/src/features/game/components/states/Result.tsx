@@ -1,9 +1,11 @@
+import { QUESTION_TYPES } from "@razzia/common/constants"
 import type { CommonStatusDataMap } from "@razzia/common/types/game/status"
 import CircleCheck from "@razzia/web/features/game/components/icons/CircleCheck"
 import CircleXmark from "@razzia/web/features/game/components/icons/CircleXmark"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
-import { SFX } from "@razzia/web/features/game/utils/constants"
+import { ANSWERS_LABELS, SFX } from "@razzia/web/features/game/utils/constants"
 import clsx from "clsx"
+import { Check, X } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import useSound from "use-sound"
@@ -12,16 +14,26 @@ interface Props {
   data: CommonStatusDataMap["SHOW_RESULT"]
 }
 
+const formatChoiceText = (answers: string[], id: number) => {
+  const label = ANSWERS_LABELS[id] ?? String.fromCharCode(65 + id)
+  const text = answers[id]
+  return { label, text }
+}
+
 const Result = ({
   data: {
+    questionType = QUESTION_TYPES.SENTENCE,
     correct,
     message,
     points,
     myPoints,
     rank,
     aheadOfMe,
-    submittedChunks,
-    correctChunks,
+    submittedChunks = [],
+    correctChunks = [],
+    answers = [],
+    submittedAnswerIds = [],
+    correctAnswerIds = [],
   },
 }: Props) => {
   const player = usePlayerStore()
@@ -29,6 +41,9 @@ const Result = ({
 
   // rank === 0 signals practice mode — no leaderboard context applies
   const isPracticeMode = rank === 0
+  const isChoice =
+    questionType === QUESTION_TYPES.SINGLE ||
+    questionType === QUESTION_TYPES.MULTI
 
   const [sfxResults] = useSound(SFX.RESULTS_SOUND, {
     volume: 0.2,
@@ -56,19 +71,28 @@ const Result = ({
     // oxlint-disable-next-line
   }, [myPoints, correct, isPracticeMode])
 
+  const sortedSubmitted = [...new Set(submittedAnswerIds)].sort((a, b) => a - b)
+  const sortedCorrect = [...new Set(correctAnswerIds)].sort((a, b) => a - b)
+  const correctSet = new Set(sortedCorrect)
+  const submittedSet = new Set(sortedSubmitted)
+  const isMissingOrWrong =
+    !correct ||
+    sortedSubmitted.length !== sortedCorrect.length ||
+    sortedCorrect.some((id) => !submittedSet.has(id))
+
   return (
-    <section className="anim-show relative mx-auto flex w-full max-w-7xl flex-1 flex-col items-center justify-center">
+    <section className="anim-show relative mx-auto flex w-full max-w-7xl flex-1 flex-col items-center justify-center px-4">
       {correct ? (
         <CircleCheck className="aspect-square max-h-60 w-full text-emerald-400" />
       ) : (
         <CircleXmark className="aspect-square max-h-60 w-full text-red-500" />
       )}
-      <h2 className="mt-1 text-4xl font-bold text-white drop-shadow-lg">
+      <h2 className="mt-1 text-center text-4xl font-bold text-white drop-shadow-lg">
         {feedbackMessage}
       </h2>
 
-      {/* Submitted Chunks Feedback */}
-      {submittedChunks && submittedChunks.length > 0 && (
+      {/* Sentence Builder Feedback */}
+      {!isChoice && submittedChunks.length > 0 && (
         <div className="mt-8 mb-4 flex max-w-3xl flex-wrap justify-center gap-2 px-4">
           {submittedChunks.map((chunk, i) => {
             const isWrong = chunk !== correctChunks[i]
@@ -87,8 +111,82 @@ const Result = ({
         </div>
       )}
 
+      {/* Choice Question Feedback */}
+      {isChoice && (sortedSubmitted.length > 0 || sortedCorrect.length > 0) && (
+        <div className="mt-6 mb-4 flex w-full max-w-2xl flex-col gap-4 rounded-2xl border border-white/15 bg-black/35 p-4 shadow-xl backdrop-blur-md sm:p-5">
+          {sortedSubmitted.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-black tracking-widest text-white/60 uppercase">
+                {t("game:yourAnswer", "Your answer")}
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {sortedSubmitted.map((id) => {
+                  const isRight = correctSet.has(id)
+                  const { label, text } = formatChoiceText(answers, id)
+
+                  return (
+                    <div
+                      key={id}
+                      className={clsx(
+                        "inline-flex max-w-full items-center gap-2 rounded-xl border-b-4 border-black/20 px-3.5 py-2 text-base font-bold text-white shadow-lg sm:text-lg",
+                        isRight ? "bg-emerald-500" : "bg-rose-500",
+                      )}
+                    >
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded bg-black/25 text-xs font-black">
+                        {label}
+                      </span>
+                      {text !== undefined && (
+                        <span className="min-w-0 break-words">{text}</span>
+                      )}
+                      {isRight ? (
+                        <Check className="size-4 shrink-0 stroke-[3.5]" />
+                      ) : (
+                        <X className="size-4 shrink-0 stroke-[3.5]" />
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {isMissingOrWrong && sortedCorrect.length > 0 && (
+            <div
+              className={clsx(
+                "flex flex-col gap-2",
+                sortedSubmitted.length > 0 && "border-t border-white/10 pt-3",
+              )}
+            >
+              <span className="text-xs font-black tracking-widest text-emerald-300/90 uppercase">
+                {t("game:correctAnswer", "Correct answer")}
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {sortedCorrect.map((id) => {
+                  const { label, text } = formatChoiceText(answers, id)
+
+                  return (
+                    <div
+                      key={id}
+                      className="inline-flex max-w-full items-center gap-2 rounded-xl border-b-4 border-black/20 bg-emerald-500/90 px-3.5 py-2 text-base font-bold text-white shadow-lg ring-2 ring-emerald-300/70 sm:text-lg"
+                    >
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded bg-black/25 text-xs font-black">
+                        {label}
+                      </span>
+                      {text !== undefined && (
+                        <span className="min-w-0 break-words">{text}</span>
+                      )}
+                      <Check className="size-4 shrink-0 stroke-[3.5]" />
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {!isPracticeMode && (
-        <p className="mt-1 text-xl font-bold text-white drop-shadow-lg">
+        <p className="mt-1 text-center text-xl font-bold text-white drop-shadow-lg">
           {t("game:resultTop")}
           {t("game:rank", { count: rank, ordinal: true })}
           {aheadOfMe ? `${t("game:resultBehind")}${aheadOfMe}` : ""}

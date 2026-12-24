@@ -25,6 +25,7 @@ export const EVENTS = {
     RECONNECT: "player:reconnect",
     LEAVE: "player:leave",
     SUBMIT_SENTENCE: "player:submitSentence",
+    SUBMIT_ANSWER: "player:submitAnswer",
     PRACTICE_SUBMIT: "player:practiceSubmit",
     PRACTICE_RESTART: "player:practiceRestart",
     UPDATE_AVATAR: "player:updateAvatar",
@@ -121,6 +122,24 @@ export const EVENTS = {
 export const NO_TIME_LIMIT = -1
 export const PRACTICE_MODE_TIME = 9999
 
+export const QUESTION_TYPES = {
+  SENTENCE: "sentence",
+  SINGLE: "single",
+  MULTI: "multi",
+} as const
+
+export const SCORING_MODES = {
+  STRICT: "strict",
+  BALANCED: "balanced",
+  LENIENT: "lenient",
+} as const
+
+export const MIN_ANSWERS = 2
+
+export const MAX_ANSWERS = 4
+
+export const MAX_POINTS = 1000
+
 export const MEDIA_TYPES = {
   IMAGE: "image",
   VIDEO: "video",
@@ -131,6 +150,7 @@ export const EXAMPLE_QUIZZ = {
   subject: "ESL Sentence Builder - Example",
   questions: [
     {
+      type: QUESTION_TYPES.SENTENCE,
       prompt: "그것은 큰 가스 덩어리야.",
       scrambledChunks: ["of gas.", "It", "a big ball", "is"],
       correctChunks: ["It", "is", "a big ball", "of gas."],
@@ -139,6 +159,7 @@ export const EXAMPLE_QUIZZ = {
       time: 30,
     },
     {
+      type: QUESTION_TYPES.SENTENCE,
       prompt: "나는 학교에 갑니다.",
       scrambledChunks: ["go", "I", "school.", "to"],
       correctChunks: ["I", "go", "to", "school."],
@@ -147,6 +168,7 @@ export const EXAMPLE_QUIZZ = {
       time: 30,
     },
     {
+      type: QUESTION_TYPES.SENTENCE,
       prompt: "그녀는 빨간 사과를 좋아해요.",
       scrambledChunks: ["red apples.", "She", "likes"],
       correctChunks: ["She", "likes", "red apples."],

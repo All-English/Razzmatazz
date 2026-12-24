@@ -232,7 +232,7 @@ const Wait = ({ data: { text, correctSentences } }: Props) => {
                   : "translate-y-2 scale-95 opacity-0 blur-xs"
               }`}
             >
-              {correctSentences[currentSentenceIndex]}
+              {correctSentences[currentSentenceIndex % correctSentences.length]}
             </p>
           </div>
 
@@ -242,7 +242,7 @@ const Wait = ({ data: { text, correctSentences } }: Props) => {
               <span
                 key={index}
                 className={`h-1.5 rounded-full transition-all duration-300 ${
-                  index === currentSentenceIndex
+                  index === currentSentenceIndex % correctSentences.length
                     ? "bg-primary w-6"
                     : "w-1.5 bg-white/20"
                 }`}

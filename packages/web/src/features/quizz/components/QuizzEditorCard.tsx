@@ -1,10 +1,14 @@
-import { MEDIA_TYPES } from "@razzia/common/constants"
+import { MEDIA_TYPES, QUESTION_TYPES } from "@razzia/common/constants"
 import type { QuestionMedia } from "@razzia/common/types/game"
+import {
+  getQuestionType,
+  hasSentenceMismatch,
+  isChoiceQuestion,
+} from "@razzia/common/utils/questions"
 import AlertDialog from "@razzia/web/components/AlertDialog"
 import { type QuestionWithId } from "@razzia/web/features/quizz/contexts/quizz-editor-context"
-import { isDerivationSuccessful } from "@razzia/web/features/quizz/utils/chunks"
 import clsx from "clsx"
-import { AlertTriangle, Copy, Music, Trash2, Video } from "lucide-react"
+import { AlertTriangle, Check, Copy, Music, Trash2, Video } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { twMerge } from "tailwind-merge"
 
@@ -14,6 +18,18 @@ const CHUNK_MINI_COLORS = [
   "bg-[#3DBFA0]",
   "bg-[#CC79A7]",
 ]
+
+const TYPE_BADGE_STYLES = {
+  [QUESTION_TYPES.SENTENCE]: "bg-indigo-50 text-indigo-600",
+  [QUESTION_TYPES.SINGLE]: "bg-sky-50 text-sky-600",
+  [QUESTION_TYPES.MULTI]: "bg-emerald-50 text-emerald-700",
+} as const
+
+const TYPE_BADGE_LABEL_KEYS = {
+  [QUESTION_TYPES.SENTENCE]: "quizz:questionType.shortSentence",
+  [QUESTION_TYPES.SINGLE]: "quizz:questionType.shortSingle",
+  [QUESTION_TYPES.MULTI]: "quizz:questionType.shortMulti",
+} as const
 
 const SlideMedia = ({ media }: { media?: QuestionMedia }) => {
   if (media?.type === MEDIA_TYPES.IMAGE) {
@@ -53,9 +69,8 @@ const QuizzEditorCard = ({
   onDuplicate,
 }: Props) => {
   const { t } = useTranslation()
-  const isMismatched =
-    question.correctSentence.trim() !== "" &&
-    !isDerivationSuccessful(question.correctSentence, question.scrambledChunks)
+  const questionType = getQuestionType(question)
+  const isMismatched = hasSentenceMismatch(question)
 
   return (
     <div
@@ -73,28 +88,60 @@ const QuizzEditorCard = ({
     >
       <div className="absolute top-2 left-2 flex items-center gap-1">
         <span className="text-xs font-semibold text-gray-400">{index + 1}</span>
+        <span
+          className={clsx(
+            "rounded px-1.5 py-0.5 text-[10px] leading-none font-bold",
+            TYPE_BADGE_STYLES[questionType],
+          )}
+        >
+          {t(TYPE_BADGE_LABEL_KEYS[questionType])}
+        </span>
         {isMismatched && <AlertTriangle className="size-3.5 text-red-500" />}
       </div>
-      <p className="truncate text-center text-xs font-semibold text-gray-700">
+      <p className="mt-3 truncate text-center text-xs font-semibold text-gray-700">
         {question.prompt || t("quizz:noQuestionYet")}
       </p>
 
       <SlideMedia media={question.media} />
 
-      {/* Chunk count indicator */}
-      <div className="flex flex-wrap justify-center gap-1">
-        {question.scrambledChunks.slice(0, 4).map((_, i) => (
-          <div
-            key={i}
-            className={`h-3 flex-1 rounded-sm ${CHUNK_MINI_COLORS[i % CHUNK_MINI_COLORS.length]}`}
-          />
-        ))}
-        {question.scrambledChunks.length > 4 && (
-          <span className="text-[10px] text-gray-400">
-            +{question.scrambledChunks.length - 4}
-          </span>
-        )}
-      </div>
+      {/* Answer indicator */}
+      {isChoiceQuestion(question) ? (
+        <div className="grid grid-cols-2 gap-1">
+          {question.answers.map((_, i) => {
+            const isSolution = question.solutions.includes(i)
+
+            return (
+              <div
+                key={i}
+                className={clsx(
+                  "relative flex h-3.5 items-center justify-end rounded-sm px-1",
+                  CHUNK_MINI_COLORS[i % CHUNK_MINI_COLORS.length],
+                )}
+              >
+                {isSolution && (
+                  <span className="flex size-2.5 items-center justify-center rounded-full bg-emerald-500 text-white shadow-xs">
+                    <Check className="size-2 stroke-[4]" />
+                  </span>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      ) : (
+        <div className="flex flex-wrap justify-center gap-1">
+          {question.scrambledChunks.slice(0, 4).map((_, i) => (
+            <div
+              key={i}
+              className={`h-3 flex-1 rounded-sm ${CHUNK_MINI_COLORS[i % CHUNK_MINI_COLORS.length]}`}
+            />
+          ))}
+          {question.scrambledChunks.length > 4 && (
+            <span className="text-[10px] text-gray-400">
+              +{question.scrambledChunks.length - 4}
+            </span>
+          )}
+        </div>
+      )}
 
       <div className="absolute top-1.5 right-1.5 hidden gap-1 group-hover:flex">
         <button

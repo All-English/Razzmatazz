@@ -4,6 +4,8 @@ import type {
   Player,
   PracticeProgress,
   QuestionMedia,
+  QuestionOptions,
+  QuestionType,
   QuizPlayerStat,
   SessionAward,
 } from "@razzia/common/types/game"
@@ -30,31 +32,39 @@ export type Status = (typeof STATUS)[keyof typeof STATUS]
 export interface CommonStatusDataMap {
   SHOW_START: { time: number; subject: string }
   SHOW_QUESTION: {
+    questionType?: QuestionType
     prompt: string
-    scrambledChunks: string[]
+    scrambledChunks?: string[]
     media?: QuestionMedia
     cooldown: number
   }
   BUILD_SENTENCE: {
+    questionType?: QuestionType
     prompt: string
-    scrambledChunks: string[]
+    scrambledChunks?: string[]
+    correctChunks?: string[]
+    answers?: string[]
+    options?: QuestionOptions
     media?: QuestionMedia
     time: number
     totalPlayer: number
     questionIndex: number
-    correctChunks: string[]
     easyMode?: boolean
     sprintMode?: boolean
   }
   SHOW_RESULT: {
+    questionType?: QuestionType
     correct: boolean
     message: string
     points: number
     myPoints: number
     rank: number
     aheadOfMe: string | null
-    submittedChunks: string[]
-    correctChunks: string[]
+    submittedChunks?: string[]
+    correctChunks?: string[]
+    answers?: string[]
+    submittedAnswerIds?: number[]
+    correctAnswerIds?: number[]
   }
   WAIT: { text: string; correctSentences?: string[] }
   FINISHED: {
@@ -93,12 +103,16 @@ export interface CommonStatusDataMap {
 interface ManagerExtraStatus {
   SHOW_ROOM: { text: string; inviteCode?: string }
   SHOW_RESPONSES: {
+    questionType?: QuestionType
     prompt: string
-    correctSentence: string
-    scrambledChunks: string[]
     media?: QuestionMedia
     correctCount: number
     totalCount: number
+    correctSentence?: string
+    scrambledChunks?: string[]
+    answers?: string[]
+    solutions?: number[]
+    responses?: Record<number, number>
   }
   SHOW_LEADERBOARD: { oldLeaderboard: Player[]; leaderboard: Player[] }
   PRACTICE_PROGRESS: {

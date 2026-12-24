@@ -154,7 +154,7 @@ const QuizzEditorSidebar = () => {
       </DndContext>
 
       <Button
-        onClick={addQuestion}
+        onClick={() => addQuestion()}
         className="bg text-md mt-1 mb-8 flex items-center justify-center gap-1 bg-gray-200 text-gray-600"
       >
         <Plus className="size-6" />

@@ -56,5 +56,33 @@
   "storyImportPlaceholder": "Il était une fois, un petit oiseau...",
   "storyImportTitle": "Importation de texte",
   "titleQuizzPlaceholder": "Titre du quiz...",
-  "unsavedChangesConfirm": "Vous avez des modifications non enregistrées. Êtes-vous sûr de vouloir quitter ?"
+  "unsavedChangesConfirm": "Vous avez des modifications non enregistrées. Êtes-vous sûr de vouloir quitter ?",
+  "questionType": {
+    "label": "Type de question",
+    "sentence": "Construction de phrase",
+    "single": "Choix multiple",
+    "multi": "Sélection multiple",
+    "shortSentence": "Phrase",
+    "shortSingle": "QCM",
+    "shortMulti": "Multi"
+  },
+  "scoringMode": {
+    "label": "Mode de notation",
+    "strict": "Strict",
+    "strictHint": "Points complets uniquement si toutes les bonnes réponses et aucune mauvaise réponse ne sont sélectionnées.",
+    "balanced": "Équilibré",
+    "balancedHint": "Points partiels pour les bons choix, moins les mauvais choix.",
+    "lenient": "Indulgent",
+    "lenientHint": "Points partiels pour chaque bon choix, sans pénalité pour les mauvais choix."
+  },
+  "choice": {
+    "answersLabel": "Choix de réponse",
+    "answerPlaceholder": "Réponse {{label}}",
+    "markCorrect": "Marquer comme correcte",
+    "selectOneHint": "Sélectionnez la seule bonne réponse.",
+    "selectMultipleHint": "Sélectionnez une ou plusieurs bonnes réponses.",
+    "noSolutionWarning": "Sélectionnez au moins une bonne réponse.",
+    "addChoice": "Ajouter un choix",
+    "removeChoice": "Supprimer un choix"
+  }
 }

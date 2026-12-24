@@ -1,3 +1,5 @@
+import { isChoiceQuestion } from "@razzia/common/utils/questions"
+import ChoiceAnswersEditor from "@razzia/web/features/quizz/components/QuestionEditor/ChoiceAnswersEditor"
 import { useQuizzEditor } from "@razzia/web/features/quizz/contexts/quizz-editor-context"
 import {
   autoGenerateChunks,
@@ -21,6 +23,10 @@ const CHUNK_COLORS = [
 const QuestionEditorAnswers = () => {
   const { currentQuestion, currentIndex, updateQuestion } = useQuizzEditor()
   const { t } = useTranslation()
+
+  if (isChoiceQuestion(currentQuestion)) {
+    return <ChoiceAnswersEditor question={currentQuestion} />
+  }
 
   const handleChangeCorrectSentence = (e: ChangeEvent<HTMLInputElement>) => {
     updateQuestion(currentIndex, { correctSentence: e.target.value })
