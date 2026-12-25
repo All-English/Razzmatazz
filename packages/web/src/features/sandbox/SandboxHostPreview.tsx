@@ -8,9 +8,20 @@ import AwardBadgeIcon from "@razzia/web/components/AwardBadgeIcon"
 import AwardCeremony from "@razzia/web/features/game/components/states/AwardCeremony"
 import clsx from "clsx"
 import { Monitor, Play, Trophy } from "lucide-react"
+import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { SandboxErrorBoundary } from "./SandboxErrorBoundary"
 import { getTeamBadgeClass } from "./teamBadge"
+
+const ProjectorPreviewFrame = ({ children }: { children: ReactNode }) => (
+  <div className="flex min-h-0 flex-1 items-center justify-center lg:[container-type:size]">
+    <div className="relative flex aspect-video w-full flex-col overflow-hidden rounded-2xl border-2 border-zinc-700/90 bg-zinc-950 p-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.6)] ring-1 ring-white/10 lg:aspect-auto lg:h-[min(100cqh,calc(100cqw*9/16))] lg:w-[min(100cqw,calc(100cqh*16/9))]">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-white/10 bg-zinc-900">
+        {children}
+      </div>
+    </div>
+  </div>
+)
 
 interface SandboxHostPreviewProps {
   manifest: MinigameManifest | null
@@ -141,16 +152,42 @@ export const SandboxHostPreview = ({
         }
 
         return (
+          <ProjectorPreviewFrame>
+            <SandboxErrorBoundary
+              key={resetKey}
+              viewLabel={`${manifest.name} · PracticeHostView`}
+              errorTitle={t(
+                "manager:sandbox.pluginCrashTitle",
+                "Mini-game view crashed",
+              )}
+              retryLabel={t("manager:sandbox.retryRender", "Retry Render")}
+            >
+              <PracticeView
+                players={players}
+                roundNumber={state.roundNumber}
+                timeLeft={null}
+                sendAction={onHostAction}
+                onEvent={onEvent}
+              />
+            </SandboxErrorBoundary>
+          </ProjectorPreviewFrame>
+        )
+      }
+
+      const { HostView } = plugin
+
+      return (
+        <ProjectorPreviewFrame>
           <SandboxErrorBoundary
             key={resetKey}
-            viewLabel={`${manifest.name} · PracticeHostView`}
+            viewLabel={`${manifest.name} · HostView`}
             errorTitle={t(
               "manager:sandbox.pluginCrashTitle",
               "Mini-game view crashed",
             )}
             retryLabel={t("manager:sandbox.retryRender", "Retry Render")}
           >
-            <PracticeView
+            <HostView
               players={players}
               roundNumber={state.roundNumber}
               timeLeft={null}
@@ -158,29 +195,7 @@ export const SandboxHostPreview = ({
               onEvent={onEvent}
             />
           </SandboxErrorBoundary>
-        )
-      }
-
-      const { HostView } = plugin
-
-      return (
-        <SandboxErrorBoundary
-          key={resetKey}
-          viewLabel={`${manifest.name} · HostView`}
-          errorTitle={t(
-            "manager:sandbox.pluginCrashTitle",
-            "Mini-game view crashed",
-          )}
-          retryLabel={t("manager:sandbox.retryRender", "Retry Render")}
-        >
-          <HostView
-            players={players}
-            roundNumber={state.roundNumber}
-            timeLeft={null}
-            sendAction={onHostAction}
-            onEvent={onEvent}
-          />
-        </SandboxErrorBoundary>
+        </ProjectorPreviewFrame>
       )
     }
 
@@ -359,17 +374,27 @@ export const SandboxHostPreview = ({
               : t("manager:sandbox.hostHeader", "Host Projector Preview")}
           </h2>
         </div>
-        {state && (
-          <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-zinc-300 tabular-nums">
-            {t("manager:sandbox.playersConnected", {
-              defaultValue: "{{count}} connected",
-              count: players.length,
-            })}
+        <div className="flex items-center gap-1.5">
+          <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[10px] font-semibold text-zinc-400">
+            16:9
           </span>
-        )}
+          {state && (
+            <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-zinc-300 tabular-nums">
+              {t("manager:sandbox.playersConnected", {
+                defaultValue: "{{count}} connected",
+                count: players.length,
+              })}
+            </span>
+          )}
+        </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div
+        className={clsx(
+          "flex min-h-0 flex-1 flex-col",
+          phase === "active" ? "overflow-hidden" : "overflow-y-auto",
+        )}
+      >
         {renderContent()}
       </div>
     </section>

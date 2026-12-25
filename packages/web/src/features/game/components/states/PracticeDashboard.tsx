@@ -236,18 +236,9 @@ const PracticeDashboard = ({
     const { PracticeHostView: ActivePracticeHostView } = practicePlugin
 
     return (
-      <section className="relative mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-start gap-5 px-4 py-6">
-        <div className="flex w-full flex-col items-center gap-1 text-center">
-          <h1 className="text-3xl font-black text-white drop-shadow-md md:text-4xl">
-            {subject}
-          </h1>
-          <p className="text-sm font-semibold text-white/75">
-            {practicePlugin.manifest.icon} {practicePlugin.manifest.name}
-          </p>
-        </div>
-
+      <section className="fixed inset-0 z-10 h-dvh w-screen overflow-hidden">
         {/* Live Practice Projector Game */}
-        <div className="w-full flex-1">
+        <div className="flex h-full w-full flex-col">
           <MinigameErrorBoundary
             minigameName={practicePlugin.manifest.name}
             resetKey={practicePlugin.manifest.id}
@@ -262,34 +253,38 @@ const PracticeDashboard = ({
           </MinigameErrorBoundary>
         </div>
 
-        {isTimeUp && (
-          <div className="w-full rounded-2xl border border-amber-300/40 bg-amber-500/25 px-6 py-3 text-center backdrop-blur-sm">
-            <p className="text-lg font-bold text-amber-100 md:text-xl">
-              ⏱{" "}
-              {t(
-                "game:practiceTimeUpBanner",
-                "Time's up! Students can finish their current round, or head back to the lobby anytime.",
-              )}
-            </p>
-          </div>
-        )}
+        {(isTimeUp || allComplete) && (
+          <div className="pointer-events-none fixed inset-x-0 bottom-20 z-30 flex flex-col items-center gap-2 px-4">
+            {isTimeUp && (
+              <div className="rounded-2xl border border-amber-300/40 bg-amber-500/35 px-6 py-2.5 text-center shadow-xl backdrop-blur-md">
+                <p className="text-base font-bold text-amber-50 md:text-lg">
+                  ⏱{" "}
+                  {t(
+                    "game:practiceTimeUpBanner",
+                    "Time's up! Students can finish their current round, or head back to the lobby anytime.",
+                  )}
+                </p>
+              </div>
+            )}
 
-        {allComplete && (
-          <div className="w-full rounded-2xl bg-emerald-500/30 px-6 py-3 text-center backdrop-blur-sm">
-            <p className="text-xl font-bold text-white">
-              🎉 {t("game:allStudentsComplete")}
-            </p>
+            {allComplete && (
+              <div className="rounded-2xl border border-emerald-300/40 bg-emerald-500/35 px-6 py-2.5 text-center shadow-xl backdrop-blur-md">
+                <p className="text-lg font-bold text-white">
+                  🎉 {t("game:allStudentsComplete")}
+                </p>
+              </div>
+            )}
           </div>
         )}
 
         {/* Controls alongside Back to Lobby */}
-        <div className="flex w-full flex-wrap items-center justify-center gap-3 pb-2">
+        <div className="fixed bottom-4 left-4 z-30 flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => setDrawerOpen((prev) => !prev)}
-            className="flex cursor-pointer items-center gap-2 rounded-2xl border border-white/20 bg-white/15 px-6 py-3 text-base font-black text-white shadow-lg backdrop-blur-md transition-all hover:bg-white/25 active:scale-95"
+            className="flex cursor-pointer items-center gap-2 rounded-2xl border border-white/20 bg-slate-950/75 px-5 py-2.5 text-sm font-black text-white shadow-lg backdrop-blur-md transition-all hover:bg-slate-900/90 active:scale-95"
           >
-            <ListFilter className="size-5" />
+            <ListFilter className="size-4" />
             <span>
               {drawerOpen
                 ? t("game:hideProgressList", "Hide Progress")
@@ -300,10 +295,10 @@ const PracticeDashboard = ({
           <button
             type="button"
             onClick={handleBackToLobby}
-            className={`cursor-pointer rounded-2xl border px-8 py-3 text-base font-black shadow-lg transition-all active:scale-95 ${
+            className={`cursor-pointer rounded-2xl border px-6 py-2.5 text-sm font-black shadow-lg backdrop-blur-md transition-all active:scale-95 ${
               allComplete || isTimeUp
-                ? "border-white/30 bg-white text-black hover:bg-gray-100"
-                : "border-white/20 bg-white/10 text-white hover:bg-white/20"
+                ? "border-white/40 bg-white/95 text-black hover:bg-white"
+                : "border-white/20 bg-slate-950/75 text-white hover:bg-slate-900/90"
             }`}
           >
             🏠 {t("game:backToLobby")}

@@ -287,20 +287,111 @@ const emitHeadOffer = (
   ctx.emitToPlayer(player.id, "offer", payload)
 }
 
-const computeSpawnPlacement = (
+const FLOOR_BUCKETS = 8
+const CANDIDATES_PER_BUCKET = 3
+
+const rand = (min: number, max: number): number =>
+  min + Math.random() * (max - min)
+
+const isStationaryFloorItem = (itemId: AquariumItemId): boolean => {
+  const catalog = getAquariumItem(itemId)
+
+  return (
+    catalog !== undefined &&
+    (catalog.category === "decor" || catalog.motion === "chest")
+  )
+}
+
+const getMinWeightedFloorDistance = (
+  x: number,
+  z: number,
+  floorItems: readonly AquariumTankItem[],
+): number => {
+  let minDistance = Number.POSITIVE_INFINITY
+
+  for (const other of floorItems) {
+    const dist = Math.hypot((x - other.x) * 1.8, (z - other.z) * 0.7)
+
+    if (dist < minDistance) {
+      minDistance = dist
+    }
+  }
+
+  return minDistance
+}
+
+const pickBestFloorSpot = (
+  item: AquariumCatalogItem,
+  existingItems: readonly AquariumTankItem[],
+): { x: number; z: number } => {
+  const marginX = clamp(0.08 + item.sizeFactor * 0.06, 0.1, 0.18)
+  const minX = marginX
+  const maxX = 1 - marginX
+  const minZ = item.id === "kelp" ? 0.18 : 0.22
+  const maxZ = item.id === "kelp" ? 0.54 : 0.86
+  const floorItems = existingItems.filter((entry) =>
+    isStationaryFloorItem(entry.itemId),
+  )
+
+  if (floorItems.length === 0) {
+    return {
+      x: rand(minX, maxX),
+      z: rand(minZ, maxZ),
+    }
+  }
+
+  const bucketWidth = (maxX - minX) / FLOOR_BUCKETS
+  let bestSpot = {
+    x: rand(minX, maxX),
+    z: rand(minZ, maxZ),
+  }
+  let bestDistance = -1
+
+  // Sample across equal horizontal slices so empty sandbed stretches are always considered.
+  for (let bucket = 0; bucket < FLOOR_BUCKETS; bucket += 1) {
+    const sliceStart = minX + bucket * bucketWidth
+    const sliceEnd = sliceStart + bucketWidth
+
+    for (let sample = 0; sample < CANDIDATES_PER_BUCKET; sample += 1) {
+      const cx = rand(sliceStart, sliceEnd)
+      const cz = rand(minZ, maxZ)
+      const minDistance = getMinWeightedFloorDistance(cx, cz, floorItems)
+
+      if (minDistance > bestDistance) {
+        bestDistance = minDistance
+        bestSpot = { x: cx, z: cz }
+      }
+    }
+  }
+
+  return bestSpot
+}
+
+export const computeSpawnPlacement = (
   item: AquariumCatalogItem,
   waterLevel: number,
   existingItems: readonly AquariumTankItem[],
 ): { x: number; y: number; z: number; scale: number; phase: number } => {
-  const rand = (min: number, max: number): number =>
-    min + Math.random() * (max - min)
+  const phase = rand(0, Math.PI * 2)
+
+  if (item.category === "decor" || item.motion === "chest") {
+    const spot = pickBestFloorSpot(item, existingItems)
+
+    return {
+      x: spot.x,
+      y: 0,
+      z: spot.z,
+      scale: rand(0.9, 1.12),
+      phase,
+    }
+  }
 
   let x = rand(0.14, 0.86)
   const lastSameCategory = [...existingItems]
     .reverse()
     .find((entry) => entry.category === item.category)
 
-  // Nudge away from the previous spawn so additions spread visually across the tank.
+  // Nudge away from the previous spawn so swimmers spread visually across the tank.
   if (
     lastSameCategory !== undefined &&
     Math.abs(lastSameCategory.x - x) < 0.14
@@ -312,17 +403,11 @@ const computeSpawnPlacement = (
     )
   }
 
-  const phase = rand(0, Math.PI * 2)
-
-  if (
-    item.category === "decor" ||
-    item.motion === "chest" ||
-    item.motion === "crawl"
-  ) {
+  if (item.motion === "crawl") {
     return {
       x,
       y: 0,
-      z: rand(0.2, 0.84),
+      z: rand(0.24, 0.84),
       scale: rand(0.9, 1.12),
       phase,
     }

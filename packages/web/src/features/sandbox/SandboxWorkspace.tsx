@@ -300,7 +300,7 @@ export const SandboxWorkspace = () => {
           onHostAction={handleHostAction}
         />
 
-        <main className="grid min-h-0 flex-1 gap-4 overflow-y-auto bg-[radial-gradient(circle_at_top,_rgba(255,153,0,0.08),_transparent_50%)] p-4 lg:grid-cols-2 lg:overflow-hidden">
+        <main className="grid min-h-0 flex-1 gap-4 overflow-y-auto bg-[radial-gradient(circle_at_top,_rgba(255,153,0,0.08),_transparent_50%)] p-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:overflow-hidden">
           <SandboxHostPreview
             manifest={selectedManifest}
             plugin={selectedPlugin}

@@ -304,8 +304,8 @@ const GameWrapper = ({
         ) : (
           <>
             {!isMobileMinigameActive && (
-              <div className="flex w-full justify-between p-4">
-                <div className="flex gap-2">
+              <div className="pointer-events-none relative z-20 flex w-full justify-between p-4">
+                <div className="pointer-events-auto flex gap-2">
                   {questionStates &&
                     statusName !== STATUS.SHOW_ROOM &&
                     statusName !== STATUS.WAIT &&
@@ -391,7 +391,7 @@ const GameWrapper = ({
                   )}
                 </div>
 
-                <div className="flex gap-2">
+                <div className="pointer-events-auto flex gap-2">
                   {manager && next && (
                     <Button
                       className={clsx(
@@ -420,7 +420,7 @@ const GameWrapper = ({
                 {manager && onBack && (
                   <Button
                     onClick={onBack}
-                    className="bg-white px-4 text-black shadow-md hover:bg-gray-200"
+                    className="pointer-events-auto bg-white px-4 text-black shadow-md hover:bg-gray-200"
                   >
                     {t("common:exit")}
                   </Button>

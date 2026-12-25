@@ -66,7 +66,7 @@ export const AQUARIUM_CATALOG: readonly AquariumCatalogItem[] = [
     motion: "static",
     image: "/images/class-aquarium/coral.png",
     tagline: "Bright branching coral for a lively reef",
-    sizeFactor: 0.92,
+    sizeFactor: 0.62,
     accent: "#fb7185",
   },
   {
@@ -76,7 +76,7 @@ export const AQUARIUM_CATALOG: readonly AquariumCatalogItem[] = [
     motion: "sway",
     image: "/images/class-aquarium/anemone.png",
     tagline: "Waving neon petals that glow in the current",
-    sizeFactor: 0.85,
+    sizeFactor: 0.56,
     accent: "#e879f9",
   },
   {
@@ -96,7 +96,7 @@ export const AQUARIUM_CATALOG: readonly AquariumCatalogItem[] = [
     motion: "clam",
     image: "/images/class-aquarium/pearl-clam.png",
     tagline: "Hides a shimmering pearl and puffs bubbles",
-    sizeFactor: 0.82,
+    sizeFactor: 0.5,
     accent: "#fde68a",
   },
   {
@@ -216,7 +216,7 @@ export const AQUARIUM_CATALOG: readonly AquariumCatalogItem[] = [
     motion: "chest",
     image: "/images/class-aquarium/treasure-chest.png",
     tagline: "Sunken golden chest that releases bubble streams",
-    sizeFactor: 1.05,
+    sizeFactor: 1.18,
     accent: "#f59e0b",
   },
 ] as const

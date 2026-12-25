@@ -8,12 +8,14 @@ import { AQUARIUM_BADGE_PATHS, getAquariumItem } from "./catalog"
 import {
   BIG_CAP,
   classAquariumServerPlugin,
+  computeSpawnPlacement,
   computeWaterDelta,
   DECOR_CAP,
   PROTECTED_NEWEST_SMALL,
   SHARK_PATROL_DURATION_MS,
   SMALL_CAP,
   type AquariumOfferPayload,
+  type AquariumTankItem,
   type ClassAquariumSession,
   type ClassAquariumStateSnapshot,
 } from "./server"
@@ -677,6 +679,79 @@ describe("classAquariumServerPlugin", () => {
     expect(harness.ctx.sessionState.items.map((item) => item.id)).toEqual([
       "manual-small-2",
     ])
+  })
+
+  it("spreads stationary floor items across the sandbed including treasure chests", () => {
+    const itemIds = [
+      "kelp",
+      "coral",
+      "anemone",
+      "rock-arch",
+      "pearl-clam",
+      "treasure-chest",
+    ] as const
+    const placed: AquariumTankItem[] = []
+
+    for (let index = 0; index < itemIds.length; index += 1) {
+      const id = itemIds[index]
+      const catalog = getAquariumItem(id)
+
+      expect(catalog).toBeDefined()
+
+      if (catalog === undefined) {
+        throw new Error(`Missing catalog item ${id}`)
+      }
+
+      const placement = computeSpawnPlacement(catalog, 1, placed)
+
+      placed.push({
+        id: `floor-${index}`,
+        itemId: catalog.id,
+        category: catalog.category,
+        x: placement.x,
+        y: placement.y,
+        z: placement.z,
+        scale: placement.scale,
+        phase: placement.phase,
+        addedAt: index + 1,
+        addedBy: { clientId: "c1", username: "Maya" },
+      })
+    }
+
+    for (const item of placed) {
+      expect(item.y).toBe(0)
+      expect(item.x).toBeGreaterThanOrEqual(0.08)
+      expect(item.x).toBeLessThanOrEqual(0.92)
+    }
+
+    const kelp = placed.find((item) => item.itemId === "kelp")
+
+    expect(kelp).toBeDefined()
+    expect(kelp?.z).toBeGreaterThanOrEqual(0.18)
+    expect(kelp?.z).toBeLessThanOrEqual(0.54)
+
+    const rockArch = placed.find((item) => item.itemId === "rock-arch")
+    const treasureChest = placed.find((item) => item.itemId === "treasure-chest")
+
+    expect(rockArch).toBeDefined()
+    expect(rockArch?.x).toBeGreaterThanOrEqual(0.14)
+    expect(rockArch?.x).toBeLessThanOrEqual(0.86)
+    expect(treasureChest).toBeDefined()
+    expect(treasureChest?.x).toBeGreaterThanOrEqual(0.14)
+    expect(treasureChest?.x).toBeLessThanOrEqual(0.86)
+
+    for (let i = 0; i < placed.length; i += 1) {
+      for (let j = i + 1; j < placed.length; j += 1) {
+        const a = placed[i]
+        const b = placed[j]
+        const weightedDist = Math.hypot((a.x - b.x) * 1.8, (a.z - b.z) * 0.7)
+
+        expect(weightedDist).toBeGreaterThanOrEqual(0.18)
+      }
+    }
+
+    expect(placed.some((item) => item.x < 0.35)).toBe(true)
+    expect(placed.some((item) => item.x > 0.65)).toBe(true)
   })
 
   it("builds multi-winner session awards with ties and Ocean Guardian at 100% water", () => {

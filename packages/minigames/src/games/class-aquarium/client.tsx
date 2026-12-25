@@ -527,11 +527,11 @@ const createInitialSimulation = (): TankSimulation => ({
   decor: new Map(),
   creatures: new Map(),
   splashes: [],
-  bubbles: Array.from({ length: 34 }, () => ({
+  bubbles: Array.from({ length: 8 }, () => ({
     x: rand(0.08, 0.92),
     y: rand(0, 1),
     z: rand(0.15, 0.9),
-    radius: rand(2.2, 6.0),
+    radius: rand(1.8, 4.0),
     speed: rand(0.07, 0.18),
     wobble: rand(0, Math.PI * 2),
     ephemeral: false,
@@ -574,13 +574,13 @@ const triggerTankSplash = (
     sim.splashes.shift()
   }
 
-  for (let count = 0; count < 6; count += 1) {
-    if (sim.bubbles.length < 95) {
+  for (let count = 0; count < 3; count += 1) {
+    if (sim.bubbles.length < 36) {
       sim.bubbles.push({
         x: clamp(xNorm + rand(-0.06, 0.06), 0.06, 0.94),
         y: Math.max(0.04, sim.water - rand(0.02, 0.22)),
         z: rand(0.25, 0.78),
-        radius: rand(2.4, 5.4),
+        radius: rand(1.8, 3.8),
         speed: rand(0.14, 0.28),
         wobble: rand(0, Math.PI * 2),
         ephemeral: true,
@@ -595,7 +595,7 @@ const spawnBubbleBurst = (
   count: number,
 ): void => {
   for (let index = 0; index < count; index += 1) {
-    if (sim.bubbles.length >= 110) {
+    if (sim.bubbles.length >= 40) {
       break
     }
 
@@ -603,7 +603,7 @@ const spawnBubbleBurst = (
       x: clamp(origin.x + rand(-0.05, 0.05), 0.06, 0.94),
       y: clamp(origin.y + rand(-0.03, 0.04), 0.03, Math.max(0.08, sim.water)),
       z: clamp(origin.z + rand(-0.08, 0.08), 0.14, 0.9),
-      radius: rand(2.5, 6.8),
+      radius: rand(1.8, 4.2),
       speed: rand(0.12, 0.26),
       wobble: rand(0, Math.PI * 2),
       ephemeral: true,
@@ -715,10 +715,10 @@ const computeTankGeometry = (
   time: number,
 ): TankGeometry => {
   const pxShift = Math.sin(time * 0.42) * width * 0.014
-  const fl = width * 0.055
-  const fr = width * 0.945
-  const ft = height * 0.12
-  const fb = height * 0.88
+  const fl = width * 0.015
+  const fr = width * 0.985
+  const ft = Math.max(16, height * 0.025)
+  const fb = height - Math.max(14, height * 0.03)
 
   return {
     width,
@@ -729,10 +729,10 @@ const computeTankGeometry = (
     fb,
     fw: fr - fl,
     fh: fb - ft,
-    bl: width * 0.125 - pxShift,
-    br: width * 0.875 - pxShift,
-    bt: height * 0.185,
-    bb: height * 0.77,
+    bl: width * 0.075 - pxShift,
+    br: width * 0.925 - pxShift,
+    bt: Math.max(ft + 24, height * 0.095),
+    bb: Math.min(fb - 36, height * 0.845),
     pxShift,
   }
 }
@@ -972,7 +972,7 @@ const stepSharkPatrol = (sim: TankSimulation, dt: number): void => {
       shark.gulpedIds.add(targetId)
       shark.chompPulse = 1
       target.gulped = true
-      spawnBubbleBurst(sim, { x: target.x, y: target.y, z: target.z }, 10)
+      spawnBubbleBurst(sim, { x: target.x, y: target.y, z: target.z }, 5)
       triggerTankSplash(sim, clamp(target.x, 0.1, 0.9), 0.45)
     }
 
@@ -1017,11 +1017,11 @@ const stepSimulation = (sim: TankSimulation, dt: number): void => {
 
       if (decor.bubbleCooldown <= 0) {
         decor.bubbleCooldown =
-          decor.motion === "chest" ? rand(1.4, 2.8) : rand(2.6, 4.6)
+          decor.motion === "chest" ? rand(2.8, 4.8) : rand(4.5, 7.5)
         spawnBubbleBurst(
           sim,
           { x: decor.x, y: 0.06, z: decor.z },
-          decor.motion === "chest" ? 5 : 3,
+          2,
         )
       }
     }
@@ -1036,14 +1036,14 @@ const stepSimulation = (sim: TankSimulation, dt: number): void => {
   stepSharkPatrol(sim, dt)
 
   // Spawn steady dual corner aerator bubbles once the tank is full.
-  if (sim.water >= 0.99 && Math.random() < dt * 11 && sim.bubbles.length < 105) {
+  if (sim.water >= 0.99 && Math.random() < dt * 3 && sim.bubbles.length < 38) {
     const leftSide = Math.random() < 0.5
 
     sim.bubbles.push({
       x: leftSide ? rand(0.08, 0.12) : rand(0.88, 0.92),
       y: 0.02,
       z: rand(0.22, 0.36),
-      radius: rand(2.0, 4.6),
+      radius: rand(1.6, 3.4),
       speed: rand(0.14, 0.24),
       wobble: rand(0, Math.PI * 2),
       ephemeral: true,
@@ -1258,6 +1258,24 @@ const drawRoomAndTankBack = (
   ctx.lineTo(fr, fb)
   ctx.closePath()
   ctx.fill()
+
+  ctx.strokeStyle = "rgba(186, 238, 255, 0.22)"
+  ctx.lineWidth = 1.4
+  ctx.beginPath()
+  ctx.moveTo(bl, bt)
+  ctx.lineTo(br, bt)
+  ctx.lineTo(br, bb)
+  ctx.lineTo(bl, bb)
+  ctx.closePath()
+  ctx.moveTo(fl, ft)
+  ctx.lineTo(bl, bt)
+  ctx.moveTo(fr, ft)
+  ctx.lineTo(br, bt)
+  ctx.moveTo(fl, fb)
+  ctx.lineTo(bl, bb)
+  ctx.moveTo(fr, fb)
+  ctx.lineTo(br, bb)
+  ctx.stroke()
 }
 
 const drawWaterVolumeAndRays = (
@@ -1491,6 +1509,11 @@ const drawDepthSortedEntities = (
 
   drawList.sort((left, right) => left.z - right.z)
 
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(geom.fl + 2, geom.ft + 2, geom.fw - 4, geom.fh - 4)
+  ctx.clip()
+
   for (const entry of drawList) {
     if (entry.kind === "decor") {
       const decor = entry.actor
@@ -1509,6 +1532,22 @@ const drawDepthSortedEntities = (
         decor.scale *
         decor.pop *
         crowdScale
+      const ratio =
+        img?.complete && img.naturalWidth > 0
+          ? img.naturalWidth / img.naturalHeight
+          : 1
+      const dw = baseH * ratio
+      const dh = baseH
+      const leftWall = lerp(geom.bl, geom.fl, decor.z)
+      const rightWall = lerp(geom.br, geom.fr, decor.z)
+      const wallInset = 8
+      const halfW = dw / 2
+      const minCenterX = leftWall + halfW + wallInset
+      const maxCenterX = rightWall - halfW - wallInset
+      const centerX =
+        minCenterX <= maxCenterX
+          ? clamp(pt.x, minCenterX, maxCenterX)
+          : (leftWall + rightWall) / 2
 
       // Bioluminescent glow around corals and anemones as reefOvercharge grows.
       if (
@@ -1518,10 +1557,10 @@ const drawDepthSortedEntities = (
         const pulse = 0.78 + Math.sin(sim.time * 2.6 + decor.phase) * 0.22
         const auraRadius = baseH * 0.78
         const aura = ctx.createRadialGradient(
-          pt.x,
+          centerX,
           pt.y - baseH * 0.42,
           4,
-          pt.x,
+          centerX,
           pt.y - baseH * 0.42,
           auraRadius,
         )
@@ -1538,35 +1577,36 @@ const drawDepthSortedEntities = (
         ctx.globalCompositeOperation = "screen"
         ctx.fillStyle = aura
         ctx.beginPath()
-        ctx.arc(pt.x, pt.y - baseH * 0.42, auraRadius, 0, Math.PI * 2)
+        ctx.arc(centerX, pt.y - baseH * 0.42, auraRadius, 0, Math.PI * 2)
         ctx.fill()
         ctx.restore()
       }
 
-      if (img === undefined || !img.complete || img.naturalWidth === 0) {
+      if (!img?.complete || img.naturalWidth === 0) {
         ctx.fillStyle = "rgba(125, 211, 252, 0.3)"
         ctx.beginPath()
-        ctx.ellipse(pt.x, pt.y - baseH * 0.35, baseH * 0.28, baseH * 0.3, 0, 0, Math.PI * 2)
+        ctx.ellipse(centerX, pt.y - baseH * 0.35, baseH * 0.28, baseH * 0.3, 0, 0, Math.PI * 2)
         ctx.fill()
 
         continue
       }
 
-      const ratio = img.naturalWidth / img.naturalHeight
-      const dw = baseH * ratio
-      const dh = baseH
+      const isGroundedSolid =
+        decor.motion === "chest" || decor.itemId === "rock-arch"
 
-      ctx.fillStyle = "rgba(8, 28, 42, 0.3)"
-      ctx.beginPath()
-      ctx.ellipse(pt.x, pt.y + 1, dw * 0.42, dw * 0.09, 0, 0, Math.PI * 2)
-      ctx.fill()
+      if (!isGroundedSolid) {
+        ctx.fillStyle = "rgba(8, 28, 42, 0.3)"
+        ctx.beginPath()
+        ctx.ellipse(centerX, pt.y + 1, dw * 0.42, dw * 0.09, 0, 0, Math.PI * 2)
+        ctx.fill()
+      }
 
       ctx.save()
       ctx.globalAlpha = 1 - clamp(1 - decor.z, 0, 1) * 0.08
 
       if (decor.motion === "sway") {
         drawSlicedSway(ctx, img, {
-          drawX: pt.x - dw / 2,
+          drawX: centerX - dw / 2,
           drawY: pt.y - dh + 6,
           dw,
           dh,
@@ -1574,17 +1614,19 @@ const drawDepthSortedEntities = (
           phase: decor.phase,
           swayAmp: wl > 0.05 ? 10 * pt.scale : 1.5,
         })
-      } else if (decor.motion === "clam" || decor.motion === "chest") {
+      } else if (decor.motion === "clam") {
         const breath =
-          1 + Math.sin(sim.time * (decor.motion === "chest" ? 2.1 : 1.6) + decor.phase) * 0.045
+          1 + Math.sin(sim.time * 1.6 + decor.phase) * 0.045
 
-        ctx.translate(pt.x, pt.y + 4)
+        ctx.translate(centerX, pt.y + 4)
         ctx.scale(1, breath)
         ctx.drawImage(img, -dw / 2, -dh, dw, dh)
+      } else if (isGroundedSolid) {
+        ctx.drawImage(img, centerX - dw / 2, pt.y - dh + 8, dw, dh)
       } else {
         const swayX = wl > 0.05 ? Math.sin(sim.time * 1.1 + decor.phase) * 1.6 : 0
 
-        ctx.drawImage(img, pt.x - dw / 2 + swayX, pt.y - dh + 9, dw, dh)
+        ctx.drawImage(img, centerX - dw / 2 + swayX, pt.y - dh + 9, dw, dh)
       }
 
       ctx.restore()
@@ -1699,6 +1741,8 @@ const drawDepthSortedEntities = (
     })
     ctx.restore()
   }
+
+  ctx.restore()
 }
 
 const drawForegroundGlassAndSurface = (
@@ -1853,24 +1897,6 @@ const drawForegroundGlassAndSurface = (
     ctx.fill()
     ctx.restore()
   }
-
-  ctx.strokeStyle = "rgba(186, 238, 255, 0.22)"
-  ctx.lineWidth = 1.4
-  ctx.beginPath()
-  ctx.moveTo(bl, bt)
-  ctx.lineTo(br, bt)
-  ctx.lineTo(br, bb)
-  ctx.lineTo(bl, bb)
-  ctx.closePath()
-  ctx.moveTo(fl, ft)
-  ctx.lineTo(bl, bt)
-  ctx.moveTo(fr, ft)
-  ctx.lineTo(br, bt)
-  ctx.moveTo(fl, fb)
-  ctx.lineTo(bl, bb)
-  ctx.moveTo(fr, fb)
-  ctx.lineTo(br, bb)
-  ctx.stroke()
 
   ctx.save()
   ctx.beginPath()
@@ -2205,81 +2231,76 @@ const PracticeHostView = ({ onEvent }: MinigamePracticeHostViewProps) => {
   const bannerAccentClass = getBannerAccentClass(callout?.accent)
 
   return (
-    <div className="flex w-full flex-col overflow-hidden rounded-2xl border border-sky-400/25 bg-[#04101a] text-white shadow-2xl">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-400/15 bg-slate-950/85 px-4 py-2.5">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex items-center gap-1.5 rounded-full border border-sky-400/35 bg-sky-500/15 px-3 py-1 text-xs font-bold text-sky-100 tabular-nums">
-            <span>Water {hudState.waterPercent}%</span>
-            <span className="h-2 w-14 overflow-hidden rounded-full bg-slate-900/90">
-              <span
-                className="block h-full rounded-full bg-gradient-to-r from-cyan-400 to-sky-300 transition-all duration-300"
-                style={{ width: `${hudState.waterPercent}%` }}
-              />
-            </span>
-          </div>
+    <div className="relative flex h-full min-h-0 w-full flex-1 overflow-hidden bg-[#04101a] text-white">
+      <canvas ref={canvasRef} className="block h-full w-full touch-none" />
 
-          {hudState.overchargePercent > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-400/15 px-2.5 py-1 text-xs font-bold text-amber-200 tabular-nums">
-              <SparklesIcon className="h-3.5 w-3.5" />
-              Reef Glow +{hudState.overchargePercent}%
-            </span>
-          )}
-
-          <span className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-semibold text-slate-200 tabular-nums">
-            {hudState.itemCount} in tank
+      <div className="pointer-events-none absolute top-4 right-4 z-20 flex flex-wrap items-center justify-end gap-2">
+        <div className="flex items-center gap-1.5 rounded-full border border-sky-400/35 bg-slate-950/70 px-3 py-1 text-xs font-bold text-sky-100 tabular-nums shadow-lg backdrop-blur-md">
+          <span>Water {hudState.waterPercent}%</span>
+          <span className="h-2 w-14 overflow-hidden rounded-full bg-slate-900/90">
+            <span
+              className="block h-full rounded-full bg-gradient-to-r from-cyan-400 to-sky-300 transition-all duration-300"
+              style={{ width: `${hudState.waterPercent}%` }}
+            />
           </span>
-
-          {hudState.sharkGulps > 0 && (
-            <span className="rounded-full border border-violet-300/30 bg-violet-500/15 px-2.5 py-1 text-xs font-semibold text-violet-200 tabular-nums">
-              {hudState.sharkGulps} gulped
-            </span>
-          )}
-
-          {hudState.openOceanCount > 0 && (
-            <span className="rounded-full border border-teal-300/30 bg-teal-500/15 px-2.5 py-1 text-xs font-semibold text-teal-200 tabular-nums">
-              {hudState.openOceanCount} open ocean
-            </span>
-          )}
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={toggleMute}
-            aria-label={muted ? "Unmute aquarium sound effects" : "Mute aquarium sound effects"}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
-              muted
-                ? "border-rose-400/45 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30"
-                : "border-sky-300/35 bg-sky-500/15 text-sky-100 hover:bg-sky-500/25"
-            }`}
-          >
-            {muted ? <VolumeOffIcon /> : <VolumeOnIcon />}
-            <span>{muted ? "Muted" : "SFX On"}</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="relative w-full bg-[#04101a]">
-        <canvas
-          ref={canvasRef}
-          className="block aspect-[16/10] w-full max-h-[68vh] touch-none"
-        />
-
-        {callout !== null && (
-          <div
-            key={callout.id}
-            className={`pointer-events-none absolute top-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2.5 rounded-full border px-4 py-1.5 shadow-xl backdrop-blur-md transition-all ${bannerAccentClass}`}
-          >
-            {callout.username !== undefined && (
-              <ContributorAvatar
-                avatar={callout.avatar}
-                username={callout.username}
-              />
-            )}
-            <p className="truncate text-sm font-extrabold">{callout.text}</p>
-          </div>
+        {hudState.overchargePercent > 0 && (
+          <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-slate-950/70 px-2.5 py-1 text-xs font-bold text-amber-200 tabular-nums shadow-lg backdrop-blur-md">
+            <SparklesIcon className="h-3.5 w-3.5" />
+            Reef Glow +{hudState.overchargePercent}%
+          </span>
         )}
+
+        <span className="rounded-full border border-white/15 bg-slate-950/70 px-2.5 py-1 text-xs font-semibold text-slate-200 tabular-nums shadow-lg backdrop-blur-md">
+          {hudState.itemCount} in tank
+        </span>
+
+        {hudState.sharkGulps > 0 && (
+          <span className="rounded-full border border-violet-300/30 bg-slate-950/70 px-2.5 py-1 text-xs font-semibold text-violet-200 tabular-nums shadow-lg backdrop-blur-md">
+            {hudState.sharkGulps} gulped
+          </span>
+        )}
+
+        {hudState.openOceanCount > 0 && (
+          <span className="rounded-full border border-teal-300/30 bg-slate-950/70 px-2.5 py-1 text-xs font-semibold text-teal-200 tabular-nums shadow-lg backdrop-blur-md">
+            {hudState.openOceanCount} open ocean
+          </span>
+        )}
+
+        <button
+          type="button"
+          onClick={toggleMute}
+          aria-label={
+            muted
+              ? "Unmute aquarium sound effects"
+              : "Mute aquarium sound effects"
+          }
+          className={`pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold shadow-lg backdrop-blur-md transition-colors ${
+            muted
+              ? "border-rose-400/45 bg-slate-950/75 text-rose-100 hover:bg-rose-500/30"
+              : "border-sky-300/35 bg-slate-950/75 text-sky-100 hover:bg-sky-500/25"
+          }`}
+        >
+          {muted ? <VolumeOffIcon /> : <VolumeOnIcon />}
+          <span>{muted ? "Muted" : "SFX On"}</span>
+        </button>
       </div>
+
+      {callout !== null && (
+        <div
+          key={callout.id}
+          className={`pointer-events-none absolute top-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-full border px-4 py-1.5 shadow-xl backdrop-blur-md transition-all ${bannerAccentClass}`}
+        >
+          {callout.username !== undefined && (
+            <ContributorAvatar
+              avatar={callout.avatar}
+              username={callout.username}
+            />
+          )}
+          <p className="truncate text-sm font-extrabold">{callout.text}</p>
+        </div>
+      )}
     </div>
   )
 }
