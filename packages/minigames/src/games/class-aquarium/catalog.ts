@@ -22,6 +22,7 @@ export type AquariumItemId =
   | "pufferfish"
   | "seahorse"
   | "sand-crab"
+  | "starfish"
   | "sea-turtle"
   | "manta-ray"
   | "whale-shark"
@@ -157,6 +158,16 @@ export const AQUARIUM_CATALOG: readonly AquariumCatalogItem[] = [
     tagline: "Scuttles sideways across the warm sandbed",
     sizeFactor: 0.88,
     accent: "#f87171",
+  },
+  {
+    id: "starfish",
+    name: "Starfish",
+    category: "small",
+    motion: "crawl",
+    image: "/images/class-aquarium/starfish.png",
+    tagline: "Bright five-armed reef star exploring the sandbed",
+    sizeFactor: 0.85,
+    accent: "#fb7185",
   },
   {
     id: "sea-turtle",

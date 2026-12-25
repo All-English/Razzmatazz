@@ -207,6 +207,12 @@ export type MinigameSettingDefinition =
       defaultValue: number
     }
 
+export interface MinigameSandboxAction {
+  id: string
+  label: string
+  payload?: unknown
+}
+
 export interface MinigameManifest {
   id: string
   name: string
@@ -220,6 +226,7 @@ export interface MinigameManifest {
   // Defaults to true for "intermission" and false for "persistent"
   partyMixEligible?: boolean
   settings?: readonly MinigameSettingDefinition[]
+  sandboxActions?: readonly MinigameSandboxAction[]
   devOnly?: boolean
 }
 

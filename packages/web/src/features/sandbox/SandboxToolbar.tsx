@@ -13,6 +13,7 @@ import {
   Trophy,
   X,
   XCircle,
+  Zap,
 } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import { useRef, useState } from "react"
@@ -29,6 +30,7 @@ interface SandboxToolbarProps {
   onPreviewAwards: () => void
   onAddBot: () => void
   onSimulatePractice: (_correct: boolean) => void
+  onHostAction: (_type: string, _payload?: unknown) => void
 }
 
 export const SandboxToolbar = ({
@@ -42,6 +44,7 @@ export const SandboxToolbar = ({
   onPreviewAwards,
   onAddBot,
   onSimulatePractice,
+  onHostAction,
 }: SandboxToolbarProps) => {
   const { t } = useTranslation(["manager"])
   const [qrOpen, setQrOpen] = useState(false)
@@ -62,6 +65,7 @@ export const SandboxToolbar = ({
   const isActive = phase === "active"
   const supportsVersus = manifest?.supportsVersus ?? false
   const supportsPractice = manifest?.supportsPractice ?? false
+  const sandboxActions = manifest?.sandboxActions ?? []
   const startLabel =
     phase === "summary" || phase === "awards"
       ? t("manager:sandbox.nextRound", "Next Round")
@@ -164,6 +168,19 @@ export const SandboxToolbar = ({
             </button>
           </>
         )}
+
+        {sandboxActions.map((action) => (
+          <button
+            key={action.id}
+            type="button"
+            disabled={!isReady || !isActive}
+            onClick={() => onHostAction(action.id, action.payload)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-violet-400/30 bg-violet-500/15 px-3 py-2 text-xs font-semibold text-violet-200 transition-colors hover:bg-violet-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Zap className="size-3.5" />
+            {action.label}
+          </button>
+        ))}
 
         <button
           type="button"

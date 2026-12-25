@@ -219,6 +219,7 @@
     "roundLabel": "R{{round}}",
     "scanToJoin": "実機のスマホでスキャンしてタッチ操作を確認",
     "simCorrect": "正解をシミュレート",
+    "simFinishRound": "ラウンド終了（大型選択）",
     "simWrong": "不正解をシミュレート",
     "singleBotView": "ボット1体",
     "skipRound": "ラウンドをスキップ",

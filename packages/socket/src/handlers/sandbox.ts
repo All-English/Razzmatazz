@@ -108,15 +108,19 @@ export const sandboxSocketHandlers = ({ io, socket }: SocketContext) => {
 
   socket.on(
     EVENTS.SANDBOX.SIMULATE_PRACTICE_ANSWER,
-    manager.withAuth(socket, ({ sandboxId, correct, playerId, username }) => {
-      withOwnedSandbox(sandboxId, (session) => {
-        sandboxService.simulatePracticeAnswer(io, session, {
-          correct,
-          playerId,
-          username,
+    manager.withAuth(
+      socket,
+      ({ sandboxId, correct, playerId, username, roundCompleted }) => {
+        withOwnedSandbox(sandboxId, (session) => {
+          sandboxService.simulatePracticeAnswer(io, session, {
+            correct,
+            playerId,
+            username,
+            roundCompleted,
+          })
         })
-      })
-    }),
+      },
+    ),
   )
 
   socket.on(

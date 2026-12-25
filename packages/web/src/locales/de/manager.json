@@ -219,6 +219,7 @@
     "roundLabel": "R{{round}}",
     "scanToJoin": "Mit einem echten Handy scannen, um Touch-UX zu testen",
     "simCorrect": "Richtig simulieren",
+    "simFinishRound": "Runde beenden (Große Wahl)",
     "simWrong": "Falsch simulieren",
     "singleBotView": "Einzelner Bot",
     "skipRound": "Runde überspringen",

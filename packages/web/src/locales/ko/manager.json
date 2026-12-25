@@ -219,6 +219,7 @@
     "roundLabel": "R{{round}}",
     "scanToJoin": "실제 스마트폰으로 스캔하여 터치 UX를 테스트하세요",
     "simCorrect": "정답 시뮬레이션",
+    "simFinishRound": "라운드 완료 (대형 선택)",
     "simWrong": "오답 시뮬레이션",
     "singleBotView": "봇 1명 보기",
     "skipRound": "라운드 건너뛰기",

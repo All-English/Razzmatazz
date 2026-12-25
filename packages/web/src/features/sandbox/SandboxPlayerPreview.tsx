@@ -88,11 +88,17 @@ interface SandboxPlayerPreviewProps {
   plugin: MinigameClientPlugin | undefined
   state: SandboxState | null
   mode: "versus" | "practice"
-  onEvent: (_event: string, _handler: MinigameEventHandler) => () => void
+  onPlayerEvent: (
+    _playerId: string,
+  ) => (_event: string, _handler: MinigameEventHandler) => () => void
   onBotAction: (_botId: string, _type: string, _payload?: unknown) => void
   onAddBot: () => void
   onRemoveBot: (_botId: string) => void
-  onSimulatePractice: (_correct: boolean, _bot?: MinigamePlayer) => void
+  onSimulatePractice: (
+    _correct: boolean,
+    _bot?: MinigamePlayer,
+    _roundCompleted?: boolean,
+  ) => void
 }
 
 export const SandboxPlayerPreview = ({
@@ -100,7 +106,7 @@ export const SandboxPlayerPreview = ({
   plugin,
   state,
   mode,
-  onEvent,
+  onPlayerEvent,
   onBotAction,
   onAddBot,
   onRemoveBot,
@@ -178,7 +184,7 @@ export const SandboxPlayerPreview = ({
               roundNumber={state.roundNumber}
               timeLeft={null}
               sendAction={(type, payload) => onBotAction(bot.id, type, payload)}
-              onEvent={onEvent}
+              onEvent={onPlayerEvent(bot.id)}
             />
           </SandboxErrorBoundary>
         </DevicePreviewFrame>
@@ -453,15 +459,15 @@ export const SandboxPlayerPreview = ({
           </p>
         </div>
 
-        <div className="grid w-full max-w-sm grid-cols-2 gap-3">
+        <div className="grid w-full max-w-lg grid-cols-1 gap-3 sm:grid-cols-3">
           <button
             type="button"
             disabled={!isActive}
             onClick={() => onSimulatePractice(true, primaryBot)}
-            className="flex flex-col items-center gap-2 rounded-2xl border border-emerald-400/30 bg-emerald-500/20 px-4 py-5 font-bold text-emerald-100 transition-all hover:bg-emerald-500/30 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex flex-col items-center gap-2 rounded-2xl border border-emerald-400/30 bg-emerald-500/20 px-4 py-4 font-bold text-emerald-100 transition-all hover:bg-emerald-500/30 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <CheckCircle2 className="size-8 text-emerald-300" />
-            <span className="text-sm">
+            <CheckCircle2 className="size-7 text-emerald-300" />
+            <span className="text-xs sm:text-sm">
               {t("manager:sandbox.simCorrect", "Simulate Correct")}
             </span>
           </button>
@@ -470,11 +476,23 @@ export const SandboxPlayerPreview = ({
             type="button"
             disabled={!isActive}
             onClick={() => onSimulatePractice(false, primaryBot)}
-            className="flex flex-col items-center gap-2 rounded-2xl border border-rose-400/30 bg-rose-500/20 px-4 py-5 font-bold text-rose-100 transition-all hover:bg-rose-500/30 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex flex-col items-center gap-2 rounded-2xl border border-rose-400/30 bg-rose-500/20 px-4 py-4 font-bold text-rose-100 transition-all hover:bg-rose-500/30 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <XCircle className="size-8 text-rose-300" />
-            <span className="text-sm">
+            <XCircle className="size-7 text-rose-300" />
+            <span className="text-xs sm:text-sm">
               {t("manager:sandbox.simWrong", "Simulate Wrong")}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={!isActive}
+            onClick={() => onSimulatePractice(true, primaryBot, true)}
+            className="flex flex-col items-center gap-2 rounded-2xl border border-cyan-400/35 bg-cyan-500/20 px-4 py-4 font-bold text-cyan-100 transition-all hover:bg-cyan-500/30 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Award className="size-7 text-cyan-300" />
+            <span className="text-xs sm:text-sm">
+              {t("manager:sandbox.simFinishRound", "Finish Round (Big Pick)")}
             </span>
           </button>
         </div>
@@ -528,7 +546,7 @@ export const SandboxPlayerPreview = ({
                   sendAction={(type, payload) =>
                     onBotAction(primaryBot.id, type, payload)
                   }
-                  onEvent={onEvent}
+                  onEvent={onPlayerEvent(primaryBot.id)}
                 />
               </SandboxErrorBoundary>
             </DevicePreviewFrame>

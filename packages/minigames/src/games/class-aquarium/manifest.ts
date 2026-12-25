@@ -46,4 +46,10 @@ export const classAquariumManifest: MinigameManifest = {
       defaultValue: true,
     },
   ],
+  sandboxActions: [
+    {
+      id: "trigger-shark-patrol",
+      label: "Trigger Shark Patrol",
+    },
+  ],
 }

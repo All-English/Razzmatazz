@@ -37,6 +37,7 @@ import { v7 as uuid } from "uuid"
 const MAX_EVENT_LOG_ENTRIES = 50
 const DISCONNECT_GRACE_MS = 60_000
 const MAX_BOT_COUNT = 20
+const SANDBOX_PRACTICE_QUESTIONS_PER_ROUND = 8
 
 interface SandboxBotOptions {
   username?: string
@@ -63,6 +64,7 @@ interface SandboxSessionInternal {
   phase: SandboxState["phase"]
   roundNumber: number
   practiceCount: number
+  practiceProgressByClient: Map<string, { completed: number; round: number }>
   bots: MinigamePlayer[]
   livePlayers: MinigamePlayer[]
   pendingPlayerLeaves: Map<string, ReturnType<typeof setTimeout>>
@@ -385,13 +387,20 @@ class SandboxService {
       emitPacketToPlayer: (playerId, packet) => {
         const { current } = sessionRef
 
-        // Ignore packets addressed to simulated bots without real sockets
+        // Log and forward bot-targeted packets to the Sandbox manager socket so previews receive them.
         if (current?.bots.some((bot) => bot.id === playerId)) {
           pushEventLog(current, {
             dir: "s2c",
             event: `${packet.event} -> ${playerId}`,
             payload: packet.payload,
           })
+
+          if (current.managerSocketId) {
+            io.to(current.managerSocketId).emit(EVENTS.MINIGAME.EVENT, {
+              ...packet,
+              targetPlayerId: playerId,
+            })
+          }
 
           return
         }
@@ -443,6 +452,7 @@ class SandboxService {
       phase: "idle",
       roundNumber: 0,
       practiceCount: 0,
+      practiceProgressByClient: new Map(),
       bots: [],
       livePlayers: [],
       pendingPlayerLeaves: new Map(),
@@ -636,6 +646,7 @@ class SandboxService {
 
     if (session.mode === "practice") {
       session.practiceCount = 0
+      session.practiceProgressByClient.clear()
     }
 
     const activeData: StatusDataMap[typeof STATUS.MINIGAME_ACTIVE] = {
@@ -673,6 +684,7 @@ class SandboxService {
     session.phase = "idle"
     session.roundNumber = 0
     session.practiceCount = 0
+    session.practiceProgressByClient.clear()
     session.lastResult = undefined
     session.awards = undefined
     session.eventLog = []
@@ -687,7 +699,12 @@ class SandboxService {
   simulatePracticeAnswer(
     io: Server,
     session: SandboxSessionInternal,
-    data: { correct?: boolean; playerId?: string; username?: string },
+    data: {
+      correct?: boolean
+      playerId?: string
+      username?: string
+      roundCompleted?: boolean
+    },
   ): void {
     if (!session.minigameManager.isActive()) {
       const started = session.minigameManager.startPractice(session.minigameId)
@@ -718,19 +735,58 @@ class SandboxService {
     }
 
     const correct = data.correct ?? true
+    let progress = session.practiceProgressByClient.get(player.clientId)
+
+    if (!progress) {
+      progress = { completed: 0, round: 1 }
+      session.practiceProgressByClient.set(player.clientId, progress)
+    }
+
+    const currentRound = progress.round
+    let completedCount = progress.completed
+    let isRoundCompleted = false
+
+    if (correct) {
+      completedCount = data.roundCompleted
+        ? SANDBOX_PRACTICE_QUESTIONS_PER_ROUND
+        : progress.completed + 1
+      isRoundCompleted =
+        Boolean(data.roundCompleted) ||
+        completedCount >= SANDBOX_PRACTICE_QUESTIONS_PER_ROUND
+
+      if (isRoundCompleted) {
+        progress.completed = 0
+        progress.round += 1
+      } else {
+        progress.completed = completedCount
+      }
+    }
+
     session.practiceCount += 1
 
     pushEventLog(session, {
       dir: "c2s",
       event: "simulatePracticeAnswer",
-      payload: { playerId: player.id, username: player.username, correct },
+      payload: {
+        playerId: player.id,
+        username: player.username,
+        correct,
+        completedCount,
+        totalQuestions: SANDBOX_PRACTICE_QUESTIONS_PER_ROUND,
+        practiceRound: currentRound,
+        roundCompleted: isRoundCompleted,
+      },
     })
 
     session.minigameManager.handlePracticeAnswer({
       player,
       correct,
-      questionIndex: session.practiceCount - 1,
+      questionIndex: Math.max(0, completedCount - 1),
       timestamp: Date.now(),
+      completedCount,
+      totalQuestions: SANDBOX_PRACTICE_QUESTIONS_PER_ROUND,
+      practiceRound: currentRound,
+      roundCompleted: isRoundCompleted,
     })
 
     this.emitState(io, session)

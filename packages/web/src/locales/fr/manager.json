@@ -219,6 +219,7 @@
     "roundLabel": "M{{round}}",
     "scanToJoin": "Scannez avec un vrai téléphone pour tester l'ergonomie tactile",
     "simCorrect": "Simuler bonne réponse",
+    "simFinishRound": "Terminer la manche (Grand choix)",
     "simWrong": "Simuler erreur",
     "singleBotView": "1 bot",
     "skipRound": "Passer la manche",

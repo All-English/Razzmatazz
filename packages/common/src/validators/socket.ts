@@ -264,6 +264,7 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
     correct: z.boolean().optional(),
     playerId: z.string().optional(),
     username: z.string().optional(),
+    roundCompleted: z.boolean().optional(),
   }),
   [EVENTS.SANDBOX.PREVIEW_AWARDS]: sandboxIdObject,
 }

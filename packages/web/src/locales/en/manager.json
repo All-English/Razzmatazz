@@ -219,6 +219,7 @@
     "roundLabel": "R{{round}}",
     "scanToJoin": "Scan with a tablet or phone to test touch UX",
     "simCorrect": "Simulate Correct",
+    "simFinishRound": "Finish Round (Big Pick)",
     "simWrong": "Simulate Wrong",
     "singleBotView": "Single Bot",
     "skipRound": "Skip Round",

@@ -165,6 +165,7 @@ export interface ServerToClientEvents {
     minigameId: string
     event: string
     payload: unknown
+    targetPlayerId?: string
   }) => void
 
   // Sprint events
@@ -342,6 +343,7 @@ export interface ClientToServerEvents {
     correct?: boolean
     playerId?: string
     username?: string
+    roundCompleted?: boolean
   }) => void
   [EVENTS.SANDBOX.PREVIEW_AWARDS]: (_data: { sandboxId: string }) => void
 

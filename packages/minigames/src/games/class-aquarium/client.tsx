@@ -130,7 +130,6 @@ interface SharkPatrolActor {
 interface CalloutBanner {
   id: number
   text: string
-  subtext: string
   avatar?: string
   username?: string
   accent: "sky" | "emerald" | "amber" | "violet"
@@ -810,30 +809,18 @@ const getCreatureBobAmp = (motion: AquariumMotionKind): number => {
   return 0.011
 }
 
-const getCategoryBadgeLabel = (category: AquariumCatalogItem["category"]): string => {
-  if (category === "big") {
-    return "Big Creature"
-  }
-
-  if (category === "decor") {
-    return "Reef Decor"
-  }
-
-  return "Tank Buddy"
-}
-
-const getCalloutCategoryMeta = (
+const getCalloutCategoryAccent = (
   category: AquariumCatalogItem["category"],
-): { subtext: string; accent: CalloutBanner["accent"] } => {
+): CalloutBanner["accent"] => {
   if (category === "big") {
-    return { subtext: "Big Centerpiece Splash", accent: "amber" }
+    return "amber"
   }
 
   if (category === "decor") {
-    return { subtext: "Reef Decor Placed", accent: "emerald" }
+    return "emerald"
   }
 
-  return { subtext: "New Tank Buddy", accent: "sky" }
+  return "sky"
 }
 
 const getBannerAccentClass = (
@@ -852,22 +839,6 @@ const getBannerAccentClass = (
   }
 
   return "border-sky-300/60 bg-slate-950/90 text-sky-50"
-}
-
-const getTankStatusText = (waterPercent: number): string => {
-  if (waterPercent === 0) {
-    return "Answer sentences to fill the tank"
-  }
-
-  if (waterPercent < 25) {
-    return "Shallow water — plants & coral active (fish unlock at 25%)"
-  }
-
-  if (waterPercent >= 100) {
-    return "Full Reef — aerators & bioluminescent glow active"
-  }
-
-  return "Reef alive — fish & ocean creatures unlocked"
 }
 
 const stepCreatureMotion = (
@@ -2092,14 +2063,13 @@ const PracticeHostView = ({ onEvent }: MinigamePracticeHostViewProps) => {
       }
 
       const name = contributor?.username ?? "A student"
-      const meta = getCalloutCategoryMeta(catalog.category)
+      const accent = getCalloutCategoryAccent(catalog.category)
 
       showCallout({
         text: `${name} added ${catalog.name}!`,
-        subtext: meta.subtext,
         avatar: contributor?.avatar,
         username: contributor?.username,
-        accent: meta.accent,
+        accent,
       })
     })
 
@@ -2108,8 +2078,7 @@ const PracticeHostView = ({ onEvent }: MinigamePracticeHostViewProps) => {
       triggerTankSplash(simRef.current, 0.25, 0.9)
       triggerTankSplash(simRef.current, 0.75, 0.9)
       showCallout({
-        text: "Class Aquarium 100% Full!",
-        subtext: "Aerators and reef glow unlocked",
+        text: "Tank 100% Full!",
         accent: "amber",
       })
     })
@@ -2141,8 +2110,7 @@ const PracticeHostView = ({ onEvent }: MinigamePracticeHostViewProps) => {
       }
       playSfxRef.current("shark-patrol")
       showCallout({
-        text: "Friendly Shark Patrol!",
-        subtext: "Tidying up the crowded reef",
+        text: "Shark Patrol!",
         accent: "violet",
       })
     })
@@ -2235,7 +2203,6 @@ const PracticeHostView = ({ onEvent }: MinigamePracticeHostViewProps) => {
   }, [])
 
   const bannerAccentClass = getBannerAccentClass(callout?.accent)
-  const statusText = getTankStatusText(hudState.waterPercent)
 
   return (
     <div className="flex w-full flex-col overflow-hidden rounded-2xl border border-sky-400/25 bg-[#04101a] text-white shadow-2xl">
@@ -2276,9 +2243,6 @@ const PracticeHostView = ({ onEvent }: MinigamePracticeHostViewProps) => {
         </div>
 
         <div className="flex items-center gap-3">
-          <span className="hidden text-xs font-medium text-sky-200/75 lg:inline">
-            {statusText}
-          </span>
           <button
             type="button"
             onClick={toggleMute}
@@ -2312,12 +2276,7 @@ const PracticeHostView = ({ onEvent }: MinigamePracticeHostViewProps) => {
                 username={callout.username}
               />
             )}
-            <div className="min-w-0 leading-tight">
-              <p className="truncate text-sm font-extrabold">{callout.text}</p>
-              <p className="truncate text-[11px] font-medium opacity-75">
-                {callout.subtext}
-              </p>
-            </div>
+            <p className="truncate text-sm font-extrabold">{callout.text}</p>
           </div>
         )}
       </div>
@@ -2416,10 +2375,12 @@ const useHoldToConfirm = (onComplete: () => void, disabled: boolean) => {
 
 const HoldChoiceCard = ({
   item,
+  compact,
   disabled,
   onConfirm,
 }: {
   item: AquariumCatalogItem
+  compact: boolean
   disabled: boolean
   onConfirm: (itemId: AquariumItemId) => void
 }) => {
@@ -2439,7 +2400,9 @@ const HoldChoiceCard = ({
       type="button"
       disabled={disabled}
       {...handlers}
-      className={`group relative flex cursor-pointer touch-none flex-col items-center justify-between overflow-hidden rounded-3xl border-2 bg-gradient-to-b from-slate-800/95 via-slate-900/95 to-slate-950/95 p-4 text-center text-white shadow-xl transition-transform select-none ${
+      className={`group relative flex cursor-pointer touch-none flex-col items-center justify-between overflow-hidden rounded-3xl border-2 bg-gradient-to-b from-slate-800/95 via-slate-900/95 to-slate-950/95 text-center text-white shadow-xl transition-transform select-none ${
+        compact ? "p-3" : "p-3.5"
+      } ${
         holding
           ? "scale-[1.03] border-cyan-300 shadow-cyan-400/35"
           : "border-sky-300/30 hover:border-sky-300/65"
@@ -2452,13 +2415,9 @@ const HoldChoiceCard = ({
         }}
       />
 
-      <div className="relative z-10 flex w-full items-center justify-between">
-        <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-sky-100 uppercase">
-          {getCategoryBadgeLabel(item.category)}
-        </span>
-
-        <div className="relative flex h-10 w-10 items-center justify-center">
-          <svg className="h-10 w-10 -rotate-90" viewBox="0 0 40 40">
+      <div className="relative z-10 flex w-full items-center justify-end">
+        <div className="relative flex h-9 w-9 items-center justify-center">
+          <svg className="h-9 w-9 -rotate-90" viewBox="0 0 40 40">
             <circle
               cx="20"
               cy="20"
@@ -2479,13 +2438,19 @@ const HoldChoiceCard = ({
               strokeDashoffset={ringOffset}
             />
           </svg>
-          <span className="absolute text-[10px] font-extrabold text-white/85 tabular-nums">
-            {holding ? `${Math.round(progress * 100)}%` : "HOLD"}
-          </span>
+          {holding ? (
+            <span className="absolute text-[9px] font-extrabold text-white/85 tabular-nums">
+              {`${Math.round(progress * 100)}%`}
+            </span>
+          ) : null}
         </div>
       </div>
 
-      <div className="relative z-10 my-2 flex h-28 w-full items-center justify-center sm:h-32">
+      <div
+        className={`relative z-10 my-1.5 flex w-full items-center justify-center ${
+          compact ? "h-20 sm:h-24" : "h-24 sm:h-28"
+        }`}
+      >
         <img
           src={item.image}
           alt={item.name}
@@ -2496,25 +2461,23 @@ const HoldChoiceCard = ({
         />
       </div>
 
-      <div className="relative z-10 w-full space-y-1">
-        <h3 className="text-lg font-extrabold tracking-tight text-white">
+      <div className="relative z-10 w-full space-y-2">
+        <h3
+          className={`leading-tight font-extrabold tracking-tight text-white ${
+            compact ? "text-sm sm:text-base" : "text-base"
+          }`}
+        >
           {item.name}
         </h3>
-        <p className="line-clamp-2 text-xs text-sky-100/75">{item.tagline}</p>
 
-        <div className="pt-2">
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/12">
-            <div
-              className="h-full rounded-full transition-[width] duration-75"
-              style={{
-                width: `${Math.round(progress * 100)}%`,
-                backgroundColor: item.accent,
-              }}
-            />
-          </div>
-          <p className="mt-1.5 text-xs font-bold tracking-wide text-cyan-200">
-            {holding ? "Keep holding to add..." : "Press and hold to add"}
-          </p>
+        <div className="h-2 w-full overflow-hidden rounded-full bg-white/12">
+          <div
+            className="h-full rounded-full transition-[width] duration-75"
+            style={{
+              width: `${Math.round(progress * 100)}%`,
+              backgroundColor: item.accent,
+            }}
+          />
         </div>
       </div>
     </button>
@@ -2546,32 +2509,21 @@ const HoldSkipButton = ({
         style={{ width: `${Math.round(progress * 100)}%` }}
       />
       <CloseIcon className="relative z-10 h-3.5 w-3.5" />
-      <span className="relative z-10">
-        {holding ? "Hold to skip..." : "Hold to skip"}
-      </span>
+      <span className="relative z-10">Skip</span>
     </button>
   )
 }
 
-const getTierHeading = (tier: AquariumOfferTier): { title: string; subtitle: string } => {
+const getTierHeading = (tier: AquariumOfferTier): string => {
   if (tier === "big") {
-    return {
-      title: "Round Complete — Pick a Big Ocean Creature!",
-      subtitle: "Press and hold your favorite centerpiece to splash it into the class tank.",
-    }
+    return "Pick a Big Creature"
   }
 
   if (tier === "decor") {
-    return {
-      title: "Build the Reef — Pick a Plant or Decor!",
-      subtitle: "Press and hold to decorate the sandbed while the tank fills up.",
-    }
+    return "Pick a Plant or Decor"
   }
 
-  return {
-    title: "Nice Streak — Add to the Class Aquarium!",
-    subtitle: "Press and hold your favorite creature or plant to splash it into the tank.",
-  }
+  return "Add to the Tank"
 }
 
 const PracticePlayerView = ({
@@ -2739,10 +2691,7 @@ const PracticePlayerView = ({
             draggable={false}
             className="h-24 w-24 object-contain drop-shadow-lg"
           />
-          <p className="text-xl font-extrabold">Splashed into the tank!</p>
-          <p className="text-sm font-medium text-sky-200">
-            {confirmedItem.name} joined the Class Aquarium
-          </p>
+          <p className="text-xl font-extrabold">{confirmedItem.name} added!</p>
         </div>
       </div>
     )
@@ -2754,33 +2703,33 @@ const PracticePlayerView = ({
 
   const heading = getTierHeading(visibleOffer.tier)
 
+  const isCompactGrid = choiceItems.length > 5
+
   return (
     <div className="fixed inset-0 z-50 flex touch-none items-center justify-center bg-slate-950/80 p-3 backdrop-blur-md select-none sm:p-5">
-      <div className="flex max-h-[94vh] w-full max-w-4xl flex-col gap-4 overflow-y-auto rounded-3xl border border-sky-300/35 bg-gradient-to-b from-[#07263d] via-[#061c2e] to-[#04111d] p-4 text-white shadow-2xl sm:p-6">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-cyan-300/35 bg-cyan-400/15 px-3 py-0.5 text-xs font-bold tracking-wide text-cyan-200 uppercase">
-              <SparklesIcon className="h-3.5 w-3.5" />
-              <span>Class Aquarium Unlock</span>
-            </div>
-            <h2 className="mt-1.5 text-xl font-extrabold tracking-tight sm:text-2xl">
-              {heading.title}
-            </h2>
-            <p className="mt-0.5 text-xs text-sky-100/80 sm:text-sm">
-              {heading.subtitle}
-            </p>
-          </div>
+      <div className="flex max-h-[94vh] w-full max-w-5xl flex-col gap-4 overflow-y-auto rounded-3xl border border-sky-300/35 bg-gradient-to-b from-[#07263d] via-[#061c2e] to-[#04111d] p-4 text-white shadow-2xl sm:p-6">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="min-w-0 truncate text-xl font-extrabold tracking-tight sm:text-2xl">
+            {heading}
+          </h2>
 
           <div className="shrink-0">
             <HoldSkipButton disabled={false} onSkip={handleConfirmSkip} />
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+        <div
+          className={`grid gap-3 ${
+            isCompactGrid
+              ? "grid-cols-2 sm:grid-cols-3 md:grid-cols-4"
+              : "grid-cols-2 sm:grid-cols-3 md:grid-cols-5"
+          }`}
+        >
           {choiceItems.map((item) => (
             <HoldChoiceCard
               key={`${visibleOffer.offerId}-${item.id}`}
               item={item}
+              compact={isCompactGrid}
               disabled={false}
               onConfirm={handleConfirmPick}
             />

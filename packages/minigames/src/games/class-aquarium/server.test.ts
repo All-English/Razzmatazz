@@ -243,7 +243,7 @@ describe("classAquariumServerPlugin", () => {
 
     expect(firstOffer).toBeDefined()
     expect(firstOffer?.tier).toBe("decor")
-    expect(firstOffer?.choices).toHaveLength(3)
+    expect(firstOffer?.choices).toHaveLength(5)
     expect(
       firstOffer?.choices.every(
         (id) => getAquariumItem(id)?.category === "decor",
@@ -267,14 +267,19 @@ describe("classAquariumServerPlugin", () => {
     const secondOffer = harness.getLastPlayerOffer("s1")
 
     expect(secondOffer?.tier).toBe("small")
-    expect(secondOffer?.choices).toHaveLength(3)
+    expect(secondOffer?.choices).toHaveLength(12)
 
     const smallChoiceCount =
       secondOffer?.choices.filter(
         (id) => getAquariumItem(id)?.category === "small",
       ).length ?? 0
+    const decorChoiceCount =
+      secondOffer?.choices.filter(
+        (id) => getAquariumItem(id)?.category === "decor",
+      ).length ?? 0
 
-    expect(smallChoiceCount).toBeGreaterThanOrEqual(2)
+    expect(smallChoiceCount).toBe(7)
+    expect(decorChoiceCount).toBe(5)
   })
 
   it("honors pickEvery cadence settings of 2 and 5", () => {
@@ -284,7 +289,7 @@ describe("classAquariumServerPlugin", () => {
     submitAnswer(fastCadence, p1, { correct: true, totalQuestions: 8 })
     expect(fastCadence.getLastPlayerOffer("s1")).toBeUndefined()
     submitAnswer(fastCadence, p1, { correct: true, totalQuestions: 8 })
-    expect(fastCadence.getLastPlayerOffer("s1")?.choices).toHaveLength(3)
+    expect(fastCadence.getLastPlayerOffer("s1")?.choices).toHaveLength(12)
 
     const slowCadence = createHarness([p1], { pickEvery: "5" })
 
@@ -294,7 +299,7 @@ describe("classAquariumServerPlugin", () => {
 
     expect(slowCadence.getLastPlayerOffer("s1")).toBeUndefined()
     submitAnswer(slowCadence, p1, { correct: true, totalQuestions: 8 })
-    expect(slowCadence.getLastPlayerOffer("s1")?.choices).toHaveLength(3)
+    expect(slowCadence.getLastPlayerOffer("s1")?.choices).toHaveLength(12)
   })
 
   it("prioritizes Big Centerpiece on round completion without double modal", () => {
@@ -316,6 +321,7 @@ describe("classAquariumServerPlugin", () => {
     expect(progress?.correctSinceSmallPick).toBe(0)
     expect(progress?.roundsCompleted).toBe(1)
     expect(offer?.tier).toBe("big")
+    expect(offer?.choices).toHaveLength(5)
     expect(
       offer?.choices.every((id) => getAquariumItem(id)?.category === "big"),
     ).toBe(true)
@@ -429,7 +435,6 @@ describe("classAquariumServerPlugin", () => {
           createdAt: Date.now(),
         },
       ],
-      lastOfferedIds: [],
     }
 
     harness.ctx.sessionState.playersByClient.c1 = progress
@@ -557,7 +562,6 @@ describe("classAquariumServerPlugin", () => {
           createdAt: Date.now(),
         },
       ],
-      lastOfferedIds: [],
     }
 
     classAquariumServerPlugin.onPlayerAction?.(harness.ctx, p1, {
@@ -593,6 +597,88 @@ describe("classAquariumServerPlugin", () => {
     ).toBe(BIG_CAP)
   })
 
+  it("triggers Shark Patrol manually via onHostAction on empty and populated tanks", () => {
+    const p1 = makePlayer("s1", "c1", "Maya")
+    const harness = createHarness([p1])
+
+    // Empty tank still allows a clean shark swim-by preview.
+    classAquariumServerPlugin.onHostAction?.(harness.ctx, {
+      type: "trigger-shark-patrol",
+    })
+
+    const emptyPatrol = harness.hostEvents.find(
+      (entry) => entry.event === "shark-patrol",
+    )
+
+    expect(emptyPatrol).toBeDefined()
+
+    if (emptyPatrol === undefined) {
+      throw new Error("Expected empty tank shark patrol event")
+    }
+
+    expect((emptyPatrol.payload as { targetIds: string[] }).targetIds).toEqual(
+      [],
+    )
+    expect(harness.ctx.sessionState.sharkPatrolActive).toBe(true)
+
+    harness.flushNextTimeout()
+    expect(harness.ctx.sessionState.sharkPatrolActive).toBe(false)
+    expect(harness.ctx.sessionState.sharkGulps).toBe(0)
+
+    // Populated tank below SMALL_CAP targets up to 2 oldest small fish and ignores duplicate triggers.
+    for (let index = 0; index < 3; index += 1) {
+      harness.ctx.sessionState.items.push({
+        id: `manual-small-${index}`,
+        itemId: "clownfish",
+        category: "small",
+        x: 0.4,
+        y: 0.4,
+        z: 0.5,
+        scale: 1,
+        phase: 0,
+        addedAt: index + 1,
+        addedBy: { clientId: "c1", username: "Maya" },
+      })
+    }
+
+    const hostCountBefore = harness.hostEvents.filter(
+      (entry) => entry.event === "shark-patrol",
+    ).length
+
+    classAquariumServerPlugin.onHostAction?.(harness.ctx, {
+      type: "trigger-shark-patrol",
+    })
+    classAquariumServerPlugin.onHostAction?.(harness.ctx, {
+      type: "trigger-shark-patrol",
+    })
+
+    const patrolEvents = harness.hostEvents.filter(
+      (entry) => entry.event === "shark-patrol",
+    )
+
+    expect(patrolEvents).toHaveLength(hostCountBefore + 1)
+
+    const populatedPatrol = patrolEvents.at(-1)
+
+    expect(populatedPatrol).toBeDefined()
+
+    if (populatedPatrol === undefined) {
+      throw new Error("Expected populated tank shark patrol event")
+    }
+
+    expect(
+      (populatedPatrol.payload as { targetIds: string[] }).targetIds,
+    ).toEqual(["manual-small-0", "manual-small-1"])
+    expect(harness.ctx.sessionState.sharkPatrolActive).toBe(true)
+
+    harness.flushNextTimeout()
+    expect(harness.ctx.sessionState.sharkPatrolActive).toBe(false)
+    expect(harness.ctx.sessionState.sharkGulps).toBe(2)
+    expect(harness.ctx.sessionState.items.map((item) => item.id)).toEqual([
+      "manual-small-2",
+    ])
+  })
+
   it("builds multi-winner session awards with ties and Ocean Guardian at 100% water", () => {
     const p1 = makePlayer("s1", "c1", "Maya")
     const p2 = makePlayer("s2", "c2", "Leo")
@@ -609,7 +695,6 @@ describe("classAquariumServerPlugin", () => {
         crittersAdded: 1,
         bigAdded: 1,
         pendingOffers: [],
-        lastOfferedIds: [],
       },
       c2: {
         correctCount: 5,
@@ -619,7 +704,6 @@ describe("classAquariumServerPlugin", () => {
         crittersAdded: 2,
         bigAdded: 0,
         pendingOffers: [],
-        lastOfferedIds: [],
       },
       c3: {
         correctCount: 0,
@@ -629,7 +713,6 @@ describe("classAquariumServerPlugin", () => {
         crittersAdded: 0,
         bigAdded: 0,
         pendingOffers: [],
-        lastOfferedIds: [],
       },
     }
 

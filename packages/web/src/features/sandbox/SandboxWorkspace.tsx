@@ -37,7 +37,7 @@ export const SandboxWorkspace = () => {
   const { t } = useTranslation(["manager"])
   const { socket } = useSocket()
   const navigate = useNavigate()
-  const { dispatch, onEvent, clear } = useMinigameEventBus()
+  const { dispatch, onEvent, onPlayerEvent, clear } = useMinigameEventBus()
 
   const manifests = useMemo(() => listClientMinigameManifests(true), [])
   const [selectedId, setSelectedId] = useState<string>(
@@ -121,7 +121,7 @@ export const SandboxWorkspace = () => {
       return
     }
 
-    dispatch(data.event, data.payload)
+    dispatch(data.event, data.payload, data.targetPlayerId)
   })
 
   useEvent(EVENTS.MANAGER.ERROR_MESSAGE, (message) => {
@@ -250,7 +250,11 @@ export const SandboxWorkspace = () => {
     })
   }
 
-  const handleSimulatePractice = (correct: boolean, bot?: MinigamePlayer) => {
+  const handleSimulatePractice = (
+    correct: boolean,
+    bot?: MinigamePlayer,
+    roundCompleted?: boolean,
+  ) => {
     const id = sandboxState?.sandboxId
 
     if (!id) {
@@ -262,6 +266,7 @@ export const SandboxWorkspace = () => {
       correct,
       playerId: bot?.id,
       username: bot?.username,
+      ...(roundCompleted ? { roundCompleted: true } : {}),
     })
   }
 
@@ -292,6 +297,7 @@ export const SandboxWorkspace = () => {
           onPreviewAwards={handlePreviewAwards}
           onAddBot={handleAddBot}
           onSimulatePractice={(correct) => handleSimulatePractice(correct)}
+          onHostAction={handleHostAction}
         />
 
         <main className="grid min-h-0 flex-1 gap-4 overflow-y-auto bg-[radial-gradient(circle_at_top,_rgba(255,153,0,0.08),_transparent_50%)] p-4 lg:grid-cols-2 lg:overflow-hidden">
@@ -312,7 +318,7 @@ export const SandboxWorkspace = () => {
             plugin={selectedPlugin}
             state={sandboxState}
             mode={mode}
-            onEvent={onEvent}
+            onPlayerEvent={onPlayerEvent}
             onBotAction={handleBotAction}
             onAddBot={handleAddBot}
             onRemoveBot={handleRemoveBot}

@@ -219,6 +219,7 @@
     "roundLabel": "R{{round}}",
     "scanToJoin": "Escanea con un móvil real para probar la experiencia táctil",
     "simCorrect": "Simular acierto",
+    "simFinishRound": "Finalizar ronda (Gran premio)",
     "simWrong": "Simular fallo",
     "singleBotView": "Un bot",
     "skipRound": "Saltar ronda",

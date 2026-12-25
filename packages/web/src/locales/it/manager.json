@@ -219,6 +219,7 @@
     "roundLabel": "R{{round}}",
     "scanToJoin": "Scansiona con un telefono reale per testare l'UX touch",
     "simCorrect": "Simula corretta",
+    "simFinishRound": "Finisci round (Scelta grande)",
     "simWrong": "Simula errata",
     "singleBotView": "Singolo bot",
     "skipRound": "Salta round",

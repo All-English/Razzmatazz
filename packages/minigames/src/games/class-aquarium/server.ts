@@ -34,7 +34,6 @@ const MIN_WATER_DELTA = 0.005
 const MAX_WATER_DELTA = 0.2
 const MIN_TARGET_ANSWERS = 4
 const OVERCHARGE_MULTIPLIER = 0.5
-const OFFER_CHOICE_COUNT = 3
 
 const PACE_MULTIPLIERS: Readonly<Record<string, number>> = {
   fast: 0.7,
@@ -83,7 +82,6 @@ export interface AquariumPlayerProgress {
   crittersAdded: number
   bigAdded: number
   pendingOffers: AquariumOffer[]
-  lastOfferedIds: AquariumItemId[]
 }
 
 export interface ClassAquariumSession {
@@ -203,7 +201,6 @@ const ensurePlayerProgress = (
     crittersAdded: 0,
     bigAdded: 0,
     pendingOffers: [],
-    lastOfferedIds: [],
   }
 
   session.playersByClient[clientId] = created
@@ -233,92 +230,19 @@ export const buildAquariumSnapshot = (
   activePatrolTargetIds: [...session.activePatrolTargetIds],
 })
 
-const shuffleCopy = <T>(items: readonly T[]): T[] => {
-  const copy = [...items]
-
-  for (let index = copy.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(Math.random() * (index + 1))
-    const current = copy[index]
-    const target = copy[swapIndex]
-
-    if (current !== undefined && target !== undefined) {
-      copy[index] = target
-      copy[swapIndex] = current
-    }
-  }
-
-  return copy
-}
-
-const pickUniqueIds = (
-  pool: readonly AquariumCatalogItem[],
-  count: number,
-  avoid: ReadonlySet<AquariumItemId>,
-): AquariumItemId[] => {
-  const fresh = shuffleCopy(pool.filter((item) => !avoid.has(item.id)))
-  const repeats = shuffleCopy(pool.filter((item) => avoid.has(item.id)))
-  const ordered = [...fresh, ...repeats]
-  const picked: AquariumItemId[] = []
-
-  for (const item of ordered) {
-    if (picked.length >= count) {
-      break
-    }
-
-    if (!picked.includes(item.id)) {
-      picked.push(item.id)
-    }
-  }
-
-  return picked
-}
-
-const buildOfferChoices = (
-  tier: AquariumOfferTier,
-  lastOfferedIds: readonly AquariumItemId[],
-  decorRatioLow: boolean,
-): AquariumItemId[] => {
-  const avoid = new Set<AquariumItemId>(lastOfferedIds)
-
+const buildOfferChoices = (tier: AquariumOfferTier): AquariumItemId[] => {
   if (tier === "decor") {
-    return pickUniqueIds(
-      AQUARIUM_ITEMS_BY_CATEGORY.decor,
-      OFFER_CHOICE_COUNT,
-      avoid,
-    )
+    return AQUARIUM_ITEMS_BY_CATEGORY.decor.map((item) => item.id)
   }
 
   if (tier === "big") {
-    return pickUniqueIds(
-      AQUARIUM_ITEMS_BY_CATEGORY.big,
-      OFFER_CHOICE_COUNT,
-      avoid,
-    )
+    return AQUARIUM_ITEMS_BY_CATEGORY.big.map((item) => item.id)
   }
 
-  // Mix 2 small critters + 1 decor when the reef benefits from greenery, or 3 small critters.
-  const includeDecor = decorRatioLow || Math.random() < 0.45
-
-  if (includeDecor) {
-    const smallChoices = pickUniqueIds(
-      AQUARIUM_ITEMS_BY_CATEGORY.small,
-      2,
-      avoid,
-    )
-    const decorChoice = pickUniqueIds(
-      AQUARIUM_ITEMS_BY_CATEGORY.decor,
-      1,
-      avoid,
-    )
-
-    return shuffleCopy([...smallChoices, ...decorChoice])
-  }
-
-  return pickUniqueIds(
-    AQUARIUM_ITEMS_BY_CATEGORY.small,
-    OFFER_CHOICE_COUNT,
-    avoid,
-  )
+  return [
+    ...AQUARIUM_ITEMS_BY_CATEGORY.small,
+    ...AQUARIUM_ITEMS_BY_CATEGORY.decor,
+  ].map((item) => item.id)
 }
 
 const enqueueOffer = (
@@ -326,15 +250,7 @@ const enqueueOffer = (
   progress: AquariumPlayerProgress,
   tier: AquariumOfferTier,
 ): AquariumOffer => {
-  const decorCount = session.items.filter(
-    (item) => item.category === "decor",
-  ).length
-  const decorRatioLow = decorCount < 6 && decorCount < DECOR_CAP
-  const choices = buildOfferChoices(
-    tier,
-    progress.lastOfferedIds,
-    decorRatioLow,
-  )
+  const choices = buildOfferChoices(tier)
   const offer: AquariumOffer = {
     offerId: `offer-${session.nextOfferSeq}`,
     tier,
@@ -343,7 +259,6 @@ const enqueueOffer = (
   }
 
   session.nextOfferSeq += 1
-  progress.lastOfferedIds = [...choices]
   progress.pendingOffers.push(offer)
 
   return offer
@@ -467,6 +382,66 @@ const retireOldestByCategory = (
   session.items = session.items.filter((item) => item.id !== oldest.id)
 }
 
+const launchSharkPatrol = (
+  ctx: MinigameServerContext<ClassAquariumSession>,
+  targetIds: string[],
+): void => {
+  const { sessionState } = ctx
+
+  if (sessionState.sharkPatrolActive) {
+    return
+  }
+
+  const sharkId = `shark-${sessionState.nextSharkSeq}`
+
+  sessionState.nextSharkSeq += 1
+  sessionState.sharkPatrolActive = true
+  sessionState.activePatrolTargetIds = [...targetIds]
+
+  ctx.emitToHost("shark-patrol", {
+    sharkId,
+    targetIds: [...targetIds],
+  })
+
+  ctx.setTimeout(SHARK_PATROL_DURATION_MS, () => {
+    const targetSet = new Set(targetIds)
+    const beforeCount = sessionState.items.length
+
+    sessionState.items = sessionState.items.filter(
+      (item) => !targetSet.has(item.id),
+    )
+
+    const removedCount = beforeCount - sessionState.items.length
+
+    sessionState.sharkGulps += removedCount
+    sessionState.sharkPatrolActive = false
+    sessionState.activePatrolTargetIds = []
+    ctx.emitToHost("state", buildAquariumSnapshot(sessionState))
+  })
+}
+
+const handleTriggerSharkPatrol = (
+  ctx: MinigameServerContext<ClassAquariumSession>,
+): void => {
+  if (ctx.sessionState.sharkPatrolActive) {
+    return
+  }
+
+  const smallItems = ctx.sessionState.items.filter(
+    (item) => item.category === "small",
+  )
+  const targets =
+    smallItems.length > PROTECTED_NEWEST_SMALL
+      ? smallItems
+          .slice(0, smallItems.length - PROTECTED_NEWEST_SMALL)
+          .slice(0, 3)
+      : smallItems.slice(0, 2)
+  const targetIds = targets.map((item) => item.id)
+
+  launchSharkPatrol(ctx, targetIds)
+  ctx.emitToHost("state", buildAquariumSnapshot(ctx.sessionState))
+}
+
 const runCrowdingControl = (
   ctx: MinigameServerContext<ClassAquariumSession>,
 ): void => {
@@ -513,32 +488,7 @@ const runCrowdingControl = (
       return
     }
 
-    const sharkId = `shark-${sessionState.nextSharkSeq}`
-
-    sessionState.nextSharkSeq += 1
-    sessionState.sharkPatrolActive = true
-    sessionState.activePatrolTargetIds = targetIds
-
-    ctx.emitToHost("shark-patrol", {
-      sharkId,
-      targetIds: [...targetIds],
-    })
-
-    ctx.setTimeout(SHARK_PATROL_DURATION_MS, () => {
-      const targetSet = new Set(targetIds)
-      const beforeCount = sessionState.items.length
-
-      sessionState.items = sessionState.items.filter(
-        (item) => !targetSet.has(item.id),
-      )
-
-      const removedCount = beforeCount - sessionState.items.length
-
-      sessionState.sharkGulps += removedCount
-      sessionState.sharkPatrolActive = false
-      sessionState.activePatrolTargetIds = []
-      ctx.emitToHost("state", buildAquariumSnapshot(sessionState))
-    })
+    launchSharkPatrol(ctx, targetIds)
 
     return
   }
@@ -919,6 +869,11 @@ export const classAquariumServerPlugin: MinigameServerPlugin<ClassAquariumSessio
 
       if (action.type === "skip") {
         handleSkipAction(ctx, player, action.payload)
+      }
+    },
+    onHostAction: (ctx, action) => {
+      if (action.type === "trigger-shark-patrol") {
+        handleTriggerSharkPatrol(ctx)
       }
     },
     onPlayerReconnect: (ctx, player) => {
