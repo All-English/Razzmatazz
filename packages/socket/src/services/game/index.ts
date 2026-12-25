@@ -84,10 +84,10 @@ class Game {
 
     this.io = io
     this.onSaveResult = onSaveResult ?? saveResult
-    this.originalQuizz = JSON.parse(JSON.stringify(quizz))
-    this.quizz = JSON.parse(JSON.stringify(this.originalQuizz))
+    this.originalQuizz = JSON.parse(JSON.stringify(quizz)) as Quizz
+    this.quizz = JSON.parse(JSON.stringify(this.originalQuizz)) as Quizz
     this.gameId = uuid()
-    this.quizzId = (quizz as QuizzWithId).id ?? ""
+    this.quizzId = (quizz as Partial<QuizzWithId>).id ?? ""
 
     let code = ""
 
@@ -451,6 +451,7 @@ class Game {
     }
 
     const pendingLeave = this.pendingLobbyLeaves.get(clientId)
+
     if (pendingLeave) {
       clearTimeout(pendingLeave)
       this.pendingLobbyLeaves.delete(clientId)
@@ -467,7 +468,10 @@ class Game {
           }
 
         // Clone to avoid mutating shared state reference
-        status = JSON.parse(JSON.stringify(status))
+        status = JSON.parse(JSON.stringify(status)) as {
+          name: Status
+          data: StatusDataMap[Status]
+        }
 
         if (this.mode === "practice" && status.name === STATUS.SHOW_RESULT) {
           status = this.round.getPracticeNextQuestionStatus(player.username)
@@ -500,11 +504,15 @@ class Game {
           lobbyPoll: this.started
             ? null
             : this.buildLobbyPollState(player.clientId),
+          practiceMinigameId: this.round.getActivePracticeMinigameId(),
         })
         socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
         this.playerManager.broadcastCount()
 
-        if (this.round.getMinigamePhase() === "active") {
+        if (
+          this.round.getMinigamePhase() === "active" ||
+          this.round.isMinigameActiveOrPractice()
+        ) {
           this.round.handlePlayerReconnect(player)
         }
 
@@ -534,7 +542,10 @@ class Game {
       }
 
     // Clone to avoid mutating shared state reference
-    status = JSON.parse(JSON.stringify(status))
+    status = JSON.parse(JSON.stringify(status)) as {
+      name: Status
+      data: StatusDataMap[Status]
+    }
 
     if (this.mode === "practice" && status.name === STATUS.SHOW_RESULT) {
       status = this.round.getPracticeNextQuestionStatus(player.username)
@@ -568,11 +579,15 @@ class Game {
       lobbyPoll: this.started
         ? null
         : this.buildLobbyPollState(player.clientId),
+      practiceMinigameId: this.round.getActivePracticeMinigameId(),
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
     this.playerManager.broadcastCount()
 
-    if (this.round.getMinigamePhase() === "active") {
+    if (
+      this.round.getMinigamePhase() === "active" ||
+      this.round.isMinigameActiveOrPractice()
+    ) {
       this.round.handlePlayerReconnect(player)
     }
 
@@ -601,17 +616,22 @@ class Game {
 
   removePlayer(socketId: string): Player | undefined {
     const player = this.playerManager.findById(socketId)
-    if (!player) return undefined
 
-    const clientId = player.clientId
+    if (!player) {
+      return undefined
+    }
+
+    const { clientId } = player
 
     const existing = this.pendingLobbyLeaves.get(clientId)
+
     if (existing) {
       clearTimeout(existing)
       this.pendingLobbyLeaves.delete(clientId)
     }
 
     const removedPlayer = this.playerManager.removeByClientId(clientId)
+
     if (removedPlayer) {
       this.round.handlePlayerLeave(removedPlayer)
 
@@ -644,9 +664,9 @@ class Game {
   }
 
   updateQuiz(quizz: Quizz) {
-    this.originalQuizz = JSON.parse(JSON.stringify(quizz))
-    this.quizz = JSON.parse(JSON.stringify(this.originalQuizz))
-    this.quizzId = (quizz as QuizzWithId).id ?? ""
+    this.originalQuizz = JSON.parse(JSON.stringify(quizz)) as Quizz
+    this.quizz = JSON.parse(JSON.stringify(this.originalQuizz)) as Quizz
+    this.quizzId = (quizz as Partial<QuizzWithId>).id ?? ""
     this.round.updateQuizz(this.quizz)
 
     // Broadcast the new correctSentences to all players in the lobby
@@ -728,12 +748,14 @@ class Game {
     socket: Socket,
     submission: { questionIndex: number } & AnswerSubmission,
   ): void
+  // oxlint-disable-next-line max-params
   practiceSubmit(
     socket: Socket,
     questionIndex: number,
     submittedSentence: string,
     submittedChunks: string[],
   ): void
+  // oxlint-disable-next-line max-params
   practiceSubmit(
     socket: Socket,
     questionIndexOrSubmission:
@@ -785,7 +807,7 @@ class Game {
     this.savePracticeResults()
 
     // Reset all round + player state
-    this.quizz = JSON.parse(JSON.stringify(this.originalQuizz))
+    this.quizz = JSON.parse(JSON.stringify(this.originalQuizz)) as Quizz
     this.round.reset()
     this.playerManager.resetScores()
 
@@ -847,7 +869,9 @@ class Game {
     if (this.mode !== "practice") {
       return
     }
+
     const practiceResults = this.round.getPracticeResults()
+
     if (practiceResults.length === 0) {
       return
     }

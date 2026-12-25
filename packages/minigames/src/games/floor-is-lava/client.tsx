@@ -2873,7 +2873,7 @@ const getOverallChampionSummary = (
   const statParts: string[] = []
 
   if (bestHeats > 0) {
-    statParts.push(`${bestHeats}/${frame.totalHeats} rounds`)
+    statParts.push(`${bestHeats}/${frame.totalHeats} Rounds Finished`)
   }
 
   if (bestGems > 0) {

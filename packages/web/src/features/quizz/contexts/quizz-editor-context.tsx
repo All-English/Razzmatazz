@@ -10,7 +10,6 @@ import type {
 } from "@razzia/common/types/game"
 import {
   getQuestionType,
-  isChoiceQuestion,
   isSentenceQuestion,
   isSingleQuestion,
 } from "@razzia/common/utils/questions"
@@ -19,10 +18,16 @@ import {
   isValidChunksOrder,
 } from "@razzia/web/features/quizz/utils/chunks"
 import {
+  cloneQuestionDrafts,
+  switchQuestionType,
+  type QuestionTypeDrafts,
+} from "@razzia/web/features/quizz/utils/question-type-switch"
+import {
   createContext,
   useContext,
   useState,
   useMemo,
+  useRef,
   type PropsWithChildren,
 } from "react"
 import { v7 as uuid } from "uuid"
@@ -193,6 +198,7 @@ export const QuizzEditorProvider = ({
   const [currentIndex, setCurrentIndex] = useState(0)
   const currentQuestion = questions[clampIndex(currentIndex, questions)]
   const [hasSaved, setHasSaved] = useState(false)
+  const typeDraftsRef = useRef<Map<string, QuestionTypeDrafts>>(new Map())
 
   // Track the initial normalized state to determine if the editor is dirty
   const initialNormalizedSubject = useMemo(() => {
@@ -247,81 +253,40 @@ export const QuizzEditorProvider = ({
     setQuestions((prev) =>
       prev.map((q, i) => {
         if (i !== index) return q
-        if (getQuestionType(q) === nextType) return q
 
-        const base = {
-          id: q.id,
-          prompt: q.prompt,
-          ...(q.media ? { media: q.media } : {}),
-          cooldown: q.cooldown,
-          time: q.time,
-        }
+        const { question, drafts } = switchQuestionType(
+          q,
+          nextType,
+          typeDraftsRef.current.get(q.id),
+        )
 
-        if (nextType === QUESTION_TYPES.SENTENCE) {
-          return {
-            ...base,
-            type: QUESTION_TYPES.SENTENCE,
-            scrambledChunks: ["", ""],
-            correctChunks: ["", ""],
-            correctSentence: "",
-          }
-        }
+        typeDraftsRef.current.set(q.id, drafts)
 
-        if (isChoiceQuestion(q)) {
-          const answers = [...q.answers]
-
-          if (nextType === QUESTION_TYPES.SINGLE) {
-            const firstSolution = q.solutions[0] ?? 0
-            const validSolution =
-              firstSolution >= 0 && firstSolution < answers.length
-                ? firstSolution
-                : 0
-
-            return {
-              ...base,
-              type: QUESTION_TYPES.SINGLE,
-              answers,
-              solutions: [validSolution],
-            }
-          }
-
-          return {
-            ...base,
-            type: QUESTION_TYPES.MULTI,
-            answers,
-            solutions: q.solutions.length > 0 ? [...q.solutions] : [0],
-            options: { scoringMode: SCORING_MODES.BALANCED },
-          }
-        }
-
-        if (nextType === QUESTION_TYPES.SINGLE) {
-          return {
-            ...base,
-            type: QUESTION_TYPES.SINGLE,
-            answers: ["", "", "", ""],
-            solutions: [0],
-          }
-        }
-
-        return {
-          ...base,
-          type: QUESTION_TYPES.MULTI,
-          answers: ["", "", "", ""],
-          solutions: [0],
-          options: { scoringMode: SCORING_MODES.BALANCED },
-        }
+        return question
       }),
     )
   }
 
   const duplicateQuestion = (index: number) => {
+    const newId = uuid()
+
     setQuestions((prev) => {
+      const source = prev[index]
+      const clonedDrafts = cloneQuestionDrafts(
+        typeDraftsRef.current.get(source.id),
+      )
+
+      if (clonedDrafts) {
+        typeDraftsRef.current.set(newId, clonedDrafts)
+      }
+
       const copy = {
-        ...JSON.parse(JSON.stringify(prev[index])),
-        id: uuid(),
+        ...JSON.parse(JSON.stringify(source)),
+        id: newId,
       }
       const next = [...prev]
       next.splice(index + 1, 0, copy)
+
       return next
     })
     setCurrentIndex(index + 1)
@@ -329,7 +294,16 @@ export const QuizzEditorProvider = ({
 
   const removeQuestion = (index: number) => {
     const next = questions.filter((_, i) => i !== index)
-    setQuestions(next)
+
+    setQuestions((prev) => {
+      const removed = prev[index]
+
+      if (removed) {
+        typeDraftsRef.current.delete(removed.id)
+      }
+
+      return prev.filter((_, i) => i !== index)
+    })
     setCurrentIndex((current) => {
       if (current < index) {
         return current
@@ -337,6 +311,7 @@ export const QuizzEditorProvider = ({
       if (current > index) {
         return current - 1
       }
+
       return clampIndex(current, next)
     })
   }

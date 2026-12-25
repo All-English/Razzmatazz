@@ -229,6 +229,8 @@
     "subtitle": "Aperçu en direct isolé",
     "summaryLabel": "Résumé de la manche",
     "title": "Bac à sable mini-jeux",
+    "viewportPhone": "Téléphone",
+    "viewportTablet": "Tablette",
     "waitingForRound": "En attente du début de la manche",
     "waitingForRoundHint": "Cliquez sur Lancer la manche pour monter la vue PlayerView interactive du bot sélectionné.",
     "offlineTitle": "Serveur de jeu en direct requis",

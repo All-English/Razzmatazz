@@ -109,6 +109,7 @@ export interface ServerToClientEvents {
     }
     currentQuestion: GameUpdateQuestion
     lobbyPoll?: LobbyPollState | null
+    practiceMinigameId?: string | null
   }) => void
   [EVENTS.PLAYER.UPDATE_LEADERBOARD]: (_data: { leaderboard: Player[] }) => void
   [EVENTS.PLAYER.UPDATE]: (_player: Player) => void

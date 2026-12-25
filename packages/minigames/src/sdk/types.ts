@@ -46,6 +46,10 @@ export interface PracticeAnswerEvent {
   correct: boolean
   questionIndex: number
   timestamp: number
+  completedCount?: number
+  totalQuestions?: number
+  practiceRound?: number
+  roundCompleted?: boolean
 }
 
 export interface MinigameServerContext<TSession = Record<string, unknown>> {

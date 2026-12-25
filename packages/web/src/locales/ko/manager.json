@@ -229,6 +229,8 @@
     "subtitle": "격리된 실시간 미리보기",
     "summaryLabel": "라운드 요약",
     "title": "미니게임 샌드박스",
+    "viewportPhone": "휴대폰",
+    "viewportTablet": "태블릿",
     "waitingForRound": "라운드 시작 대기 중",
     "waitingForRoundHint": "라운드 시작을 클릭하여 선택한 봇의 인터랙티브 PlayerView를 표시하세요.",
     "offlineTitle": "라이브 게임 서버 필요",

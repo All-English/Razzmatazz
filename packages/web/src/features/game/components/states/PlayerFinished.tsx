@@ -158,7 +158,7 @@ const PlayerFinished = ({
 
   return (
     <div className="flex h-full flex-1 flex-col items-center justify-center gap-4 px-4 py-8">
-      <p className="text-center text-4xl font-bold text-white drop-shadow-lg md:text-5xl">
+      <p className="text-center text-3xl font-black text-white drop-shadow-lg md:text-5xl">
         {subject}
       </p>
 
@@ -243,53 +243,50 @@ const PlayerFinished = ({
           )}
         </div>
       ) : (
-        <>
-          <p className="text-center text-3xl font-bold text-white drop-shadow-lg md:text-4xl">
+        <div className="flex flex-col items-center gap-3">
+          <p className="text-center text-5xl font-black text-white drop-shadow-lg sm:text-6xl">
             {typeof rank === "number"
               ? t("game:rank", { count: rank, ordinal: true })
               : "—"}
           </p>
-          <p className="mt-2 rounded bg-black/40 px-6 py-2 text-2xl font-bold text-white">
+          <p className="rounded-2xl border border-white/20 bg-black/45 px-7 py-2.5 text-3xl font-black text-amber-200 tabular-nums">
             {player?.points ?? 0} pts
           </p>
-          <p className="mt-6 animate-pulse text-base font-semibold text-white/60">
-            {t("game:waitingForHost")}
-          </p>
-        </>
+        </div>
       )}
 
       {(myQuizStat || myAwards.length > 0) && (
-        <div className="mt-2 flex w-full max-w-md flex-col gap-3">
+        <div className="mt-2 flex w-full max-w-lg flex-col gap-4">
           {myQuizStat && (
-            <div className="rounded-2xl border border-white/15 bg-black/45 p-4 text-white shadow-xl backdrop-blur-md">
-              <div className="mb-2 flex items-center gap-2 text-xs font-black tracking-widest text-white/60 uppercase">
-                <CheckCircle2 className="size-4 text-emerald-400" />
+            <div className="rounded-2xl border border-white/15 bg-black/50 p-5 text-white shadow-xl backdrop-blur-md">
+              <div className="mb-3 flex items-center gap-2 text-sm font-black tracking-widest text-white/75 uppercase">
+                <CheckCircle2 className="size-5 text-emerald-400" />
                 <span>
                   {t("game:playerFinished.quizAccuracy", "Quiz Accuracy")}
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-xl bg-emerald-500/15 p-2.5">
-                  <p className="text-2xl font-black text-emerald-300 tabular-nums">
+              <div className="grid grid-cols-3 gap-3 text-center">
+                <div className="rounded-xl bg-emerald-500/15 p-3">
+                  <p className="text-3xl font-black text-emerald-300 tabular-nums sm:text-4xl">
                     {myQuizStat.correctCount}
                   </p>
-                  <p className="text-[11px] font-bold text-emerald-100/80 uppercase">
+                  <p className="mt-0.5 text-xs font-bold text-emerald-100/85 uppercase sm:text-sm">
                     {t("game:awards.right", "Right")}
                   </p>
                 </div>
-                <div className="rounded-xl bg-rose-500/15 p-2.5">
-                  <p className="text-2xl font-black text-rose-300 tabular-nums">
+                <div className="rounded-xl bg-rose-500/15 p-3">
+                  <p className="text-3xl font-black text-rose-300 tabular-nums sm:text-4xl">
                     {myQuizStat.wrongCount}
                   </p>
-                  <p className="text-[11px] font-bold text-rose-100/80 uppercase">
+                  <p className="mt-0.5 text-xs font-bold text-rose-100/85 uppercase sm:text-sm">
                     {t("game:awards.wrong", "Wrong")}
                   </p>
                 </div>
-                <div className="rounded-xl bg-amber-500/15 p-2.5">
-                  <p className="text-2xl font-black text-amber-200 tabular-nums">
+                <div className="rounded-xl bg-amber-500/15 p-3">
+                  <p className="text-3xl font-black text-amber-200 tabular-nums sm:text-4xl">
                     {myAccuracyPct}%
                   </p>
-                  <p className="text-[11px] font-bold text-amber-100/80 uppercase">
+                  <p className="mt-0.5 text-xs font-bold text-amber-100/85 uppercase sm:text-sm">
                     {t("game:awards.accuracy", "Accuracy")}
                   </p>
                 </div>
@@ -298,14 +295,14 @@ const PlayerFinished = ({
           )}
 
           {myAwards.length > 0 && (
-            <div className="rounded-2xl border border-amber-300/30 bg-amber-500/10 p-4 text-white shadow-xl backdrop-blur-md">
-              <div className="mb-2.5 flex items-center gap-2 text-xs font-black tracking-widest text-amber-200 uppercase">
-                <Award className="size-4" />
+            <div className="rounded-2xl border border-amber-300/35 bg-amber-500/12 p-5 text-white shadow-xl backdrop-blur-md">
+              <div className="mb-3 flex items-center gap-2 text-sm font-black tracking-widest text-amber-200 uppercase">
+                <Award className="size-5" />
                 <span>
                   {t("game:playerFinished.yourAwards", "Your Awards")}
                 </span>
               </div>
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-3">
                 {myAwards.map((award) => {
                   const myWin = award.winners.find(
                     (w) =>
@@ -314,31 +311,32 @@ const PlayerFinished = ({
                         ? w.username === player.username
                         : false),
                   )
+                  const detail = award.subtitle ?? award.gameName
 
                   return (
                     <div
                       key={award.id}
-                      className="flex items-center justify-between gap-2 rounded-xl bg-black/30 px-3 py-2"
+                      className="flex items-center justify-between gap-3 rounded-2xl bg-black/35 p-3.5"
                     >
-                      <div className="flex min-w-0 items-center gap-2">
+                      <div className="flex min-w-0 items-center gap-3">
                         <AwardBadgeIcon
                           icon={award.icon}
-                          className="text-2xl"
-                          imgClassName="h-10 w-10 shrink-0"
+                          className="shrink-0 text-4xl leading-none"
+                          imgClassName="h-14 w-14 shrink-0"
                         />
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-black text-white">
+                          <p className="text-lg leading-tight font-black text-white sm:text-xl">
                             {award.title}
                           </p>
-                          {award.gameName && (
-                            <p className="truncate text-[11px] text-white/60">
-                              {award.gameName}
+                          {detail && (
+                            <p className="mt-0.5 text-sm font-medium text-white/80">
+                              {detail}
                             </p>
                           )}
                         </div>
                       </div>
                       {myWin?.valueLabel && (
-                        <span className="shrink-0 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-xs font-bold text-amber-200">
+                        <span className="shrink-0 rounded-full bg-amber-400/20 px-3 py-1 text-sm font-black text-amber-200">
                           {myWin.valueLabel}
                         </span>
                       )}
@@ -349,6 +347,12 @@ const PlayerFinished = ({
             </div>
           )}
         </div>
+      )}
+
+      {!isPracticeMode && (
+        <p className="mt-2 animate-pulse text-base font-semibold text-white/70">
+          {t("game:waitingForHost")}
+        </p>
       )}
     </div>
   )

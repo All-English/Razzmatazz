@@ -177,6 +177,8 @@
   "minigameSkip": "Minispiel überspringen",
   "minigameStartingIn": "Startet in",
   "minigameSyncingPlayer": "Spielerstatus wird synchronisiert…",
+  "minigameShowAll": "Alle anzeigen ({{count}})",
+  "minigameShowTop5": "Top 5 anzeigen",
   "minigameYourAwards": "Deine Auszeichnungen",
   "minigameYourRank": "Dein Rang",
   "playerFinished": {

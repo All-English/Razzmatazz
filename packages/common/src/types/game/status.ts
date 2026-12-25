@@ -51,6 +51,7 @@ export interface CommonStatusDataMap {
     questionIndex: number
     easyMode?: boolean
     sprintMode?: boolean
+    practiceMinigameId?: string | null
   }
   SHOW_RESULT: {
     questionType?: QuestionType
@@ -73,6 +74,7 @@ export interface CommonStatusDataMap {
     rank?: number
     practiceTime?: number
     practiceSessionEnded?: boolean
+    practiceMinigameId?: string | null
     quizStats?: QuizPlayerStat[]
     awards?: SessionAward[]
     playerStats?: Record<string, Record<string, string | number>>

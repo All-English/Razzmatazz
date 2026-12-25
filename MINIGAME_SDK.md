@@ -258,7 +258,7 @@ export interface MinigameClientPlugin {
 
 - Always return the unsubscribe functions returned by `onEvent(...)` from your `useEffect` cleanup.
 - `HostView` is designed for the classroom projector (wide layout, readable from the back row).
-- `PlayerView` is designed for phones (portrait-friendly, big tap targets, minimal scrolling).
+- `PlayerView` is designed primarily for **tablets in landscape orientation** (wide 4:3 touch layout, big thumb-friendly tap targets, minimal scrolling, while scaling gracefully on phones).
 - `PracticeHostView` is optional — omit it if `supportsPractice: false`, or provide it for live Practice Mode widgets.
 - The host app wraps `HostView`, `PlayerView`, and `PracticeHostView` in a React `ErrorBoundary`, so a runtime crash in your plugin will not take down the quiz.
 
@@ -1559,7 +1559,7 @@ Do **not** use Unicode emojis anywhere in Razzmatazz mini-games. Aim for **visua
   - **Backgrounds, arenas, tiles, and world themes** are free to match each game's own cohesive art direction (for example, retro sci-fi lab, storybook island, chunky pixel arcade, volcanic stone arena, or tabletop board game).
   - **Keep avatars popping cleanly:** Whatever style a game chooses, keep strong figure-ground contrast behind players and avoid photorealistic textures or busy visual clutter so the `#1E293B`-outlined avatars read instantly from the back of the classroom.
   - Generate isolated sprites/icons on a clean solid `#F1F5F9` backdrop for easy cutout.
-- **Tool & billing rule:** Always default to the built-in `image-generator` subagent (zero API billing). Never call paid `gemini-api` without explicit user permission.
+- **Tool & billing rule:** Always try the built-in `image-generator` subagent first (zero API billing). Whenever `image-generator` hits quota/capacity limits or stops working (e.g., HTTP 429/503/unavailable), automatically fall back to the `gemini-api` CLI (`gemini-api-cli` skill) without waiting for user permission.
 - **Asset storage, cutout & PWA budget:**
   - Save transparent PNG cutouts under `packages/web/public/images/<game-id>/` (served at `/images/<game-id>/<asset>.png`).
   - Strip the solid `#F1F5F9` backdrop cleanly (reuse `.agents/skills/razzmatazz-avatars/scripts/process_avatar.py` for 256×256 square sprites/icons, or an equivalent flood-fill cutout for non-square props/backgrounds) and visually inspect each cutout with `read_file` on a dark background to confirm zero grey halo.
@@ -1593,9 +1593,9 @@ Keep these rules front and center whenever you or an AI writes a mini-game:
 5. **Always terminate rounds cleanly.**
    Every Versus mini-game must call `ctx.endRound(...)` from a `ctx.setTimer(...)` callback or a win condition — never leave students stuck on `MINIGAME_ACTIVE`. Razzmatazz's host-owned soft session timer relies on each round ending cleanly via `ctx.endRound(...)` (do not implement an internal multi-minute session timer inside the mini-game).
 6. **Validate and clamp all `action.payload` inputs on the server.**
-   Treat `action.payload` as untrusted `unknown` from student phones. Check field types with `typeof` and clamp numbers (see `getTapAmount` in `_template/server.ts`).
+   Treat `action.payload` as untrusted `unknown` from student devices. Check field types with `typeof` and clamp numbers (see `getTapAmount` in `_template/server.ts`).
 7. **Support reconnects.**
-   Implement `onPlayerReconnect` (send current snapshot to `player.id`) and `onHostReconnect` (send snapshot via `ctx.emitToHost`) so a refreshed phone or projector recovers immediately.
+   Implement `onPlayerReconnect` (send current snapshot to `player.id`) and `onHostReconnect` (send snapshot via `ctx.emitToHost`) so a refreshed tablet or projector recovers immediately.
 8. **Respect the equal-footing rule.**
    Never read or request quiz scores, streaks, or response speed to give gameplay advantages inside a Versus mini-game.
 9. **No emojis — use Nano Banana artwork (or `lucide-react` for UI chrome).**
@@ -1609,11 +1609,11 @@ Build with `devOnly: true` first, then run through this checklist in `/manager/s
 
 1. **Select your game**: Open the Manager dashboard and navigate to **Sandbox** (`/manager/sandbox`), then choose your `devOnly: true` game.
 2. **Add bots**: Spawn 4–8 bots so you can watch team balancing, crowd behavior, and tie-breaking without needing extra devices.
-3. **Inspect `HostView` + `PlayerView` side by side**: Click **Start Round** and verify the projector view and phone view both render cleanly, respond to actions, and count down properly.
+3. **Inspect `HostView` + `PlayerView` side by side**: Click **Start Round** and verify the projector view and tablet (landscape) player preview both render cleanly, respond to actions, and count down properly.
 4. **Test multi-round persistence**: For `kind: "persistent"` games, play Round 1 to summary, then click **Start Round** again for Round 2 and confirm `sessionState` totals and team assignments persist. Use **Reset Session** to confirm `createSessionState()` wipes cleanly.
 5. **Simulate Practice answers**: If `supportsPractice: true`, switch to Practice mode in the Sandbox and click the simulate buttons (correct/wrong) to verify `PracticeHostView` updates live.
 6. **Preview the Award Ceremony**: Trigger **Preview Awards** to check your `MinigameAward` titles, icons, multi-winner tie layouts, and `valueLabel` formatting.
-7. **Test on a real phone**: Join the Sandbox session using the shown PIN/QR code from a real phone to check portrait layout, thumb tap targets, and scroll lock.
+7. **Test on a real tablet (landscape)**: Join the Sandbox session using the shown PIN/QR code from a real tablet in landscape orientation (and optionally a phone) to check wide touch layout, thumb tap targets, and scroll lock.
 8. **Watch the Event Log**: Inspect `c2s` / `s2c` events if anything looks stuck or spams too often.
 
 ### Before graduating from `devOnly: true`
@@ -1643,7 +1643,7 @@ Game Idea:
 - Kind: [intermission | persistent]
 - Modes: [supportsVersus: true/false, supportsPractice: true/false]
 - Round duration: [e.g., 20 seconds]
-- Core mechanic: [1-3 sentences describing what players tap/move on phones and what the projector shows]
+- Core mechanic: [1-3 sentences describing what players tap/move on landscape tablets and what the projector shows]
 - Win condition & awards: [e.g., Top Survivor, Fastest Jump, Winning Team — support ties via winners[]]
 
 Rules & Constraints:

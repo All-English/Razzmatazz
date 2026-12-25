@@ -1337,10 +1337,7 @@ export function buildFloorIsLavaAwards(
   }
 
   if (maxHeatsSurvived > 0) {
-    const label =
-      maxHeatsSurvived >= TOTAL_HEATS
-        ? `Survived ${TOTAL_HEATS}/${TOTAL_HEATS}!`
-        : `Survived ${maxHeatsSurvived}/${TOTAL_HEATS}`
+    const label = `${Math.min(maxHeatsSurvived, TOTAL_HEATS)}/${TOTAL_HEATS} Rounds Finished`
     const survivorWinners = players
       .filter(
         (player) =>
@@ -1353,13 +1350,13 @@ export function buildFloorIsLavaAwards(
       awards.push({
         id: "lava-survivor",
         title: "Lava Survivor",
-        subtitle: "Outlasted the crumbling stone tiles",
+        subtitle: "Stayed safe the longest!",
         icon: "/images/floor-is-lava/lava-survivor.png",
         winners: survivorWinners,
       })
     }
   } else if (players.length > 0) {
-    const label = `${maxRoundedSurvival.toFixed(1)}s`
+    const label = `${maxRoundedSurvival.toFixed(1)}s safe`
     const survivorWinners = players
       .filter(
         (player) =>
@@ -1373,7 +1370,7 @@ export function buildFloorIsLavaAwards(
       awards.push({
         id: "lava-survivor",
         title: "Lava Survivor",
-        subtitle: "Longest total time standing above the lava",
+        subtitle: "Stayed safe the longest!",
         icon: "/images/floor-is-lava/lava-survivor.png",
         winners: survivorWinners,
       })
@@ -1381,7 +1378,8 @@ export function buildFloorIsLavaAwards(
   }
 
   if (maxCloseCalls > 0) {
-    const label = maxCloseCalls === 1 ? "1 escape" : `${maxCloseCalls} escapes`
+    const label =
+      maxCloseCalls === 1 ? "1 close call" : `${maxCloseCalls} close calls`
     const closeCallWinners = players
       .filter(
         (player) =>
@@ -1394,7 +1392,7 @@ export function buildFloorIsLavaAwards(
       awards.push({
         id: "close-call",
         title: "Close Call",
-        subtitle: "Most last-second dashes off crumbling tiles",
+        subtitle: "Jumped away just in time!",
         icon: "/images/floor-is-lava/close-call.png",
         winners: closeCallWinners,
       })
@@ -1402,7 +1400,7 @@ export function buildFloorIsLavaAwards(
   }
 
   if (maxRoundedDistance > 0) {
-    const label = `${maxRoundedDistance.toFixed(1)} tiles`
+    const label = `${maxRoundedDistance.toFixed(1)}m`
     const runnerWinners = players
       .filter(
         (player) =>
@@ -1416,7 +1414,7 @@ export function buildFloorIsLavaAwards(
       awards.push({
         id: "marathon-runner",
         title: "Marathon Runner",
-        subtitle: "Most arena ground covered across all rounds",
+        subtitle: "Ran the farthest!",
         icon: "/images/floor-is-lava/marathon-runner.png",
         winners: runnerWinners,
       })
@@ -1437,7 +1435,7 @@ export function buildFloorIsLavaAwards(
       awards.push({
         id: "gem-hunter",
         title: "Gem Hunter",
-        subtitle: "Most magma gem points snatched across all rounds",
+        subtitle: "Got the most gems!",
         icon: "/images/floor-is-lava/gem-hunter.png",
         winners: gemWinners,
       })
@@ -1753,12 +1751,10 @@ const buildScoreLabel = (options: {
   gemPoints: number
 }): string => {
   const { heatsSurvived, totalSurvivalSec, gemPoints } = options
-  let baseLabel = `${roundTenth(totalSurvivalSec).toFixed(1)}s`
+  let baseLabel = `${roundTenth(totalSurvivalSec).toFixed(1)}s safe`
 
-  if (heatsSurvived >= TOTAL_HEATS) {
-    baseLabel = `Survived ${TOTAL_HEATS}/${TOTAL_HEATS}!`
-  } else if (heatsSurvived > 0) {
-    baseLabel = `Survived ${heatsSurvived}/${TOTAL_HEATS}`
+  if (heatsSurvived > 0) {
+    baseLabel = `${Math.min(heatsSurvived, TOTAL_HEATS)}/${TOTAL_HEATS} Rounds Finished`
   }
 
   if (gemPoints > 0) {
@@ -1832,12 +1828,12 @@ const finishRound = (ctx: MinigameServerContext<FloorIsLavaSession>): void => {
       survivalSec: roundTenth(avatar?.totalSurvivalSec ?? 0),
       closeCalls: avatar?.closeCalls ?? 0,
       gemPoints: avatar?.gemPoints ?? 0,
-      distanceTiles: roundTenth(avatar?.distanceRun ?? 0),
+      distanceMeters: roundTenth(avatar?.distanceRun ?? 0),
     }
   }
 
   ctx.endRound({
-    summaryTitle: "Floor Is Lava Results",
+    summaryTitle: "Floor Is Lava",
     leaderboard,
     awards: buildFloorIsLavaAwards(sessionState, players),
     playerStats,

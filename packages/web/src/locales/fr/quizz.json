@@ -76,6 +76,7 @@
     "lenientHint": "Points partiels pour chaque bon choix, sans pénalité pour les mauvais choix."
   },
   "choice": {
+    "promptPlaceholder": "Saisissez votre question...",
     "answersLabel": "Choix de réponse",
     "answerPlaceholder": "Réponse {{label}}",
     "markCorrect": "Marquer comme correcte",

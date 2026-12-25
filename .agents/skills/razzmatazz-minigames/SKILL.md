@@ -46,8 +46,10 @@ Before writing any code:
 - **No emojis — use Nano Banana artwork:** NEVER use Unicode emojis in
   mini-game UI, Canvas art, buttons, HUD, banners, props, or effects. Generate
   needed game art, props, badges, and custom icons via the built-in
-  `image-generator` subagent (never call paid `gemini-api` without explicit user
-  permission). Default props/icons sitting right next to avatars to the chunky
+  `image-generator` subagent first, and automatically fall back to the
+  `gemini-api` CLI (`gemini-api-cli` skill) whenever `image-generator` hits
+  quota/capacity limits or stops working (e.g., HTTP 429/503/unavailable)
+  without waiting for user permission. Default props/icons sitting right next to avatars to the chunky
   cel-shaded `#1E293B`-outlined style of `packages/common/src/avatars/prompts.json`,
   while giving each game freedom to use its own cohesive theme for worlds and
   backgrounds (e.g., retro sci-fi lab, storybook island, chunky pixel arcade) as
@@ -59,11 +61,13 @@ Before writing any code:
   (mute, close, arrows). Use `"/images/<game-id>/<badge>.png"` for `award.icon`
   (rendered via `AwardBadgeIcon`), and keep `manifest.icon` empty `""` rather
   than emojis or raw image paths (native `<select>` options render it as text).
-- **Projector + Phone/Tablet split:**
+- **Projector + Student Device split:**
   - `HostView`: designed for a classroom projector (high contrast, large HUD,
     readable from the back of the room).
-  - `PlayerView`: designed for portrait student phones/tablets (big
-    thumb-friendly controls, scroll-safe / `touch-action` friendly, minimal text).
+  - `PlayerView`: designed primarily for **tablets in landscape orientation**
+    (4:3 / wide touch layout, big thumb-friendly controls near the
+    edges/corners, scroll-safe / `touch-action` friendly, minimal text, while
+    remaining responsive on phones).
 - **Host-owned soft session timer:** The lobby handles overall session time
   limits (`Unlimited / 3m / 5m / 7m / 10m`) for both Versus and Practice modes
   and wraps up after the active round ends. Only manage your game's per-round
@@ -154,7 +158,7 @@ Before writing any code:
    - Multi-round persistence & **Reset Session** (if `kind: "persistent"`)
    - Practice answer simulation (if `supportsPractice: true`)
    - **Preview Awards** layout and tie handling
-   - Real phone join via the Sandbox PIN/QR code
+   - Real tablet/phone join via the Sandbox PIN/QR code (and check the landscape tablet preview in Sandbox)
    Once verified, flip `devOnly: true` to `false` (or remove it) and rebuild.
 4. **Repo hygiene:** Never stage or commit the pre-existing untracked
    `skills.md` file at repo root. Only run `./deploy.sh` (HTPC deploy) or

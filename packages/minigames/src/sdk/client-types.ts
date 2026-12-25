@@ -27,6 +27,7 @@ export interface MinigameClientPlugin {
   HostView: ComponentType<MinigameHostViewProps>
   PlayerView: ComponentType<MinigamePlayerViewProps>
   PracticeHostView?: ComponentType<MinigamePracticeHostViewProps>
+  PracticePlayerView?: ComponentType<MinigamePlayerViewProps>
 }
 
 export {

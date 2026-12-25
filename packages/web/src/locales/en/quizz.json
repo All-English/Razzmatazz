@@ -74,6 +74,7 @@
     "lenientHint": "Partial points for each correct choice, no penalty for wrong choices."
   },
   "choice": {
+    "promptPlaceholder": "Type your question...",
     "answersLabel": "Answer Choices",
     "answerPlaceholder": "Answer {{label}}",
     "markCorrect": "Mark as correct",

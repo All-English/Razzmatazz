@@ -76,6 +76,7 @@
     "lenientHint": "正解ごとに部分点を加算し、不正解の減点はありません。"
   },
   "choice": {
+    "promptPlaceholder": "質問を入力してください...",
     "answersLabel": "選択肢",
     "answerPlaceholder": "回答 {{label}}",
     "markCorrect": "正解としてマーク",

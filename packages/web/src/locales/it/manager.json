@@ -229,6 +229,8 @@
     "subtitle": "Anteprima isolata dal vivo",
     "summaryLabel": "Riepilogo round",
     "title": "Sandbox minigiochi",
+    "viewportPhone": "Telefono",
+    "viewportTablet": "Tablet",
     "waitingForRound": "In attesa dell'inizio del round",
     "waitingForRoundHint": "Fai clic su Avvia round per montare la PlayerView interattiva del bot selezionato.",
     "offlineTitle": "Server di gioco live richiesto",

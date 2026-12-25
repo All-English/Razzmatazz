@@ -76,6 +76,7 @@
     "lenientHint": "Puntos parciales por cada acierto, sin penalización por errores."
   },
   "choice": {
+    "promptPlaceholder": "Escribe tu pregunta...",
     "answersLabel": "Opciones de respuesta",
     "answerPlaceholder": "Respuesta {{label}}",
     "markCorrect": "Marcar como correcta",

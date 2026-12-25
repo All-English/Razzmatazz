@@ -229,6 +229,8 @@
     "subtitle": "Vista previa aislada en vivo",
     "summaryLabel": "Resumen de la ronda",
     "title": "Sandbox de minijuegos",
+    "viewportPhone": "Móvil",
+    "viewportTablet": "Tableta",
     "waitingForRound": "Esperando a que comience la ronda",
     "waitingForRoundHint": "Haz clic en Iniciar ronda para montar la vista PlayerView interactiva del bot seleccionado.",
     "offlineTitle": "Se requiere el servidor de juego en vivo",

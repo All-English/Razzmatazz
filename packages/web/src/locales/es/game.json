@@ -178,6 +178,8 @@
   "minigameSkip": "Omitir minijuego",
   "minigameStartingIn": "Comienza en",
   "minigameSyncingPlayer": "Sincronizando estado del jugador…",
+  "minigameShowAll": "Ver todos ({{count}})",
+  "minigameShowTop5": "Ver Top 5",
   "minigameYourAwards": "Tus premios",
   "minigameYourRank": "Tu puesto",
   "playerFinished": {

@@ -5,7 +5,10 @@ import type {
   MinigamePlayer,
   MinigameRoundResult,
 } from "@razzia/common/types/game"
-import type { MinigameServerPlugin } from "@razzia/minigames/sdk"
+import type {
+  MinigameServerPlugin,
+  PracticeAnswerEvent,
+} from "@razzia/minigames/sdk"
 import {
   MinigameManager,
   type MinigameEventPacket,
@@ -640,6 +643,57 @@ describe("MinigameManager", () => {
       mode: "solo",
       gems: true,
       heats: 2,
+    })
+  })
+
+  it("forwards extended PracticeAnswerEvent fields and triggers onPlayerReconnect during practice mode", () => {
+    const receivedAnswers: PracticeAnswerEvent[] = []
+    const reconnectedClients: string[] = []
+    const plugin = makeFakePlugin("practice-ext", {
+      onPracticeAnswer: (_ctx, event) => {
+        receivedAnswers.push(event)
+      },
+      onPlayerReconnect: (ctx, player) => {
+        reconnectedClients.push(player.clientId)
+        ctx.emitToPlayer(player.id, "offer", { restored: true })
+      },
+    }) as MinigameServerPlugin<unknown>
+
+    const { manager, players, playerPackets } = createHarness([plugin])
+
+    manager.startPractice("practice-ext")
+    manager.handlePracticeAnswer({
+      player: players[0],
+      correct: true,
+      questionIndex: 2,
+      timestamp: 1234,
+      completedCount: 3,
+      totalQuestions: 3,
+      practiceRound: 2,
+      roundCompleted: true,
+    })
+
+    expect(receivedAnswers).toHaveLength(1)
+    expect(receivedAnswers[0]).toMatchObject({
+      correct: true,
+      questionIndex: 2,
+      timestamp: 1234,
+      completedCount: 3,
+      totalQuestions: 3,
+      practiceRound: 2,
+      roundCompleted: true,
+    })
+
+    manager.handlePlayerReconnect(players[0])
+
+    expect(reconnectedClients).toEqual(["client-a"])
+    expect(playerPackets.at(-1)).toEqual({
+      playerId: "sock-a",
+      packet: {
+        minigameId: "practice-ext",
+        event: "offer",
+        payload: { restored: true },
+      },
     })
   })
 })

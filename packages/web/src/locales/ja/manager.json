@@ -229,6 +229,8 @@
     "subtitle": "分離されたライブプレビュー",
     "summaryLabel": "ラウンド概要",
     "title": "ミニゲーム・サンドボックス",
+    "viewportPhone": "スマホ",
+    "viewportTablet": "タブレット",
     "waitingForRound": "ラウンド開始待ち",
     "waitingForRoundHint": "「ラウンド開始」をクリックして、選択したボットの PlayerView を表示してください。",
     "offlineTitle": "ライブゲームサーバーが必要です",

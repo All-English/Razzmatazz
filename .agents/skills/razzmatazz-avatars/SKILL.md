@@ -39,8 +39,8 @@ Specify distinct colors, eyes, mouth, and silhouette features. End with: "NOT sc
 ```
 
 Tips:
-- Always default to the built-in `image-generator` subagent (zero API billing).
-- **NEVER call `gemini-api` without explicit user permission.** If `image-generator` returns `HTTP 503 UNAVAILABLE`, stop, save any ungenerated prompts under `plannedCharacters` in `prompts.json`, and ask the user whether they want to wait or explicitly authorize a `gemini-api` run.
+- Always try the built-in `image-generator` subagent first (zero API billing).
+- If `image-generator` hits quota/capacity limits or stops working (e.g., HTTP 429/503/unavailable), automatically fall back to the `gemini-api` CLI (`gemini-api-cli` skill) without waiting for user permission.
 - Generate **1 character at a time** (or a single 2×2 grid sheet on solid `#F1F5F9`
   with NO dividers/borders if capacity allows) to avoid hitting HTTP 503 capacity limits.
 - Never include arms, legs, necks, bodies, text, or frames — Razzmatazz adds

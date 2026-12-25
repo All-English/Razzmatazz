@@ -21,6 +21,7 @@ interface PlayerStore<T> {
   player: PlayerState | null
   status: Status<T> | null
   lobbyPoll: LobbyPollState | null
+  practiceMinigameId: string | null
   bestPracticeTime: number | null
   bestPracticeScore: number | null
   practiceHistory: Array<{ round: number; score: number; time: number }>
@@ -36,6 +37,7 @@ interface PlayerStore<T> {
   setStatus: <K extends keyof T>(name: K, data: T[K]) => void
   setLobbyPoll: (_poll: LobbyPollState | null) => void
   setMyPollVote: (_pollId: string, _optionId: string) => void
+  setPracticeMinigameId: (practiceMinigameId: string | null) => void
   setBestPracticeTime: (bestPracticeTime: number | null) => void
   setBestPracticeScore: (bestPracticeScore: number | null) => void
   addPracticeRun: (run: { round: number; score: number; time: number }) => void
@@ -50,6 +52,7 @@ const initialState = {
   player: null,
   status: null,
   lobbyPoll: null,
+  practiceMinigameId: null,
   bestPracticeTime: null,
   bestPracticeScore: null,
   practiceHistory: [],
@@ -115,6 +118,7 @@ export const usePlayerStore = create<PlayerStore<StatusDataMap>>((set) => ({
         },
       }
     }),
+  setPracticeMinigameId: (practiceMinigameId) => set({ practiceMinigameId }),
   setBestPracticeTime: (bestPracticeTime) => set({ bestPracticeTime }),
   setBestPracticeScore: (bestPracticeScore) => set({ bestPracticeScore }),
   addPracticeRun: (run) =>

@@ -180,6 +180,8 @@
   "minigameSkip": "Skip Mini-Game",
   "minigameStartingIn": "Starting in",
   "minigameSyncingPlayer": "Syncing player state…",
+  "minigameShowAll": "Show All ({{count}})",
+  "minigameShowTop5": "Show Top 5",
   "minigameYourAwards": "Your Awards",
   "minigameYourRank": "Your Rank",
   "playerFinished": {

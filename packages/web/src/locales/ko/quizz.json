@@ -74,6 +74,7 @@
     "lenientHint": "정답 선택마다 부분 점수를 부여하며 오답 감점이 없습니다."
   },
   "choice": {
+    "promptPlaceholder": "질문을 입력하세요...",
     "answersLabel": "보기",
     "answerPlaceholder": "보기 {{label}}",
     "markCorrect": "정답으로 표시",

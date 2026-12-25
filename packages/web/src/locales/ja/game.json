@@ -176,6 +176,8 @@
   "minigameSkip": "ミニゲームをスキップ",
   "minigameStartingIn": "開始まで",
   "minigameSyncingPlayer": "プレイヤー状態を同期中…",
+  "minigameShowAll": "全員を見る ({{count}})",
+  "minigameShowTop5": "トップ5を見る",
   "minigameYourAwards": "あなたの賞",
   "minigameYourRank": "あなたの順位",
   "playerFinished": {

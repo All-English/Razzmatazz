@@ -229,6 +229,8 @@
     "subtitle": "Isolierte Live-Vorschau",
     "summaryLabel": "Rundenzusammenfassung",
     "title": "Minispiel-Sandbox",
+    "viewportPhone": "Handy",
+    "viewportTablet": "Tablet",
     "waitingForRound": "Warten auf den Rundenstart",
     "waitingForRoundHint": "Klicken Sie auf „Runde starten“, um die interaktive PlayerView für den ausgewählten Bot zu laden.",
     "offlineTitle": "Live-Gameserver erforderlich",

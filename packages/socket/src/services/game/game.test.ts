@@ -11,6 +11,7 @@ import { gameSocketHandlers } from "@razzia/socket/handlers/game"
 import { managerSocketHandlers } from "@razzia/socket/handlers/manager"
 import * as convexService from "@razzia/socket/services/convex"
 import Game from "@razzia/socket/services/game"
+import { MinigameManager } from "@razzia/socket/services/game/minigame-manager"
 import manager from "@razzia/socket/services/manager"
 import Registry from "@razzia/socket/services/registry"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -1316,9 +1317,8 @@ describe("lobby ready indicator and voting poll", () => {
     expect(q2Build.answers).toEqual(["2", "4", "3", "6"])
     expect("solutions" in q2Build).toBe(false)
 
-    const aliceBeforeQ2 = game.players.find(
-      (p) => p.username === "Alice",
-    )!.points
+    const aliceBeforeQ2 =
+      game.players.find((p) => p.username === "Alice")?.points ?? 0
     game.submitAnswer(aliceLobbyReconnect.socket, { answerIds: [0] })
     game.submitAnswer(bob.socket, { answerIds: [0, 1] })
     await vi.advanceTimersByTimeAsync(1_000)
@@ -1396,7 +1396,7 @@ describe("lobby ready indicator and voting poll", () => {
       correct: true,
     })
 
-    // playAgain lobby WAIT previews also exclude MCQ answers
+    // PlayAgain lobby WAIT previews also exclude MCQ answers
     game.playAgain(host.socket)
     const waitAfterPlayAgain = server.emitted
       .filter(
@@ -1579,7 +1579,7 @@ describe("lobby ready indicator and voting poll", () => {
     expect(resultEvents).toHaveLength(1)
     expect(
       (
-        resultEvents[0]?.args[0] as {
+        resultEvents[0].args[0] as {
           data: StatusDataMap[typeof STATUS.SHOW_RESULT]
         }
       ).data,
@@ -1705,5 +1705,247 @@ describe("lobby ready indicator and voting poll", () => {
     ).toBe(false)
 
     manager.logout(host.socket)
+  })
+
+  it("forwards PracticeAnswerEvent progress metadata and replays Practice minigame reconnects", async () => {
+    const practiceMixedQuiz: Quizz = {
+      subject: "Practice Minigame Bridge",
+      questions: [
+        {
+          type: "sentence",
+          prompt: "Say hello",
+          scrambledChunks: ["world", "Hello"],
+          correctChunks: ["Hello", "world"],
+          correctSentence: "Hello world",
+          cooldown: 0,
+          time: 30,
+        },
+        {
+          type: "single",
+          prompt: "Pick B",
+          answers: ["A", "B"],
+          solutions: [1],
+          cooldown: 0,
+          time: 30,
+        },
+      ],
+    }
+
+    const answerSpy = vi.spyOn(
+      MinigameManager.prototype,
+      "handlePracticeAnswer",
+    )
+    const reconnectSpy = vi.spyOn(
+      MinigameManager.prototype,
+      "handlePlayerReconnect",
+    )
+
+    const server = createMockServer()
+    const host = createMockSocket("pm-mg-host", "pm-mg-host-client")
+    const alice = createMockSocket("pm-mg-alice", "pm-mg-alice-client")
+    const aliceReconnect = createMockSocket(
+      "pm-mg-alice-2",
+      "pm-mg-alice-client",
+    )
+    const bob = createMockSocket("pm-mg-bob", "pm-mg-bob-client")
+
+    const game = new Game(server.io, host.socket, practiceMixedQuiz)
+    game.join(alice.socket, "Alice")
+
+    const startPromise = game.start(host.socket, "practice", {
+      minigame: {
+        selection: "none",
+        trigger: "every-n-questions",
+        practiceMinigameId: "_template",
+      },
+    })
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    await startPromise
+
+    // Initial BUILD_SENTENCE includes practiceMinigameId
+    const initialBuild = server.emitted
+      .filter(
+        (e) =>
+          e.target === alice.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.BUILD_SENTENCE,
+      )
+      .at(-1)?.args[0] as {
+      data: StatusDataMap[typeof STATUS.BUILD_SENTENCE]
+    }
+
+    expect(initialBuild.data.practiceMinigameId).toBe("_template")
+
+    // Mid-game joiner also receives practiceMinigameId
+    game.join(bob.socket, "Bob")
+    const bobBuild = server.emitted
+      .filter(
+        (e) =>
+          e.target === bob.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.BUILD_SENTENCE,
+      )
+      .at(-1)?.args[0] as {
+      data: StatusDataMap[typeof STATUS.BUILD_SENTENCE]
+    }
+
+    expect(bobBuild.data.practiceMinigameId).toBe("_template")
+
+    // Wrong sentence answer does not advance completedCount
+    game.practiceSubmit(alice.socket, {
+      questionIndex: 0,
+      submittedSentence: "world Hello",
+      submittedChunks: ["world", "Hello"],
+    })
+
+    expect(answerSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        correct: false,
+        questionIndex: 0,
+        completedCount: 0,
+        totalQuestions: 2,
+        practiceRound: 1,
+        roundCompleted: false,
+      }),
+    )
+
+    // Correct sentence answer advances completedCount to 1 of 2
+    game.practiceSubmit(alice.socket, {
+      questionIndex: 0,
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+
+    expect(answerSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        correct: true,
+        questionIndex: 0,
+        completedCount: 1,
+        totalQuestions: 2,
+        practiceRound: 1,
+        roundCompleted: false,
+      }),
+    )
+
+    await vi.advanceTimersByTimeAsync(2_500)
+
+    // Next scheduled BUILD_SENTENCE preserves practiceMinigameId
+    const q1Build = server.emitted
+      .filter(
+        (e) =>
+          e.target === alice.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.BUILD_SENTENCE,
+      )
+      .at(-1)?.args[0] as {
+      data: StatusDataMap[typeof STATUS.BUILD_SENTENCE]
+    }
+
+    expect(q1Build.data.questionIndex).toBe(1)
+    expect(q1Build.data.practiceMinigameId).toBe("_template")
+
+    // Player refresh reconnects with practiceMinigameId and triggers onPlayerReconnect
+    game.setPlayerDisconnected(alice.socket.id)
+    game.reconnectPlayer(aliceReconnect.socket)
+
+    const reconnectPayload = aliceReconnect.emitted
+      .filter((e) => e.event === EVENTS.PLAYER.SUCCESS_RECONNECT)
+      .at(-1)?.args[0] as { practiceMinigameId?: string | null }
+
+    expect(reconnectPayload.practiceMinigameId).toBe("_template")
+    expect(reconnectSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: aliceReconnect.socket.id,
+        clientId: "pm-mg-alice-client",
+      }),
+    )
+
+    const replayedMinigameEvents = server.emitted.filter(
+      (e) =>
+        e.target === aliceReconnect.socket.id &&
+        e.event === EVENTS.MINIGAME.EVENT,
+    )
+
+    expect(replayedMinigameEvents.length).toBeGreaterThan(0)
+
+    // Final choice question completes round 1
+    game.practiceSubmit(aliceReconnect.socket, {
+      questionIndex: 1,
+      answerIds: [1],
+    })
+
+    expect(answerSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        correct: true,
+        questionIndex: 1,
+        completedCount: 2,
+        totalQuestions: 2,
+        practiceRound: 1,
+        roundCompleted: true,
+      }),
+    )
+
+    await vi.advanceTimersByTimeAsync(2_500)
+
+    // Restarting into round 2 includes practiceMinigameId and increments practiceRound
+    game.practiceRestart(aliceReconnect.socket)
+
+    const r2Build = server.emitted
+      .filter(
+        (e) =>
+          e.target === aliceReconnect.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.BUILD_SENTENCE,
+      )
+      .at(-1)?.args[0] as {
+      data: StatusDataMap[typeof STATUS.BUILD_SENTENCE]
+    }
+
+    expect(r2Build.data.practiceMinigameId).toBe("_template")
+
+    // Wrong choice answer on Bob advances completedCount on round 1
+    game.practiceSubmit(bob.socket, {
+      questionIndex: 0,
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    await vi.advanceTimersByTimeAsync(2_500)
+    game.practiceSubmit(bob.socket, {
+      questionIndex: 1,
+      answerIds: [0],
+    })
+
+    expect(answerSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        correct: false,
+        questionIndex: 1,
+        completedCount: 2,
+        totalQuestions: 2,
+        practiceRound: 1,
+        roundCompleted: true,
+      }),
+    )
+
+    game.practiceSubmit(aliceReconnect.socket, {
+      questionIndex: 0,
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+
+    expect(answerSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        correct: true,
+        questionIndex: 0,
+        completedCount: 1,
+        totalQuestions: 2,
+        practiceRound: 2,
+        roundCompleted: false,
+      }),
+    )
+
+    answerSpy.mockRestore()
+    reconnectSpy.mockRestore()
+    game.destroy()
   })
 })

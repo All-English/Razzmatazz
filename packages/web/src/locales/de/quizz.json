@@ -76,6 +76,7 @@
     "lenientHint": "Teilpunkte für jede richtige Antwort, kein Abzug für falsche Antworten."
   },
   "choice": {
+    "promptPlaceholder": "Frage eingeben...",
     "answersLabel": "Antwortmöglichkeiten",
     "answerPlaceholder": "Antwort {{label}}",
     "markCorrect": "Als richtig markieren",

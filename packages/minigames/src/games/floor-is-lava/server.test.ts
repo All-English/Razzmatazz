@@ -852,9 +852,10 @@ describe("Floor Is Lava server plugin", () => {
     const result = harness.getEndedResult()
 
     expect(result).not.toBeNull()
+    expect(result?.summaryTitle).toBe("Floor Is Lava")
     expect(result?.leaderboard?.[0]?.rank).toBe(1)
     expect(result?.leaderboard?.[1]?.rank).toBe(1)
-    expect(result?.leaderboard?.[0]?.scoreLabel).toBe("Survived 3/3!")
+    expect(result?.leaderboard?.[0]?.scoreLabel).toBe("3/3 Rounds Finished")
 
     const survivorAward = result?.awards.find(
       (award) => award.id === "lava-survivor",
@@ -867,14 +868,18 @@ describe("Floor Is Lava server plugin", () => {
     )
 
     expect(survivorAward?.icon).toBe("/images/floor-is-lava/lava-survivor.png")
+    expect(survivorAward?.subtitle).toBe("Stayed safe the longest!")
     expect(survivorAward?.winners).toHaveLength(2)
-    expect(survivorAward?.winners[0]?.valueLabel).toBe("Survived 3/3!")
+    expect(survivorAward?.winners[0]?.valueLabel).toBe("3/3 Rounds Finished")
     expect(closeCallAward?.icon).toBe("/images/floor-is-lava/close-call.png")
+    expect(closeCallAward?.subtitle).toBe("Jumped away just in time!")
     expect(closeCallAward?.winners).toHaveLength(2)
-    expect(closeCallAward?.winners[0]?.valueLabel).toBe("2 escapes")
+    expect(closeCallAward?.winners[0]?.valueLabel).toBe("2 close calls")
     expect(runnerAward?.icon).toBe("/images/floor-is-lava/marathon-runner.png")
+    expect(runnerAward?.subtitle).toBe("Ran the farthest!")
     expect(runnerAward?.winners).toHaveLength(2)
-    expect(runnerAward?.winners[0]?.valueLabel).toBe("6.2 tiles")
+    expect(runnerAward?.winners[0]?.valueLabel).toBe("6.2m")
+    expect(result?.playerStats?.c1.distanceMeters).toBe(6.2)
 
     const allElimState = floorIsLavaServerPlugin.createSessionState()
 
@@ -896,8 +901,9 @@ describe("Floor Is Lava server plugin", () => {
     const fallbackAwards = buildFloorIsLavaAwards(allElimState, players)
 
     expect(fallbackAwards[0]?.winners).toHaveLength(2)
-    expect(fallbackAwards[0]?.winners[0]?.valueLabel).toBe("18.4s")
-    expect(fallbackAwards[1]?.winners[0]?.valueLabel).toBe("1 escape")
+    expect(fallbackAwards[0]?.subtitle).toBe("Stayed safe the longest!")
+    expect(fallbackAwards[0]?.winners[0]?.valueLabel).toBe("18.4s safe")
+    expect(fallbackAwards[1]?.winners[0]?.valueLabel).toBe("1 close call")
     expect(
       fallbackAwards.find((award) => award.id === "marathon-runner"),
     ).toBeUndefined()
@@ -921,7 +927,7 @@ describe("Floor Is Lava server plugin", () => {
 
     expect(
       buildFloorIsLavaAwards(twoHeatState, players)[0]?.winners[0]?.valueLabel,
-    ).toBe("Survived 2/3")
+    ).toBe("2/3 Rounds Finished")
   })
 
   it("rate-limits text-only cheers to eliminated players and emits frame + timer on reconnect", () => {
@@ -1501,18 +1507,23 @@ describe("Floor Is Lava server plugin", () => {
     expect(result).not.toBeNull()
     expect(result?.leaderboard?.[0]?.clientId).toBe("c1")
     expect(result?.leaderboard?.[0]?.rank).toBe(1)
-    expect(result?.leaderboard?.[0]?.scoreLabel).toBe("Survived 3/3! · 3 pts")
+    expect(result?.leaderboard?.[0]?.scoreLabel).toBe(
+      "3/3 Rounds Finished · 3 pts",
+    )
     expect(result?.leaderboard?.[1]?.clientId).toBe("c2")
     expect(result?.leaderboard?.[1]?.rank).toBe(2)
-    expect(result?.leaderboard?.[1]?.scoreLabel).toBe("Survived 3/3! · 3 pts")
+    expect(result?.leaderboard?.[1]?.scoreLabel).toBe(
+      "3/3 Rounds Finished · 3 pts",
+    )
     expect(result?.leaderboard?.[2]?.clientId).toBe("c3")
     expect(result?.leaderboard?.[2]?.rank).toBe(3)
-    expect(result?.leaderboard?.[2]?.scoreLabel).toBe("Survived 3/3!")
+    expect(result?.leaderboard?.[2]?.scoreLabel).toBe("3/3 Rounds Finished")
     expect(result?.playerStats?.c1.gemPoints).toBe(3)
 
     const gemAward = result?.awards.find((award) => award.id === "gem-hunter")
 
     expect(gemAward?.title).toBe("Gem Hunter")
+    expect(gemAward?.subtitle).toBe("Got the most gems!")
     expect(gemAward?.icon).toBe("/images/floor-is-lava/gem-hunter.png")
     expect(gemAward?.winners).toHaveLength(2)
     expect(gemAward?.winners[0]?.valueLabel).toBe("3 gem pts")

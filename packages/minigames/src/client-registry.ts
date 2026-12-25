@@ -1,5 +1,6 @@
 import type { MinigameManifest } from "@razzia/common/types/game"
 import { templateClientPlugin } from "./games/_template/client"
+import { classAquariumClientPlugin } from "./games/class-aquarium/client"
 import { floorIsLavaClientPlugin } from "./games/floor-is-lava/client"
 import { isPartyMixEligible } from "./sdk/party-mix"
 import { resolveMinigameSettings } from "./sdk/settings"
@@ -8,6 +9,7 @@ import type { MinigameClientPlugin } from "./sdk/client-types"
 const CLIENT_PLUGINS: MinigameClientPlugin[] = [
   templateClientPlugin,
   floorIsLavaClientPlugin,
+  classAquariumClientPlugin,
 ]
 
 const CLIENT_PLUGIN_MAP = new Map<string, MinigameClientPlugin>(
