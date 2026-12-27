@@ -101,9 +101,12 @@ const fetchWithRetry = async (
     try {
       const response = await fetch(url, options)
 
-      if (response.status === 503 && attempt <= maxRetries) {
+      if (
+        (response.status === 503 || response.status === 429) &&
+        attempt <= maxRetries
+      ) {
         toast.loading(
-          `Service busy (${response.statusText}). Retrying in ${(currentDelay / 1000).toFixed(1)}s (Attempt ${attempt}/${maxRetries})...`,
+          `Service busy (${response.statusText || response.status}). Retrying in ${(currentDelay / 1000).toFixed(1)}s (Attempt ${attempt}/${maxRetries})...`,
           { id: toastId },
         )
         attempt += 1
@@ -150,6 +153,7 @@ const findMidpointSplitIndex = (text: string): number => {
   for (let i = 1; i < text.length - 1; i += 1) {
     if (/\s/u.test(text[i])) {
       const distance = Math.abs(i - midpoint)
+
       if (distance < bestDistance) {
         bestDistance = distance
         bestIndex = i
@@ -168,10 +172,9 @@ const StoryImportModal = ({ onImport }: Props) => {
   const lastSyncedGeminiModelRef = useRef<string | undefined>(undefined)
   const abortControllerRef = useRef<AbortController | null>(null)
   const keyTestAbortRef = useRef<AbortController | null>(null)
-  const sentenceInputRefs = useRef<Record<string, HTMLTextAreaElement | null>>(
-    {},
-  )
-  const cursorPositionsRef = useRef<Record<string, number>>({})
+  const keyTestSeqRef = useRef(0)
+  const sentenceInputRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map())
+  const cursorPositionsRef = useRef<Map<string, number>>(new Map())
 
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState<"input" | "preview">("input")
@@ -197,21 +200,27 @@ const StoryImportModal = ({ onImport }: Props) => {
   )
   const [sourceLanguage, setSourceLanguage] = useState<string>("Auto-Detect")
   const [targetLanguage, setTargetLanguage] = useState<string>(() => {
-    const code = i18n.language?.slice(0, 2)
+    const code = i18n.language.slice(0, 2)
+
     switch (code) {
       case "de":
         return "German"
+
       case "es":
         return "Spanish"
+
       case "fr":
         return "French"
+
       case "it":
         return "Italian"
+
       case "ja":
         return "Japanese"
+
       case "ko":
         return "Korean"
-      case "en":
+
       default:
         return "English"
     }
@@ -322,7 +331,11 @@ const StoryImportModal = ({ onImport }: Props) => {
     lastSyncedProviderRef.current = val
     setProvider(val)
     localStorage.setItem("razzia_ai_provider", val)
-    void updateSettings({ aiProvider: val })
+    void updateSettings({ aiProvider: val }).catch((err: unknown) => {
+      toast.error(
+        t(err instanceof Error ? err.message : "errors:invalidRequest"),
+      )
+    })
   }
   const updateOpenAiKey = (val: string) => {
     const trimmed = val.trim()
@@ -346,13 +359,21 @@ const StoryImportModal = ({ onImport }: Props) => {
     lastSyncedOpenaiModelRef.current = val
     setSelectedOpenaiModel(val)
     localStorage.setItem("razzia_openai_model", val)
-    void updateSettings({ aiModelOpenai: val })
+    void updateSettings({ aiModelOpenai: val }).catch((err: unknown) => {
+      toast.error(
+        t(err instanceof Error ? err.message : "errors:invalidRequest"),
+      )
+    })
   }
   const updateSelectedGeminiModel = (val: string) => {
     lastSyncedGeminiModelRef.current = val
     setSelectedGeminiModel(val)
     localStorage.setItem("razzia_gemini_model", val)
-    void updateSettings({ aiModelGemini: val })
+    void updateSettings({ aiModelGemini: val }).catch((err: unknown) => {
+      toast.error(
+        t(err instanceof Error ? err.message : "errors:invalidRequest"),
+      )
+    })
   }
 
   const activeApiKey = (provider === "chatgpt" ? openAiKey : geminiKey).trim()
@@ -383,11 +404,14 @@ const StoryImportModal = ({ onImport }: Props) => {
     }
 
     keyTestAbortRef.current?.abort()
+    keyTestSeqRef.current += 1
+    const requestSeq = keyTestSeqRef.current
+    const targetProvider = provider
     const controller = new AbortController()
     keyTestAbortRef.current = controller
     setIsTestingKey(true)
 
-    if (provider === "chatgpt") {
+    if (targetProvider === "chatgpt") {
       setOpenaiTestStatus("idle")
       localStorage.setItem("razzia_openai_test_status", "idle")
       setOpenaiTestError(null)
@@ -400,7 +424,7 @@ const StoryImportModal = ({ onImport }: Props) => {
     }
 
     try {
-      if (provider === "chatgpt") {
+      if (targetProvider === "chatgpt") {
         const response = await fetchWithRetry(
           "https://api.openai.com/v1/models",
           {
@@ -489,6 +513,10 @@ const StoryImportModal = ({ onImport }: Props) => {
           )
         }
 
+        if (keyTestSeqRef.current !== requestSeq) {
+          return
+        }
+
         filtered.sort().reverse()
 
         setOpenaiModels(filtered)
@@ -526,6 +554,15 @@ const StoryImportModal = ({ onImport }: Props) => {
           throw new Error("Invalid response format from Gemini.")
         }
 
+        const excludedGeminiKeywords = [
+          "image",
+          "2.0",
+          "tts",
+          "audio",
+          "live",
+          "embedding",
+        ]
+
         const filtered = data.models
           .filter((m) => {
             const name = m.name.startsWith("models/")
@@ -537,14 +574,13 @@ const StoryImportModal = ({ onImport }: Props) => {
               (nameLower.includes("flash") || nameLower.includes("pro")) &&
               (!nameLower.includes("preview") ||
                 nameLower === "gemini-3.1-pro-preview") &&
-              !nameLower.includes("image") &&
-              !nameLower.includes("2.0")
+              !excludedGeminiKeywords.some((kw) => nameLower.includes(kw))
             )
           })
           .map((m) => ({
             name: m.name.startsWith("models/") ? m.name.substring(7) : m.name,
             displayName:
-              m.displayName ||
+              m.displayName ??
               (m.name.startsWith("models/") ? m.name.substring(7) : m.name),
           }))
 
@@ -554,12 +590,17 @@ const StoryImportModal = ({ onImport }: Props) => {
           )
         }
 
+        if (keyTestSeqRef.current !== requestSeq) {
+          return
+        }
+
         filtered.sort((a, b) => b.name.localeCompare(a.name))
 
         setGeminiModels(filtered)
         localStorage.setItem("razzia_gemini_models", JSON.stringify(filtered))
 
         const modelNames = filtered.map((m) => m.name)
+
         if (!modelNames.includes(selectedGeminiModel)) {
           const defaultModel = modelNames.includes("gemini-flash-latest")
             ? "gemini-flash-latest"
@@ -569,7 +610,11 @@ const StoryImportModal = ({ onImport }: Props) => {
         }
       }
 
-      if (provider === "chatgpt") {
+      if (keyTestSeqRef.current !== requestSeq) {
+        return
+      }
+
+      if (targetProvider === "chatgpt") {
         setOpenaiTestStatus("success")
         localStorage.setItem("razzia_openai_test_status", "success")
       } else {
@@ -577,13 +622,13 @@ const StoryImportModal = ({ onImport }: Props) => {
         localStorage.setItem("razzia_gemini_test_status", "success")
       }
     } catch (err: unknown) {
-      if (isAbortError(err)) {
+      if (isAbortError(err) || keyTestSeqRef.current !== requestSeq) {
         return
       }
 
       const msg = err instanceof Error ? err.message : String(err)
 
-      if (provider === "chatgpt") {
+      if (targetProvider === "chatgpt") {
         setOpenaiTestStatus("error")
         localStorage.setItem("razzia_openai_test_status", "error")
         setOpenaiTestError(msg)
@@ -598,7 +643,10 @@ const StoryImportModal = ({ onImport }: Props) => {
       if (keyTestAbortRef.current === controller) {
         keyTestAbortRef.current = null
       }
-      setIsTestingKey(false)
+
+      if (keyTestSeqRef.current === requestSeq) {
+        setIsTestingKey(false)
+      }
     }
   }
 
@@ -670,11 +718,15 @@ const StoryImportModal = ({ onImport }: Props) => {
 
       const parsed = JSON.parse(content) as { translations?: unknown } | null
 
-      if (!parsed || !Array.isArray(parsed.translations)) {
+      if (
+        !parsed ||
+        !Array.isArray(parsed.translations) ||
+        !parsed.translations.every((x): x is string => typeof x === "string")
+      ) {
         throw new Error("Invalid response format from ChatGPT API.")
       }
 
-      return parsed.translations as string[]
+      return parsed.translations
     }
 
     // Gemini API call
@@ -731,11 +783,15 @@ const StoryImportModal = ({ onImport }: Props) => {
 
     const parsed = JSON.parse(content) as { translations?: unknown } | null
 
-    if (!parsed || !Array.isArray(parsed.translations)) {
+    if (
+      !parsed ||
+      !Array.isArray(parsed.translations) ||
+      !parsed.translations.every((x): x is string => typeof x === "string")
+    ) {
       throw new Error("Invalid response format from Gemini API.")
     }
 
-    return parsed.translations as string[]
+    return parsed.translations
   }
 
   const handleProceedToPreview = () => {
@@ -748,7 +804,7 @@ const StoryImportModal = ({ onImport }: Props) => {
     }
 
     setErrorMsg(null)
-    cursorPositionsRef.current = {}
+    cursorPositionsRef.current.clear()
     setPreviewSentences(
       sentences.map((sentence) => ({ id: uuid(), text: sentence })),
     )
@@ -762,8 +818,8 @@ const StoryImportModal = ({ onImport }: Props) => {
   }
 
   const handleDeleteSentence = (id: string) => {
-    delete cursorPositionsRef.current[id]
-    delete sentenceInputRefs.current[id]
+    cursorPositionsRef.current.delete(id)
+    sentenceInputRefs.current.delete(id)
     setPreviewSentences((prev) => prev.filter((item) => item.id !== id))
   }
 
@@ -779,8 +835,8 @@ const StoryImportModal = ({ onImport }: Props) => {
         .filter(Boolean)
         .join(" ")
 
-      delete cursorPositionsRef.current[next.id]
-      delete sentenceInputRefs.current[next.id]
+      cursorPositionsRef.current.delete(next.id)
+      sentenceInputRefs.current.delete(next.id)
 
       const updated = [...prev]
       updated.splice(index, 2, { id: current.id, text: mergedText })
@@ -797,8 +853,8 @@ const StoryImportModal = ({ onImport }: Props) => {
     }
 
     const raw = item.text
-    const inputEl = sentenceInputRefs.current[item.id]
-    const trackedPos = cursorPositionsRef.current[item.id]
+    const inputEl = sentenceInputRefs.current.get(item.id)
+    const trackedPos = cursorPositionsRef.current.get(item.id)
     const cursorPos =
       typeof trackedPos === "number"
         ? trackedPos
@@ -816,6 +872,7 @@ const StoryImportModal = ({ onImport }: Props) => {
       right = raw.slice(pipeIdx + 1).trim()
     } else {
       const splitIdx = findMidpointSplitIndex(raw.trim())
+
       if (splitIdx !== -1) {
         const trimmed = raw.trim()
         left = trimmed.slice(0, splitIdx).trim()
@@ -847,9 +904,9 @@ const StoryImportModal = ({ onImport }: Props) => {
       })
     }
 
-    cursorPositionsRef.current[item.id] = 0
+    cursorPositionsRef.current.set(item.id, 0)
     window.requestAnimationFrame(() => {
-      sentenceInputRefs.current[newId]?.focus()
+      sentenceInputRefs.current.get(newId)?.focus()
     })
   }
 
@@ -857,7 +914,7 @@ const StoryImportModal = ({ onImport }: Props) => {
     const newId = uuid()
     setPreviewSentences((prev) => [...prev, { id: newId, text: "" }])
     window.requestAnimationFrame(() => {
-      sentenceInputRefs.current[newId]?.focus()
+      sentenceInputRefs.current.get(newId)?.focus()
     })
   }
 
@@ -928,6 +985,7 @@ const StoryImportModal = ({ onImport }: Props) => {
         useAi && translations[idx] ? translations[idx] : fallbackPrompt
 
       const generatedChunks = autoGenerateChunks(correctSentence)
+
       if (generatedChunks.length <= 1) {
         singleChunkIndices.push(idx + 1)
       }
@@ -1072,6 +1130,7 @@ const StoryImportModal = ({ onImport }: Props) => {
                     value={text}
                     onChange={(e) => {
                       setText(e.target.value)
+
                       if (errorMsg) {
                         setErrorMsg(null)
                       }
@@ -1104,7 +1163,7 @@ const StoryImportModal = ({ onImport }: Props) => {
                         <div className="flex gap-2">
                           <button
                             type="button"
-                            disabled={isTranslating}
+                            disabled={isTranslating || isTestingKey}
                             onClick={() => updateProvider("gemini")}
                             className={`flex-1 rounded-xl border px-3 py-2 text-xs font-bold transition-all ${
                               provider === "gemini"
@@ -1116,7 +1175,7 @@ const StoryImportModal = ({ onImport }: Props) => {
                           </button>
                           <button
                             type="button"
-                            disabled={isTranslating}
+                            disabled={isTranslating || isTestingKey}
                             onClick={() => updateProvider("chatgpt")}
                             className={`flex-1 rounded-xl border px-3 py-2 text-xs font-bold transition-all ${
                               provider === "chatgpt"
@@ -1138,7 +1197,7 @@ const StoryImportModal = ({ onImport }: Props) => {
                         </label>
                         <input
                           type="password"
-                          disabled={isTranslating}
+                          disabled={isTranslating || isTestingKey}
                           placeholder={
                             provider === "chatgpt" ? "sk-..." : "AIzaSy..."
                           }
@@ -1373,27 +1432,39 @@ const StoryImportModal = ({ onImport }: Props) => {
                           <div className="min-w-0 flex-1">
                             <textarea
                               ref={(el) => {
-                                sentenceInputRefs.current[item.id] = el
+                                if (el) {
+                                  sentenceInputRefs.current.set(item.id, el)
+                                } else {
+                                  sentenceInputRefs.current.delete(item.id)
+                                }
                               }}
                               rows={2}
                               disabled={isTranslating}
                               value={item.text}
                               onChange={(e) => {
                                 handleUpdateSentence(item.id, e.target.value)
-                                cursorPositionsRef.current[item.id] =
-                                  e.target.selectionStart
+                                cursorPositionsRef.current.set(
+                                  item.id,
+                                  e.target.selectionStart,
+                                )
                               }}
                               onSelect={(e) => {
-                                cursorPositionsRef.current[item.id] =
-                                  e.currentTarget.selectionStart
+                                cursorPositionsRef.current.set(
+                                  item.id,
+                                  e.currentTarget.selectionStart,
+                                )
                               }}
                               onClick={(e) => {
-                                cursorPositionsRef.current[item.id] =
-                                  e.currentTarget.selectionStart
+                                cursorPositionsRef.current.set(
+                                  item.id,
+                                  e.currentTarget.selectionStart,
+                                )
                               }}
                               onKeyUp={(e) => {
-                                cursorPositionsRef.current[item.id] =
-                                  e.currentTarget.selectionStart
+                                cursorPositionsRef.current.set(
+                                  item.id,
+                                  e.currentTarget.selectionStart,
+                                )
                               }}
                               placeholder={t(
                                 "quizz:correctSentencePlaceholder",

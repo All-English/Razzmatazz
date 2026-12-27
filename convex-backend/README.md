@@ -8,18 +8,23 @@ Gemini keys) are intentionally **never** stored in Convex.
 
 ## Files
 
-- `schema.snippet.ts` — `razzmatazzQuizzes`, `razzmatazzFolders`,
-  `razzmatazzResults`, and `razzmatazzSettings` tables and indexes.
-- `razzmatazz.ts` — 19 public queries/mutations plus the
-  `purgeExpiredTrash` internal mutation.
+- `schema.snippet.ts` — `razzmatazzQuizzes`, `razzmatazzQuizBodies`,
+  `razzmatazzFolders`, `razzmatazzResults`, `razzmatazzResultBodies`, and
+  `razzmatazzSettings` tables and indexes. Splitting large JSON blobs into
+  dedicated body tables keeps `getDashboard` reads tiny and well below Convex's
+  16 MiB query read limit.
+- `razzmatazz.ts` — 19 public queries/mutations plus the `purgeExpiredTrash`
+  and `migrateInlineBodies` internal mutations.
 - `http.snippet.ts` — explicit `if / else if` dispatcher branches for
-  `POST /api/sync` in `convex/http.ts`.
+  `POST /api/sync` in `convex/http.ts` (including `sync:createWorkspace`,
+  `sync:verifyWorkspaceAuth`, plain-object `args` validation, and CORS notes).
 - `crons.snippet.ts` — daily `03:00 UTC` cron invoking
   `internal.razzmatazz.purgeExpiredTrash`.
-- `standalone/sync.example.ts` — minimal `convex/sync.ts` starter
-  (`authorizeWorkspace`, `workspaces` table snippet, `createWorkspace`
-  mutation, plus `setWorkspacePin` and `deleteWorkspace` internal ops helpers)
-  for fresh Convex projects.
+- `standalone/sync.example.ts` — hardened `convex/sync.ts` starter
+  (`authorizeWorkspace`, `workspaces` + `workspaceAuthAttempts` table snippets,
+  salted PBKDF2 PIN hashing with legacy SHA-256 fallback, rate-limited
+  `verifyWorkspaceAuth` and `createWorkspace` mutations, plus `setWorkspacePin`
+  and `deleteWorkspace` internal ops helpers) for fresh Convex projects.
 
 ---
 
@@ -104,10 +109,35 @@ browser clients):
   npx convex run sync:setWorkspacePin '{"syncCode":"DEMO-2026","pin":null}'
   ```
 - **Delete a workspace and cascade all Razzmatazz data (`sync:deleteWorkspace`)**:
-  Deletes rows in `razzmatazzQuizzes`, `razzmatazzFolders`, `razzmatazzResults`,
-  and `razzmatazzSettings` in bounded indexed batches (automatically scheduling
-  continuation runs when a table exceeds `batchSize`, default `100`, max `500`),
-  then deletes the `workspaces` document once empty:
+  Deletes rows in `razzmatazzQuizzes`, `razzmatazzQuizBodies`,
+  `razzmatazzFolders`, `razzmatazzResults`, `razzmatazzResultBodies`, and
+  `razzmatazzSettings` in bounded indexed batches (automatically scheduling
+  continuation runs when a table exceeds `batchSize`, default `100`, max `400`),
+  clears any auth attempt record, then deletes the `workspaces` document once empty:
   ```bash
   npx convex run sync:deleteWorkspace '{"syncCode":"DEMO-2026"}'
   ```
+
+---
+
+## Body-Table Migration & Auth Hardening
+
+- **Zero-downtime inline-body migration (`razzmatazz:migrateInlineBodies`)**:
+  New writes store `questionsJson` and `resultJson` exclusively in
+  `razzmatazzQuizBodies` and `razzmatazzResultBodies`, while reads fall back to
+  legacy inline fields when present. After deploying the updated schema and
+  functions to an existing project, run the batched internal migration once to
+  move existing inline JSON blobs out of the metadata tables (it automatically
+  schedules continuation batches until complete):
+  ```bash
+  npx convex run razzmatazz:migrateInlineBodies '{}'
+  ```
+- **PIN hashing & brute-force protection (`convex/sync.ts`)**:
+  - New and rotated PINs are hashed with salted PBKDF2-HMAC-SHA-256 (100,000
+    iterations, random 16-byte salt, stored as `pbkdf2$<salt>$<hash>`). Legacy
+    unsalted SHA-256 hashes remain verifiable on read; rotate a workspace's PIN
+    via `sync:setWorkspacePin` to upgrade its stored hash.
+  - `sync:verifyWorkspaceAuth` enforces per-workspace exponential backoff via
+    `workspaceAuthAttempts` and returns generic `INVALID_CREDENTIALS` without
+    leaking whether a workspace exists. `sync:createWorkspace` enforces a
+    sliding-window creation rate limit per origin.

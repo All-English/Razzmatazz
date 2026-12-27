@@ -30,7 +30,6 @@ const ProdAppUpdateWatcher = () => {
   }, [pathname])
 
   useEffect(() => {
-    // oxlint-disable-next-line no-undef
     clearReloadGuardIfCurrent(__BUILD_ID__)
   }, [])
 
@@ -51,7 +50,6 @@ const ProdAppUpdateWatcher = () => {
     try {
       const remoteBuildId = await fetchRemoteBuildId()
 
-      // oxlint-disable-next-line no-undef
       if (!remoteBuildId || !hasNewBuild(__BUILD_ID__, remoteBuildId)) {
         return
       }

@@ -7,6 +7,13 @@ import {
 } from "@razzia/web/features/game/contexts/socket-context"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
 import { useQuestionStore } from "@razzia/web/features/game/stores/question"
+import {
+  GAME_PIN_STORAGE_KEY,
+  RECONNECT_TOKEN_STORAGE_KEY,
+  safeLocalStorageGet,
+  safeLocalStorageRemove,
+  safeLocalStorageSet,
+} from "@razzia/web/lib/storage"
 import { useNavigate } from "@tanstack/react-router"
 import { X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
@@ -14,15 +21,22 @@ import { useTranslation } from "react-i18next"
 
 const Reconnect = () => {
   const { isConnected, socket } = useSocket()
-  const { setGameId, setInviteCode, setPlayer, setStatus } = usePlayerStore()
+  const {
+    setGameId,
+    setInviteCode,
+    setPlayer,
+    setStatus,
+    setLobbyPoll,
+    setPracticeMinigameId,
+  } = usePlayerStore()
   const { setQuestionStates } = useQuestionStore()
   const navigate = useNavigate()
   const { t } = useTranslation()
   const [savedPin, setSavedPin] = useState(() =>
-    localStorage.getItem("game_pin"),
+    safeLocalStorageGet(GAME_PIN_STORAGE_KEY),
   )
-  const [isChecking, setIsChecking] = useState(
-    Boolean(localStorage.getItem("game_pin")),
+  const [isChecking, setIsChecking] = useState(() =>
+    Boolean(safeLocalStorageGet(GAME_PIN_STORAGE_KEY)),
   )
   const hasCheckedRef = useRef(false)
 
@@ -39,7 +53,8 @@ const Reconnect = () => {
     setIsChecking(false)
 
     if (!valid) {
-      localStorage.removeItem("game_pin")
+      safeLocalStorageRemove(GAME_PIN_STORAGE_KEY)
+      safeLocalStorageRemove(RECONNECT_TOKEN_STORAGE_KEY)
       setSavedPin(null)
     }
   })
@@ -51,18 +66,38 @@ const Reconnect = () => {
   }
 
   const handleDismiss = () => {
-    localStorage.removeItem("game_pin")
+    safeLocalStorageRemove(GAME_PIN_STORAGE_KEY)
+    safeLocalStorageRemove(RECONNECT_TOKEN_STORAGE_KEY)
     setSavedPin(null)
   }
 
   useEvent(
     EVENTS.PLAYER.SUCCESS_RECONNECT,
-    ({ gameId, inviteCode, status, player, currentQuestion }) => {
+    ({
+      gameId,
+      inviteCode,
+      status,
+      player,
+      currentQuestion,
+      lobbyPoll,
+      practiceMinigameId,
+      practiceRound,
+      reconnectToken,
+    }) => {
+      if (reconnectToken) {
+        safeLocalStorageSet(RECONNECT_TOKEN_STORAGE_KEY, reconnectToken)
+      }
+
       setGameId(gameId)
       setInviteCode(inviteCode)
       setStatus(status.name, status.data)
-      setPlayer(player)
+      setPlayer({
+        ...player,
+        ...(practiceRound !== undefined ? { practiceRound } : {}),
+      })
       setQuestionStates(currentQuestion)
+      setLobbyPoll(lobbyPoll ?? null)
+      setPracticeMinigameId(practiceMinigameId ?? null)
       navigate({ to: "/party/$gameId", params: { gameId } })
     },
   )
@@ -74,6 +109,8 @@ const Reconnect = () => {
   return (
     <Card className="relative mt-4 gap-3 border border-gray-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
       <button
+        type="button"
+        aria-label={t("common:close", "Close")}
         className="absolute top-3 right-3 opacity-40 hover:opacity-100"
         onClick={handleDismiss}
       >

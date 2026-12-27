@@ -1,6 +1,7 @@
 import { EVENTS } from "@razzia/common/constants"
 import type { CommonStatusDataMap } from "@razzia/common/types/game/status"
 import { useEvent } from "@razzia/web/features/game/contexts/socket-context"
+import { useAudioStore } from "@razzia/web/features/game/stores/audio"
 import { SFX } from "@razzia/web/features/game/utils/constants"
 import clsx from "clsx"
 import { useState } from "react"
@@ -16,6 +17,9 @@ const Start = ({ data: { time, subject } }: Props) => {
 
   const [sfxBoump] = useSound(SFX.BOUMP_SOUND, {
     volume: 0.2,
+    onload: () => {
+      useAudioStore.getState().syncHowler()
+    },
   })
 
   useEvent(EVENTS.GAME.START_COOLDOWN, () => {

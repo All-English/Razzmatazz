@@ -198,4 +198,57 @@ describe("switchQuestionType", () => {
     ])
     expect(toSentence.drafts.multi?.solutions).toEqual([0, 2, 3])
   })
+
+  it("clears stale multi solutions while preserving scoringMode when Single answer changes before switching via sentence", () => {
+    const start = multiQuestion()
+    const toSingle = switchQuestionType(start, QUESTION_TYPES.SINGLE)
+    const editedSingle: TestQuestion = {
+      ...toSingle.question,
+      type: QUESTION_TYPES.SINGLE,
+      answers: start.answers,
+      solutions: [1],
+    }
+
+    const toSentence = switchQuestionType(
+      editedSingle,
+      QUESTION_TYPES.SENTENCE,
+      toSingle.drafts,
+    )
+    const backToMulti = switchQuestionType(
+      toSentence.question,
+      QUESTION_TYPES.MULTI,
+      toSentence.drafts,
+    )
+
+    expect(backToMulti.question).toMatchObject({
+      type: QUESTION_TYPES.MULTI,
+      answers: start.answers,
+      solutions: [1],
+      options: { scoringMode: SCORING_MODES.STRICT },
+    })
+  })
+
+  it("clears stale multi solutions while preserving scoringMode when Single choice text changes", () => {
+    const start = multiQuestion()
+    const toSingle = switchQuestionType(start, QUESTION_TYPES.SINGLE)
+    const editedSingle: TestQuestion = {
+      ...toSingle.question,
+      type: QUESTION_TYPES.SINGLE,
+      answers: ["Red", "Green", "Purple", "Yellow"],
+      solutions: [0],
+    }
+
+    const backToMulti = switchQuestionType(
+      editedSingle,
+      QUESTION_TYPES.MULTI,
+      toSingle.drafts,
+    )
+
+    expect(backToMulti.question).toMatchObject({
+      type: QUESTION_TYPES.MULTI,
+      answers: ["Red", "Green", "Purple", "Yellow"],
+      solutions: [0],
+      options: { scoringMode: SCORING_MODES.STRICT },
+    })
+  })
 })

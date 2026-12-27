@@ -30,7 +30,13 @@ import { useQuestionStore } from "@razzia/web/features/game/stores/question"
 import { MANAGER_SKIP_BTN } from "@razzia/web/features/game/utils/constants"
 import { useOnClickOutside } from "@razzia/web/hooks/useOnClickOutside"
 import clsx from "clsx"
-import { type PropsWithChildren, useEffect, useRef, useState } from "react"
+import {
+  type PropsWithChildren,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 
@@ -42,6 +48,33 @@ type Props = PropsWithChildren & {
   onExit?: () => void
   manager?: boolean
 }
+
+interface HowlerGlobalWindow {
+  Howler?: {
+    ctx?: AudioContext
+  }
+}
+
+const HOST_SOUND_URLS = [
+  "/sounds/answersMusic.mp3",
+  "/sounds/answersSound.mp3",
+  "/sounds/three.mp3",
+  "/sounds/second.mp3",
+  "/sounds/first.mp3",
+  "/sounds/snearRoll.mp3",
+  "/sounds/results.mp3",
+  "/sounds/show.mp3",
+  "/sounds/boump.mp3",
+] as const
+
+const PLAYER_SOUND_URLS = [
+  "/sounds/answersSound.mp3",
+  "/sounds/results.mp3",
+  "/sounds/show.mp3",
+  "/sounds/boump.mp3",
+] as const
+
+const getHowlerGlobal = () => (window as unknown as HowlerGlobalWindow).Howler
 
 const VolumeIcon = ({
   isMuted,
@@ -91,8 +124,52 @@ const GameWrapper = ({
   } = useManagerStore()
   const { questionStates, setQuestionStates } = useQuestionStore()
   const { t } = useTranslation()
-  const [isDisabled, setIsDisabled] = useState(false)
-  const [isConfirmingEnd, setIsConfirmingEnd] = useState(false)
+  const [statusUi, setStatusUi] = useState<{
+    statusName: Status | undefined
+    status: typeof status
+    isDisabled: boolean
+    isConfirmingEnd: boolean
+    totalAnswers: number
+  }>({
+    statusName,
+    status,
+    isDisabled: false,
+    isConfirmingEnd: false,
+    totalAnswers: 0,
+  })
+  const isCurrentStatusScope =
+    statusUi.statusName === statusName && statusUi.status === status
+  const isDisabled = isCurrentStatusScope ? statusUi.isDisabled : false
+  const isConfirmingEnd = isCurrentStatusScope
+    ? statusUi.isConfirmingEnd
+    : false
+  const totalAnswers = isCurrentStatusScope ? statusUi.totalAnswers : 0
+
+  const updateStatusUi = useCallback(
+    (
+      patch: Partial<{
+        isDisabled: boolean
+        isConfirmingEnd: boolean
+        totalAnswers: number
+      }>,
+    ) => {
+      setStatusUi((prev) => {
+        const sameScope =
+          prev.statusName === statusName && prev.status === status
+
+        return {
+          statusName,
+          status,
+          isDisabled: sameScope ? prev.isDisabled : false,
+          isConfirmingEnd: sameScope ? prev.isConfirmingEnd : false,
+          totalAnswers: sameScope ? prev.totalAnswers : 0,
+          ...patch,
+        }
+      })
+    },
+    [statusName, status],
+  )
+
   const [qrOpen, setQrOpen] = useState(false)
   const [volumeOpen, setVolumeOpen] = useState(false)
   const volumeContainerRef = useRef<HTMLDivElement>(null)
@@ -165,71 +242,96 @@ const GameWrapper = ({
   }, [volume, muted, syncHowler])
 
   useEffect(() => {
+    let interval: ReturnType<typeof setInterval> | null = setInterval(() => {
+      checkAudio()
+    }, 1000)
+
+    const stopPolling = () => {
+      if (interval !== null) {
+        clearInterval(interval)
+        interval = null
+      }
+    }
+
     const checkAudio = () => {
-      const howlerGlobal = (window as any).Howler
+      const howlerGlobal = getHowlerGlobal()
+
       if (howlerGlobal && !hasSyncedHowlerRef.current) {
         hasSyncedHowlerRef.current = true
         useAudioStore.getState().syncHowler()
       }
+
       const ctx = howlerGlobal?.ctx
-      if (ctx && ctx.state === "suspended") {
+
+      if (ctx?.state === "suspended") {
         setAudioSuspended(true)
       } else {
         setAudioSuspended(false)
+
+        if (ctx?.state === "running") {
+          stopPolling()
+        }
       }
     }
 
     checkAudio()
-    const interval = setInterval(checkAudio, 1000)
 
     const handleInteraction = () => {
-      const howlerGlobal = (window as any).Howler
+      const howlerGlobal = getHowlerGlobal()
       const ctx = howlerGlobal?.ctx
-      if (ctx && ctx.state === "suspended") {
+
+      if (ctx?.state === "suspended") {
         ctx
           .resume()
           .then(() => {
             setAudioSuspended(false)
             useAudioStore.getState().syncHowler()
+            stopPolling()
           })
-          .catch((err: any) =>
+          .catch((err: unknown) =>
             console.warn("Failed to resume AudioContext:", err),
           )
       } else {
         setAudioSuspended(false)
+
+        if (ctx?.state === "running") {
+          stopPolling()
+        }
       }
     }
 
     window.addEventListener("click", handleInteraction)
     window.addEventListener("touchstart", handleInteraction)
+    window.addEventListener("keydown", handleInteraction)
 
     return () => {
-      clearInterval(interval)
+      stopPolling()
       window.removeEventListener("click", handleInteraction)
       window.removeEventListener("touchstart", handleInteraction)
+      window.removeEventListener("keydown", handleInteraction)
     }
   }, [])
 
   useEffect(() => {
-    // Eagerly preload all game sound assets into the browser cache
-    const soundUrls = [
-      "/sounds/answersMusic.mp3",
-      "/sounds/answersSound.mp3",
-      "/sounds/three.mp3",
-      "/sounds/second.mp3",
-      "/sounds/first.mp3",
-      "/sounds/snearRoll.mp3",
-      "/sounds/results.mp3",
-      "/sounds/show.mp3",
-      "/sounds/boump.mp3",
-    ]
-    soundUrls.forEach((url) => {
+    // Eagerly preload role-appropriate game sound assets into the browser cache
+    const soundUrls = manager ? HOST_SOUND_URLS : PLAYER_SOUND_URLS
+    const preloadedAudios = soundUrls.map((url) => {
       const audio = new Audio()
       audio.src = url
       audio.preload = "auto"
       audio.load()
+
+      return audio
     })
-  }, [])
+
+    return () => {
+      for (const audio of preloadedAudios) {
+        audio.pause()
+        audio.removeAttribute("src")
+        audio.load()
+      }
+    }
+  }, [manager])
 
   const onNextRef = useRef(onNext)
   useEffect(() => {
@@ -241,32 +343,25 @@ const GameWrapper = ({
   useEvent(EVENTS.GAME.UPDATE_QUESTION, (payload) => {
     if (!payload) {
       setQuestionStates(null)
+
       return
     }
-    const { current, total } = payload as { current: number; total: number }
+
+    const { current, total } = payload
     setQuestionStates({
       current,
       total,
     })
   })
 
-  const [totalAnswers, setTotalAnswers] = useState(0)
-
   useEvent(EVENTS.GAME.ERROR_MESSAGE, (message) => {
     toast.error(t(message))
-    console.log(t(message))
-    setIsDisabled(false)
+    updateStatusUi({ isDisabled: false })
   })
 
   useEvent(EVENTS.GAME.PLAYER_ANSWER, (count) => {
-    setTotalAnswers(count)
+    updateStatusUi({ totalAnswers: count })
   })
-
-  useEffect(() => {
-    setIsDisabled(false)
-    setIsConfirmingEnd(false)
-    setTotalAnswers(0)
-  }, [statusName, status])
 
   useEffect(() => {
     const isShortcutDisabled =
@@ -320,7 +415,7 @@ const GameWrapper = ({
         e.preventDefault()
 
         if (!isDisabled) {
-          setIsDisabled(true)
+          updateStatusUi({ isDisabled: true })
           onNextRef.current?.()
         }
       }
@@ -337,6 +432,7 @@ const GameWrapper = ({
     qrOpen,
     volumeOpen,
     isConfirmingEnd,
+    updateStatusUi,
   ])
 
   const handleToggleLock = () => {
@@ -351,16 +447,17 @@ const GameWrapper = ({
   }
 
   const handleNext = () => {
-    setIsDisabled(true)
+    updateStatusUi({ isDisabled: true })
     onNext?.()
   }
 
-  const buttonText =
-    statusName === STATUS.BUILD_SENTENCE && totalAnswers > 0
-      ? t("game:hud.endNow")
-      : next
-        ? t(next)
-        : ""
+  let buttonText = ""
+
+  if (statusName === STATUS.BUILD_SENTENCE && totalAnswers > 0) {
+    buttonText = t("game:hud.endNow")
+  } else if (next) {
+    buttonText = t(next)
+  }
 
   const showSessionTimer = Boolean(
     manager &&
@@ -369,9 +466,9 @@ const GameWrapper = ({
     statusName !== STATUS.FINISHED &&
     statusName !== STATUS.SHOW_START,
   )
-  const isTimerExpired = Boolean(
-    sessionTimer?.expired || (remainingSec !== null && remainingSec <= 0),
-  )
+  const isTimerExpired =
+    (sessionTimer?.expired ?? false) ||
+    (remainingSec !== null && remainingSec <= 0)
   const isTimerCritical =
     !isTimerExpired && remainingSec !== null && remainingSec <= 15
   const isTimerWarning =
@@ -403,7 +500,12 @@ const GameWrapper = ({
         />
       </div>
 
-      <div className="z-10 flex w-full flex-1 flex-col justify-between">
+      <div
+        className={clsx(
+          "z-10 flex w-full flex-1 flex-col justify-between",
+          isMobileMinigameActive && "min-h-0",
+        )}
+      >
         {!isConnected && !statusName ? (
           <div className="flex h-full w-full flex-1 flex-col items-center justify-center">
             <Loader className="h-30" />
@@ -433,7 +535,7 @@ const GameWrapper = ({
                     <div className="flex items-center gap-2">
                       <div className="flex h-11 items-center rounded-md border border-white/20 bg-white/90 px-4 text-lg font-bold text-black shadow-md backdrop-blur-md">
                         {t("game:pinLabel")}:{" "}
-                        <span className="ml-1 tracking-widest">
+                        <span className="ml-1 tracking-widest select-text">
                           {inviteCode}
                         </span>
                       </div>
@@ -445,6 +547,10 @@ const GameWrapper = ({
                         <RadixAlertDialog.Trigger asChild>
                           <button
                             type="button"
+                            aria-label={t(
+                              "game:lobby.enlargeQr",
+                              "Enlarge QR code",
+                            )}
                             className="group relative flex aspect-square h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-white/20 bg-white/90 p-1 shadow-md backdrop-blur-md transition-all hover:scale-105"
                           >
                             <QRCodeSVG
@@ -460,8 +566,18 @@ const GameWrapper = ({
                         <RadixAlertDialog.Portal>
                           <RadixAlertDialog.Overlay className="data-[state=open]:animate-fade-in fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" />
                           <RadixAlertDialog.Content className="data-[state=open]:animate-scale-in fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-white p-8 shadow-2xl">
+                            <RadixAlertDialog.Title className="sr-only">
+                              {t("game:lobby.qrCodeTitle", "Game Join QR Code")}
+                            </RadixAlertDialog.Title>
+                            <RadixAlertDialog.Description className="sr-only">
+                              {t(
+                                "game:lobby.qrCodeDescription",
+                                "Scan this QR code to join the game.",
+                              )}
+                            </RadixAlertDialog.Description>
                             <button
                               type="button"
+                              aria-label={t("common:close", "Close")}
                               onClick={() => setQrOpen(false)}
                               className="absolute -top-3 -right-3 rounded-full bg-white p-2 shadow-lg transition-colors hover:bg-gray-100"
                             >
@@ -723,7 +839,7 @@ const GameWrapper = ({
                     </Button>
                     <Button
                       className="border border-white/10 bg-white/10 px-4 py-2 text-sm font-black text-white hover:bg-white/20"
-                      onClick={() => setIsConfirmingEnd(false)}
+                      onClick={() => updateStatusUi({ isConfirmingEnd: false })}
                     >
                       {t("game:cancel")}
                     </Button>
@@ -731,7 +847,7 @@ const GameWrapper = ({
                 ) : (
                   <Button
                     className="border border-white/10 bg-red-500/80 px-4 py-2 font-black text-white shadow-xl backdrop-blur-md hover:bg-red-600"
-                    onClick={() => setIsConfirmingEnd(true)}
+                    onClick={() => updateStatusUi({ isConfirmingEnd: true })}
                   >
                     <Flag className="mr-2 inline-block size-5" />
                     {statusName === STATUS.PRACTICE_PROGRESS
@@ -759,7 +875,7 @@ const GameWrapper = ({
                   )}
                 </div>
                 <div className="rounded-lg bg-gray-800 px-3 py-1 text-lg">
-                  {player.points}
+                  {player.points ?? 0}
                 </div>
               </div>
             )}

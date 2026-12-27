@@ -1,12 +1,7 @@
 import type { ManagerConfig } from "@razzia/common/types/manager"
 import { createContext, useContext, type ReactNode } from "react"
 
-const ConfigContext = createContext<ManagerConfig>({
-  quizz: [],
-  results: [],
-  folders: [],
-  trash: [],
-})
+const ConfigContext = createContext<ManagerConfig | null>(null)
 
 interface Props {
   children: ReactNode
@@ -20,8 +15,7 @@ export const ConfigProvider = ({ children, data }: Props) => (
 export const useConfig = () => {
   const context = useContext(ConfigContext)
 
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
-  if (context === undefined) {
+  if (context === null) {
     throw new Error("useConfig must be used within a ConfigProvider")
   }
 

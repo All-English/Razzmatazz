@@ -1,17 +1,26 @@
 import type { GameMode } from "@razzia/common/types/game"
 import { makeFunctionReference } from "convex/server"
 
-export type WorkspaceCredentials = {
+type ToConvexArgs<T> = { [K in keyof T]: T[K] }
+
+export interface WorkspaceCredentials {
   syncCode: string
   pin?: string
 }
 
-export type WorkspaceAuthArgs = WorkspaceCredentials & {
-  origin?: string
-}
+export type WorkspaceAuthArgs = ToConvexArgs<
+  WorkspaceCredentials & {
+    origin?: string
+  }
+>
 
 export type WorkspaceAuthErrorCode =
-  "FORBIDDEN_ORIGIN" | "INVALID_CODE" | "NOT_FOUND" | "INVALID_PIN"
+  | "FORBIDDEN_ORIGIN"
+  | "INVALID_CODE"
+  | "NOT_FOUND"
+  | "INVALID_PIN"
+  | "INVALID_CREDENTIALS"
+  | "RATE_LIMITED"
 
 export type CreateWorkspaceErrorCode =
   WorkspaceAuthErrorCode | "ALREADY_TAKEN" | "ALREADY_EXISTS"
@@ -70,7 +79,7 @@ export interface RazzmatazzSettings {
   updatedAt: number
 }
 
-export type ConvexUpdateSettingsArgs = {
+export interface ConvexUpdateSettingsArgs {
   theme?: "system" | "light" | "dark"
   language?: string | null
   showPracticeProgress?: boolean
@@ -103,7 +112,7 @@ export const razzmatazzApi = {
 
   getQuiz: makeFunctionReference<
     "query",
-    WorkspaceAuthArgs & { id: string },
+    WorkspaceAuthArgs & { id: string; includeDeleted?: boolean },
     ConvexQuizDetail | null
   >("razzmatazz:getQuiz"),
 
@@ -223,7 +232,7 @@ export const razzmatazzApi = {
 
   updateSettings: makeFunctionReference<
     "mutation",
-    WorkspaceAuthArgs & ConvexUpdateSettingsArgs,
+    ToConvexArgs<WorkspaceAuthArgs & ConvexUpdateSettingsArgs>,
     RazzmatazzSettings
   >("razzmatazz:updateSettings"),
 } as const
@@ -234,4 +243,10 @@ export const syncApi = {
     WorkspaceAuthArgs,
     CreateWorkspaceResult
   >("sync:createWorkspace"),
+
+  verifyWorkspaceAuth: makeFunctionReference<
+    "mutation",
+    WorkspaceAuthArgs,
+    WorkspaceAuthResult
+  >("sync:verifyWorkspaceAuth"),
 } as const

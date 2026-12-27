@@ -15,7 +15,7 @@ const AwardBadgeIcon = ({
     return null
   }
 
-  if (icon.startsWith("/")) {
+  if (icon.startsWith("/") && !icon.startsWith("//")) {
     return (
       <img
         src={icon}

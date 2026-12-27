@@ -55,8 +55,7 @@ const MinigameHost = ({ data }: Props) => {
           </h2>
           <p className="text-sm text-white/70">
             {t("game:minigameMissingDesc", {
-              defaultValue:
-                "Could not load client UI for \"{{name}}\" ({{id}}).",
+              defaultValue: 'Could not load client UI for "{{name}}" ({{id}}).',
               name: data.name,
               id: data.minigameId,
             })}

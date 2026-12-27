@@ -1,6 +1,8 @@
 {
   "auth": {
+    "invalidCredentials": "Code de synchronisation ou code PIN invalide",
     "invalidInviteCode": "Code d'invitation invalide",
+    "rateLimited": "Trop de tentatives. Veuillez patienter un instant avant de réessayer.",
     "usernameTooLong": "Le pseudo ne peut pas dépasser 20 caractères",
     "usernameTooShort": "Le pseudo doit faire au moins 1 caractère"
   },
@@ -14,6 +16,7 @@
     "noPlayersConnected": "Aucun joueur connecté",
     "notFound": "Partie introuvable",
     "playerAlreadyConnected": "Ce joueur est déjà connecté",
+    "roomFull": "Cette salle est pleine",
     "roomLocked": "Cette salle est verrouillée. Aucun nouveau joueur ne peut rejoindre pour le moment.",
     "usernameTaken": "Ce nom d'utilisateur est déjà pris",
     "invalidRange": "Configuration de l'intervalle de questions invalide"
@@ -31,7 +34,10 @@
     "hostOffline": "Le serveur de jeu en direct est hors ligne. Veuillez attendre sa reconnexion avant d’héberger une partie.",
     "failedToVerifyWorkspace": "Échec de la vérification de l’espace de travail",
     "workspaceAlreadyTaken": "Ce code de synchronisation est déjà utilisé",
-    "failedToCreateWorkspace": "Échec de la création de l’espace de travail"
+    "failedToCreateWorkspace": "Échec de la création de l’espace de travail",
+    "failedToCreateFolder": "Échec de la création du dossier",
+    "failedToRenameFolder": "Échec du renommage du dossier",
+    "failedToDeleteFolder": "Échec de la suppression du dossier"
   },
   "notFound": {
     "back": "Retour à l'accueil",
@@ -41,6 +47,11 @@
   "quizz": {
     "answerEmpty": "Une réponse ne peut pas être vide",
     "failedToDelete": "Suppression du quiz a echoué",
+    "failedToMove": "Impossible de déplacer le quiz",
+    "failedToFavorite": "Impossible de mettre à jour le statut favori",
+    "failedToRestore": "Impossible de restaurer le quiz",
+    "failedToDuplicate": "Impossible de dupliquer le quiz",
+    "failedToCombine": "Impossible de fusionner les quiz",
     "failedToSave": "Le quiz est incomplet, vérifiez que chaque question a un titre et au moins une bonne réponse",
     "failedToUpdate": "La mise à jour du quiz a echoué",
     "invalidMediaUrl": "L'URL du média doit être une URL valide",
@@ -58,6 +69,9 @@
     "tooFewChunks": "La question doit avoir au moins 2 morceaux mélangés",
     "noSolution": "Au moins une bonne réponse doit être sélectionnée",
     "invalidSolution": "La bonne réponse sélectionnée est invalide"
+  },
+  "results": {
+    "notFound": "Résultat de la partie introuvable"
   },
   "route": {
     "back": "Retour à l'accueil",

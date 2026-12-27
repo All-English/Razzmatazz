@@ -28,6 +28,7 @@ const SettingsPanel = ({ theme, onChangeTheme }: Props) => {
     mode,
     workspaceCode,
     socketAuthenticated,
+    socketAuthFailed,
     signInWithWorkspace,
     createWorkspace,
     signOut,
@@ -85,27 +86,31 @@ const SettingsPanel = ({ theme, onChangeTheme }: Props) => {
     }
   }
 
-  const connectionLabel = isConnected
-    ? socketAuthenticated
-      ? t("manager:settings.connected")
-      : t("manager:settings.authenticating")
-    : mode === "convex"
-      ? t("manager:settings.offline")
-      : t("manager:settings.disconnected")
+  let connectionLabel = t("manager:settings.disconnected")
+  let connectionColorClass = "text-red-600 dark:text-red-400"
+  let connectionIconClass = "text-red-500"
 
-  const connectionColorClass =
-    isConnected && socketAuthenticated
-      ? "text-emerald-600 dark:text-emerald-400"
-      : isConnected
-        ? "text-amber-600 dark:text-amber-400"
-        : "text-red-600 dark:text-red-400"
+  if (isConnected && socketAuthenticated) {
+    connectionLabel = t("manager:settings.connected")
+    connectionColorClass = "text-emerald-600 dark:text-emerald-400"
+    connectionIconClass = "text-emerald-500"
+  } else if (isConnected && !socketAuthFailed) {
+    connectionLabel = t("manager:settings.authenticating")
+    connectionColorClass = "text-amber-600 dark:text-amber-400"
+    connectionIconClass = "text-amber-500"
+  } else if (mode === "convex") {
+    connectionLabel = t("manager:settings.offline")
+  }
 
-  const connectionIconClass =
-    isConnected && socketAuthenticated
-      ? "text-emerald-500"
-      : isConnected
-        ? "text-amber-500"
-        : "text-red-500"
+  let workspaceSubmitLabel = t("manager:workspace.signIn")
+
+  if (switchMode === "create") {
+    workspaceSubmitLabel = isSubmitting
+      ? t("manager:workspace.creating")
+      : t("manager:workspace.createAction")
+  } else if (isSubmitting) {
+    workspaceSubmitLabel = t("manager:workspace.signingIn")
+  }
 
   const THEMES = [
     { code: "system", label: t("manager:settings.themeOptions.system") },
@@ -128,7 +133,7 @@ const SettingsPanel = ({ theme, onChangeTheme }: Props) => {
       {/* Settings Grid */}
       <div className="max-w-2xl space-y-6">
         {/* Language Switcher Setting */}
-        <div className="border-gray-150 flex items-center justify-between rounded-xl border bg-gray-50/30 p-5 transition-all dark:border-zinc-800 dark:bg-zinc-900/20">
+        <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-gray-50/30 p-5 transition-all dark:border-zinc-800 dark:bg-zinc-900/20">
           <div className="flex gap-3">
             <Globe className="mt-0.5 size-5 text-gray-400 dark:text-zinc-500" />
             <div>
@@ -143,14 +148,24 @@ const SettingsPanel = ({ theme, onChangeTheme }: Props) => {
           <div>
             <LanguageSwitcher
               onLanguageChange={(lang) => {
-                void updateSettings({ language: lang })
+                void updateSettings({ language: lang }).catch(
+                  (err: unknown) => {
+                    toast.error(
+                      t(
+                        err instanceof Error
+                          ? err.message
+                          : "errors:invalidRequest",
+                      ),
+                    )
+                  },
+                )
               }}
             />
           </div>
         </div>
 
         {/* Theme Setting */}
-        <div className="border-gray-150 flex items-center justify-between rounded-xl border bg-gray-50/30 p-5 transition-all dark:border-zinc-800 dark:bg-zinc-900/20">
+        <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-gray-50/30 p-5 transition-all dark:border-zinc-800 dark:bg-zinc-900/20">
           <div className="flex gap-3">
             <SunMoon className="mt-0.5 size-5 text-gray-400 dark:text-zinc-500" />
             <div>
@@ -169,7 +184,7 @@ const SettingsPanel = ({ theme, onChangeTheme }: Props) => {
                 onChangeTheme(val as "system" | "light" | "dark")
               }
             >
-              <Select.Trigger className="dark:hover:border-zinc-750 flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-semibold text-gray-600 hover:border-gray-300 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+              <Select.Trigger className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-semibold text-gray-600 hover:border-gray-300 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700">
                 <SunMoon className="size-4 text-gray-500 dark:text-zinc-400" />
                 <Select.Value />
               </Select.Trigger>
@@ -181,13 +196,13 @@ const SettingsPanel = ({ theme, onChangeTheme }: Props) => {
                   className="z-50 min-w-32 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-md dark:border-zinc-800 dark:bg-zinc-900"
                 >
                   <Select.Viewport className="p-1">
-                    {THEMES.map((t) => (
+                    {THEMES.map((item) => (
                       <Select.Item
-                        key={t.code}
-                        value={t.code}
+                        key={item.code}
+                        value={item.code}
                         className="flex cursor-pointer items-center rounded-sm px-3 py-1.5 text-sm text-gray-700 outline-none hover:bg-gray-100 focus:bg-gray-100 data-[state=checked]:font-semibold dark:text-zinc-300 dark:hover:bg-zinc-800 dark:focus:bg-zinc-800"
                       >
-                        <Select.ItemText>{t.label}</Select.ItemText>
+                        <Select.ItemText>{item.label}</Select.ItemText>
                       </Select.Item>
                     ))}
                   </Select.Viewport>
@@ -199,7 +214,7 @@ const SettingsPanel = ({ theme, onChangeTheme }: Props) => {
 
         {/* Cloud Workspace Card (Convex mode only) */}
         {mode === "convex" && (
-          <div className="border-gray-150 space-y-4 rounded-xl border bg-gray-50/30 p-5 transition-all dark:border-zinc-800 dark:bg-zinc-900/20">
+          <div className="space-y-4 rounded-xl border border-gray-200 bg-gray-50/30 p-5 transition-all dark:border-zinc-800 dark:bg-zinc-900/20">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex gap-3">
                 <Database className="text-primary mt-0.5 size-5 shrink-0" />
@@ -224,7 +239,7 @@ const SettingsPanel = ({ theme, onChangeTheme }: Props) => {
                 <button
                   type="button"
                   onClick={() => setShowSwitchForm((prev) => !prev)}
-                  className="dark:hover:border-zinc-750 cursor-pointer rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:border-gray-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
+                  className="cursor-pointer rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:border-gray-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-700"
                 >
                   {showSwitchForm
                     ? t("manager:settings.cancelSwitch")
@@ -322,13 +337,7 @@ const SettingsPanel = ({ theme, onChangeTheme }: Props) => {
                     onClick={() => void handleWorkspaceSubmit()}
                     className="bg-primary hover:bg-primary/90 cursor-pointer rounded-lg px-4 py-2 text-xs font-semibold text-white transition-colors disabled:opacity-60"
                   >
-                    {switchMode === "create"
-                      ? isSubmitting
-                        ? t("manager:workspace.creating")
-                        : t("manager:workspace.createAction")
-                      : isSubmitting
-                        ? t("manager:workspace.signingIn")
-                        : t("manager:workspace.signIn")}
+                    {workspaceSubmitLabel}
                   </button>
                 </div>
               </div>
@@ -341,7 +350,7 @@ const SettingsPanel = ({ theme, onChangeTheme }: Props) => {
           href="https://github.com/All-English/Razzmatazz"
           target="_blank"
           rel="noopener noreferrer"
-          className="border-gray-150 group flex items-center justify-between rounded-xl border bg-gray-50/30 p-5 transition-all hover:bg-gray-50/80 dark:border-zinc-800 dark:bg-zinc-900/20 dark:hover:bg-zinc-900/40"
+          className="group flex items-center justify-between rounded-xl border border-gray-200 bg-gray-50/30 p-5 transition-all hover:bg-gray-50/80 dark:border-zinc-800 dark:bg-zinc-900/20 dark:hover:bg-zinc-900/40"
         >
           <div className="flex gap-3">
             <GithubIcon
@@ -364,7 +373,7 @@ const SettingsPanel = ({ theme, onChangeTheme }: Props) => {
         </a>
 
         {/* System Status Setting */}
-        <div className="border-gray-150 space-y-4 rounded-xl border bg-gray-50/30 p-5 dark:border-zinc-800 dark:bg-zinc-900/20">
+        <div className="space-y-4 rounded-xl border border-gray-200 bg-gray-50/30 p-5 dark:border-zinc-800 dark:bg-zinc-900/20">
           <h2 className="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-zinc-100">
             <ShieldAlert className="size-4 text-gray-400 dark:text-zinc-500" />
             <span>{t("manager:settings.systemInfo")}</span>

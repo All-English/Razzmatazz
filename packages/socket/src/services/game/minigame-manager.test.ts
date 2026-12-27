@@ -730,7 +730,9 @@ describe("MinigameManager", () => {
   })
 
   it("isolates plugin hook exceptions without crashing or leaking timers", () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined)
     let leakedTicks = 0
 
     const throwingStartPlugin = makeFakePlugin("bad-start", {
@@ -786,5 +788,55 @@ describe("MinigameManager", () => {
     } finally {
       errorSpy.mockRestore()
     }
+  })
+
+  it("enforces !devOnly and supportsVersus, guards non-finite setTimer, keeps peekCurrentPlayers read-only, and resists stats prototype pollution", () => {
+    const devOnlyPlugin = makeFakePlugin("dev-only", {
+      manifest: makeManifest("dev-only", { devOnly: true }),
+    }) as MinigameServerPlugin<unknown>
+    const practiceOnlyPlugin = makeFakePlugin("practice-only", {
+      manifest: makeManifest("practice-only", {
+        supportsVersus: false,
+        supportsPractice: true,
+      }),
+    }) as MinigameServerPlugin<unknown>
+    const timerPlugin = makeFakePlugin("nan-timer", {
+      onRoundStart: (ctx) => {
+        ctx.setTimer(Number.NaN, () => {
+          ctx.endRound({
+            awards: [],
+            playerStats: JSON.parse(
+              '{"__proto__":{"polluted":1},"client-a":{"score":7}}',
+            ) as Record<string, Record<string, string | number>>,
+          })
+        })
+      },
+    }) as MinigameServerPlugin<unknown>
+
+    const { manager, completions } = createHarness([
+      devOnlyPlugin,
+      practiceOnlyPlugin,
+      timerPlugin,
+    ])
+
+    // Production MinigameManager rejects devOnly and non-versus explicit selections
+    expect(manager.pickNextMinigameId("dev-only")).toBeNull()
+    expect(manager.startRound("dev-only")).toBeNull()
+    expect(manager.startPractice("dev-only")).toBeNull()
+    expect(manager.pickNextMinigameId("practice-only")).toBeNull()
+    expect(manager.startRound("practice-only")).toBeNull()
+
+    // PeekCurrentPlayers does not mutate seenPlayers
+    expect(manager.peekCurrentPlayers()).toHaveLength(2)
+
+    // Non-finite setTimer settles cleanly on immediate timeout without hanging, and ignores __proto__ stats
+    expect(manager.startRound("nan-timer")).not.toBeNull()
+    vi.advanceTimersByTime(10)
+    expect(completions).toHaveLength(1)
+
+    const finalized = manager.finalizeSession()
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+    expect(finalized.playerStats["client-a"]).toEqual({ score: 7 })
+    expect(Object.hasOwn(finalized.playerStats, "__proto__")).toBe(false)
   })
 })

@@ -29,7 +29,8 @@ import {
   Star,
   Upload,
 } from "lucide-react"
-import { type ChangeEvent, useEffect, useRef, useState } from "react"
+import type { TFunction } from "i18next"
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 
@@ -38,8 +39,20 @@ interface Props {
   onSelectFolder: (_folder: string) => void
 }
 
-const formatRelativeTime = (isoString?: string, t?: any) => {
-  if (!isoString) return "-"
+const sanitizeExportFilename = (subject: string): string => {
+  const withoutControls = Array.from(subject, (ch) =>
+    ch.charCodeAt(0) < 32 ? "_" : ch,
+  ).join("")
+  const cleaned = withoutControls.replace(/[<>:"/\\|?*]+/gu, "_").trim()
+
+  return cleaned || "quiz"
+}
+
+const formatRelativeTime = (isoString: string | undefined, t: TFunction) => {
+  if (!isoString) {
+    return "-"
+  }
+
   const date = new Date(isoString)
   const now = new Date()
   const diffMs = now.getTime() - date.getTime()
@@ -47,23 +60,31 @@ const formatRelativeTime = (isoString?: string, t?: any) => {
   const diffHours = Math.floor(diffMs / (1000 * 60 * 60))
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
 
-  if (!t) return "-"
+  if (diffMins < 1) {
+    return t("manager:quizz.relativeTime.justNow", "Just now")
+  }
 
-  if (diffMins < 1) return t("manager:quizz.relativeTime.justNow", "Just now")
-  if (diffMins < 60)
+  if (diffMins < 60) {
     return t("manager:quizz.relativeTime.minsAgo", "{{count}}m ago", {
       count: diffMins,
     })
-  if (diffHours < 24)
+  }
+
+  if (diffHours < 24) {
     return t("manager:quizz.relativeTime.hoursAgo", "{{count}}h ago", {
       count: diffHours,
     })
-  if (diffDays === 1)
+  }
+
+  if (diffDays === 1) {
     return t("manager:quizz.relativeTime.yesterday", "Yesterday")
-  if (diffDays < 30)
+  }
+
+  if (diffDays < 30) {
     return t("manager:quizz.relativeTime.daysAgo", "{{count}}d ago", {
       count: diffDays,
     })
+  }
 
   return date.toLocaleDateString(undefined, {
     month: "short",
@@ -93,14 +114,26 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
   const pendingMismatchedSubjects = useRef<string[]>([])
   const localSaveInFlightRef = useRef(0)
 
-  // Search & Selection State
+  // Search & Selection State (keyed by folder so switching folders clears selection without setState-in-effect)
   const [searchQuery, setSearchQuery] = useState("")
-  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [selection, setSelection] = useState<{
+    folder: string
+    ids: string[]
+  }>({ folder: selectedFolder, ids: [] })
 
-  // Clear checkboxes when folder changes
-  useEffect(() => {
-    setSelectedIds([])
-  }, [selectedFolder])
+  const selectedIds = useMemo(
+    () => (selection.folder === selectedFolder ? selection.ids : []),
+    [selection, selectedFolder],
+  )
+
+  const setSelectedIds = (next: string[] | ((_prev: string[]) => string[])) => {
+    setSelection((prev) => {
+      const current = prev.folder === selectedFolder ? prev.ids : []
+      const updated = typeof next === "function" ? next(current) : next
+
+      return { folder: selectedFolder, ids: updated }
+    })
+  }
 
   // Modals state
   const [moveModalOpen, setMoveModalOpen] = useState(false)
@@ -142,30 +175,48 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
   })
 
   // Filter quizzes based on selected folder and search query
-  const filteredQuizzes = quizz.filter((q) => {
-    // 1. Folder filter
-    if (selectedFolder === "favorites") {
-      if (!q.favorite) return false
-    } else if (selectedFolder !== "all") {
-      if (q.folder !== selectedFolder) return false
-    }
+  const filteredQuizzes = useMemo(() => {
+    const filtered = quizz.filter((q) => {
+      // 1. Folder filter
+      if (selectedFolder === "favorites") {
+        if (!q.favorite) {
+          return false
+        }
+      } else if (selectedFolder !== "all") {
+        if (q.folder !== selectedFolder) {
+          return false
+        }
+      }
 
-    // 2. Search query filter
-    if (searchQuery.trim()) {
-      return q.subject.toLowerCase().includes(searchQuery.toLowerCase())
-    }
+      // 2. Search query filter
+      if (searchQuery.trim()) {
+        return q.subject.toLowerCase().includes(searchQuery.toLowerCase())
+      }
 
-    return true
-  })
-
-  // Sort "All Quizzes" by last modified instead of title
-  if (selectedFolder === "all") {
-    filteredQuizzes.sort((a, b) => {
-      const aTime = a.lastModified ? new Date(a.lastModified).getTime() : 0
-      const bTime = b.lastModified ? new Date(b.lastModified).getTime() : 0
-      return bTime - aTime
+      return true
     })
-  }
+
+    // Sort "All Quizzes" by last modified instead of title
+    if (selectedFolder === "all") {
+      filtered.sort((a, b) => {
+        const aTime = a.lastModified ? new Date(a.lastModified).getTime() : 0
+        const bTime = b.lastModified ? new Date(b.lastModified).getTime() : 0
+
+        return bTime - aTime
+      })
+    }
+
+    return filtered
+  }, [quizz, selectedFolder, searchQuery])
+
+  const visibleIds = useMemo(
+    () => new Set(filteredQuizzes.map((q) => q.id)),
+    [filteredQuizzes],
+  )
+  const visibleSelectedIds = useMemo(
+    () => selectedIds.filter((id) => visibleIds.has(id)),
+    [selectedIds, visibleIds],
+  )
 
   // Multi-select helpers
   const handleSelectAll = (checked: boolean) => {
@@ -178,7 +229,7 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
 
   const handleSelectOne = (id: string, checked: boolean) => {
     if (checked) {
-      setSelectedIds((prev) => [...prev, id])
+      setSelectedIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
     } else {
       setSelectedIds((prev) => prev.filter((item) => item !== id))
     }
@@ -193,10 +244,13 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
     }
 
     const q = quizz.find((item) => item.id === id)
+
     if (q?.hasMismatch) {
       toast.error(t("manager:quizz.hasMismatchError"))
+
       return
     }
+
     socket.emit(EVENTS.GAME.CREATE, id)
   }
 
@@ -232,10 +286,14 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
         const a = document.createElement("a")
 
         a.href = url
-        a.download = `${data.subject}.json`
+        a.download = `${sanitizeExportFilename(data.subject)}.json`
+        document.body.appendChild(a)
         a.click()
+        document.body.removeChild(a)
 
-        URL.revokeObjectURL(url)
+        window.setTimeout(() => {
+          URL.revokeObjectURL(url)
+        }, 1000)
       },
       (err: unknown) => {
         toast.error(
@@ -286,10 +344,15 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
 
   // Bulk operations
   const handleBulkMove = (folder: string) => {
-    const ids = [...selectedIds]
-    setSelectedIds([])
+    const ids = [...visibleSelectedIds]
+
+    if (ids.length === 0) {
+      return
+    }
+
     void moveQuizzes(ids, folder).then(
       () => {
+        setSelectedIds([])
         toast.success(
           folder
             ? t("manager:quizz.movedToFolder", { folder })
@@ -305,35 +368,58 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
   }
 
   const handleBulkFavorite = () => {
-    const ids = [...selectedIds]
-    setSelectedIds([])
-    void toggleFavorite(ids).catch((err: unknown) => {
-      toast.error(
-        t(err instanceof Error ? err.message : "errors:quizz.failedToUpdate"),
-      )
-    })
-  }
+    const ids = [...visibleSelectedIds]
 
-  const handleBulkDuplicate = () => {
-    const ids = [...selectedIds]
-    setSelectedIds([])
-    void Promise.all(ids.map((id) => duplicateQuiz(id))).then(
+    if (ids.length === 0) {
+      return
+    }
+
+    void toggleFavorite(ids).then(
       () => {
-        toast.success(t("manager:quizz.duplicated"))
+        setSelectedIds([])
       },
       (err: unknown) => {
         toast.error(
-          t(err instanceof Error ? err.message : "errors:quizz.failedToSave"),
+          t(err instanceof Error ? err.message : "errors:quizz.failedToUpdate"),
         )
       },
     )
   }
 
+  const handleBulkDuplicate = () => {
+    const ids = [...visibleSelectedIds]
+
+    if (ids.length === 0) {
+      return
+    }
+
+    void (async () => {
+      try {
+        for (const id of ids) {
+          // eslint-disable-next-line no-await-in-loop
+          await duplicateQuiz(id)
+        }
+
+        setSelectedIds([])
+        toast.success(t("manager:quizz.duplicated"))
+      } catch (err: unknown) {
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:quizz.failedToSave"),
+        )
+      }
+    })()
+  }
+
   const handleBulkSoftDelete = () => {
-    const ids = [...selectedIds]
-    setSelectedIds([])
+    const ids = [...visibleSelectedIds]
+
+    if (ids.length === 0) {
+      return
+    }
+
     void softDeleteQuizzes(ids).then(
       () => {
+        setSelectedIds([])
         toast.success(t("manager:quizz.deleted"))
       },
       (err: unknown) => {
@@ -345,20 +431,26 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
   }
 
   const handleBulkCombine = (subject: string) => {
-    const ids = [...selectedIds]
+    const ids = [...visibleSelectedIds]
+
+    if (ids.length === 0) {
+      return
+    }
+
     const activeFolder =
       selectedFolder !== "all" &&
       selectedFolder !== "favorites" &&
       selectedFolder !== "trash"
         ? selectedFolder
         : undefined
-    setSelectedIds([])
+
     void combineQuizzes({
       ids,
       subject,
       folder: activeFolder,
     }).then(
       () => {
+        setSelectedIds([])
         toast.success(t("manager:quizz.combined"))
       },
       (err: unknown) => {
@@ -372,7 +464,10 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
   // JSON Import (serialized sequentially so concurrent saves never collide)
   const handleImport = async (e: ChangeEvent<HTMLInputElement>) => {
     const { files } = e.target
-    if (!files || files.length === 0) return
+
+    if (!files || files.length === 0) {
+      return
+    }
 
     const fileList = Array.from(files)
     e.target.value = ""
@@ -386,31 +481,45 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
 
     for (const file of fileList) {
       try {
+        // oxlint-disable-next-line eslint/no-await-in-loop
         const text = await file.text()
         const parsed = JSON.parse(text) as {
-          questions?: Array<Partial<Question>>
+          questions?: unknown[]
           subject?: string
         }
 
         // Auto-heal correctChunks & scramble correct-order chunks for sentence questions
         if (parsed.questions && Array.isArray(parsed.questions)) {
           parsed.questions = parsed.questions.map((rawQ) => {
+            if (!rawQ || typeof rawQ !== "object") {
+              return rawQ
+            }
+
+            const candidate = rawQ as Partial<Question>
+
             if (
-              !rawQ ||
-              typeof rawQ !== "object" ||
-              (rawQ.type ?? QUESTION_TYPES.SENTENCE) !== QUESTION_TYPES.SENTENCE
+              (candidate.type ?? QUESTION_TYPES.SENTENCE) !==
+              QUESTION_TYPES.SENTENCE
             ) {
               return rawQ
             }
 
             const q = rawQ as Partial<SentenceQuestion>
 
-            if (!q.correctSentence || !q.scrambledChunks) {
+            if (
+              typeof q.correctSentence !== "string" ||
+              !Array.isArray(q.scrambledChunks) ||
+              !q.scrambledChunks.every((c) => typeof c === "string")
+            ) {
               return q
             }
 
             let nextScrambled = [...q.scrambledChunks]
-            let nextCorrect = q.correctChunks
+            let nextCorrect =
+              Array.isArray(q.correctChunks) &&
+              q.correctChunks.every((c) => typeof c === "string")
+                ? q.correctChunks
+                : undefined
 
             if (isValidChunksOrder(q.correctSentence, nextScrambled)) {
               const shuffle = (arr: string[]) => {
@@ -421,11 +530,13 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
                   next[i] = next[j]
                   next[j] = temp
                 }
+
                 return next
               }
 
               let attempts = 0
               let shuffled = shuffle(nextScrambled)
+
               while (
                 attempts < 10 &&
                 isValidChunksOrder(q.correctSentence, shuffled)
@@ -433,6 +544,7 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
                 shuffled = shuffle(nextScrambled)
                 attempts += 1
               }
+
               nextScrambled = shuffled
               nextCorrect = deriveCorrectChunks(
                 q.correctSentence,
@@ -447,6 +559,7 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
                 q.correctSentence,
                 nextScrambled,
               )
+
               if (healed.length > 0) {
                 nextCorrect = healed
               }
@@ -461,12 +574,14 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
         }
 
         const result = quizzValidator.safeParse(parsed)
+
         if (!result.success) {
           toast.error(
             `${file.name}: ${result.error.issues
               .map((i) => t(i.message))
               .join(", ")}`,
           )
+
           continue
         }
 
@@ -485,7 +600,9 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
         }
 
         localSaveInFlightRef.current += 1
+
         try {
+          // oxlint-disable-next-line eslint/no-await-in-loop
           await saveQuiz({
             ...result.data,
             folder: activeFolder,
@@ -517,13 +634,14 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
           )
         }
       } catch {
-        toast.error(`Invalid JSON file: ${file.name}`)
+        toast.error(`${t("quizz:importInvalidJson")}: ${file.name}`)
       }
     }
   }
 
   const isAllSelected =
-    filteredQuizzes.length > 0 && selectedIds.length === filteredQuizzes.length
+    filteredQuizzes.length > 0 &&
+    visibleSelectedIds.length === filteredQuizzes.length
 
   return (
     <div className="relative flex h-full flex-1 flex-col overflow-y-auto bg-gray-50 p-4 select-none sm:p-8 dark:bg-zinc-900">
@@ -653,7 +771,8 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-zinc-800">
             {filteredQuizzes.map((q) => {
-              const isChecked = selectedIds.includes(q.id)
+              const isChecked = visibleSelectedIds.includes(q.id)
+
               return (
                 <tr
                   key={q.id}
@@ -681,7 +800,7 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
                         (selectedFolder === "all" ||
                           selectedFolder === "favorites") && (
                           <span
-                            className="dark:text-zinc-350 dark:border-zinc-750 inline-flex shrink-0 items-center gap-1 rounded-full border border-gray-200 bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-600 dark:bg-zinc-800"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-gray-200 bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
                             title={t(
                               "manager:quizz.folderTagTooltip",
                               "In folder: {{folder}}",
@@ -741,7 +860,7 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
                     <div className="flex items-center justify-end">
                       {/* Kebab Dropdown Options */}
                       <QuizKebabMenu
-                        isFavorite={!!q.favorite}
+                        isFavorite={Boolean(q.favorite)}
                         onFavorite={() => handleToggleFavorite(q.id)}
                         onDuplicate={() => handleDuplicate(q.id)}
                         onMove={() => {
@@ -797,7 +916,7 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
 
       {/* Bulk Action Bar */}
       <BulkActionBar
-        selectedCount={selectedIds.length}
+        selectedCount={visibleSelectedIds.length}
         onClear={() => setSelectedIds([])}
         onMove={() => setBulkMoveModalOpen(true)}
         onFavorite={handleBulkFavorite}
@@ -808,9 +927,11 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
 
       {quizzToDelete && (
         <AlertDialog
-          open={!!quizzToDelete}
+          open={Boolean(quizzToDelete)}
           onOpenChange={(open) => {
-            if (!open) setQuizzToDelete(null)
+            if (!open) {
+              setQuizzToDelete(null)
+            }
           }}
           title={t("manager:quizz.delete")}
           description={t("manager:quizz.deleteConfirm", {
@@ -830,7 +951,9 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
           onOpenChange={setBulkDeleteOpen}
           title={t("manager:quizz.delete")}
           description={t("manager:quizz.deleteConfirm", {
-            name: `${selectedIds.length} selected quizzes`,
+            name: t("manager:quizz.selectedCount", {
+              count: visibleSelectedIds.length,
+            }),
           })}
           confirmLabel={t("common:delete")}
           onConfirm={() => {

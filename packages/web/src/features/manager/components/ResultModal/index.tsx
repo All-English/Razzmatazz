@@ -35,18 +35,66 @@ const ResultModal = ({ result, onClose }: Props) => {
   useEffect(() => {
     document.body.style.overflow = "hidden"
 
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose()
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown)
+
     return () => {
       document.body.style.overflow = ""
+      window.removeEventListener("keydown", handleKeyDown)
     }
-  }, [])
+  }, [onClose])
 
   const showAwardsTab = hasAwardsOrStats && activeTab === "awards"
+  const totalDetails =
+    result.mode === "practice"
+      ? (result.rounds?.length ?? 0)
+      : result.questions.length
+
+  let content = (
+    <>
+      <ResultModalAnswers />
+      <ResultModalStats />
+      <div className="min-h-0 flex-1 overflow-x-auto overflow-y-auto">
+        <ResultModalTable />
+      </div>
+    </>
+  )
+
+  if (showAwardsTab) {
+    content = (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <ResultModalAwards result={result} />
+      </div>
+    )
+  } else if (totalDetails === 0) {
+    content = (
+      <div className="flex flex-1 flex-col items-center justify-center px-6 py-14 text-center">
+        <p className="text-sm font-medium text-gray-500">
+          {t("manager:result.noData")}
+        </p>
+      </div>
+    )
+  }
 
   return (
-    <div className="fixed inset-0 z-60 flex items-end justify-center bg-black/50 p-4 sm:items-center">
-      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:rounded-xl">
+    <div
+      className="fixed inset-0 z-60 flex items-end justify-center bg-black/50 p-4 sm:items-center"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={result.subject}
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:rounded-xl"
+      >
         <ResultModalProvider result={result} onClose={onClose}>
-          <ResultModalHeader />
+          <ResultModalHeader showPagination={!showAwardsTab} />
 
           {hasAwardsOrStats && (
             <div className="flex shrink-0 gap-1 border-b border-gray-200 bg-gray-50 px-5 py-2">
@@ -86,19 +134,7 @@ const ResultModal = ({ result, onClose }: Props) => {
             </div>
           )}
 
-          {showAwardsTab ? (
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              <ResultModalAwards result={result} />
-            </div>
-          ) : (
-            <>
-              <ResultModalAnswers />
-              <ResultModalStats />
-              <div className="min-h-0 flex-1 overflow-x-auto overflow-y-auto">
-                <ResultModalTable />
-              </div>
-            </>
-          )}
+          {content}
         </ResultModalProvider>
       </div>
     </div>

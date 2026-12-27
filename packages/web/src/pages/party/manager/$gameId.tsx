@@ -46,7 +46,7 @@ const ManagerGamePage = () => {
     setLocked,
   } = useManagerStore()
   const { setQuestionStates } = useQuestionStore()
-  const { setMode } = useGameModeStore()
+  const { setMode, setMinigameOptions } = useGameModeStore()
   const { t } = useTranslation()
 
   useEffect(() => {
@@ -122,6 +122,7 @@ const ManagerGamePage = () => {
       sessionTimer,
       lobbyPoll,
       locked,
+      minigameOptions,
     }) => {
       setGameId(reconnectGameId)
       setInviteCode(inviteCode)
@@ -147,6 +148,10 @@ const ManagerGamePage = () => {
 
       if (reconnectMode) {
         setMode(reconnectMode)
+      }
+
+      if (minigameOptions !== undefined) {
+        setMinigameOptions(minigameOptions)
       }
     },
   )

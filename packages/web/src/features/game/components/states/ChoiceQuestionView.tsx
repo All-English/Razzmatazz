@@ -13,6 +13,7 @@ import {
   useEvent,
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
+import { useAudioStore } from "@razzia/web/features/game/stores/audio"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
 import {
   ANSWERS_COLORS,
@@ -82,11 +83,19 @@ const ChoiceQuestionView = ({
 
   useEffect(() => clearResetTimer, [clearResetTimer])
 
-  const [sfxPop] = useSound(SFX.ANSWERS.SOUND, { volume: 0.1 })
+  const syncHowlerOnLoad = () => {
+    useAudioStore.getState().syncHowler()
+  }
+
+  const [sfxPop] = useSound(SFX.ANSWERS.SOUND, {
+    volume: 0.1,
+    onload: syncHowlerOnLoad,
+  })
   const [playMusic, { stop: stopMusic }] = useSound(SFX.ANSWERS.MUSIC, {
     volume: 0.2,
     interrupt: true,
     loop: true,
+    onload: syncHowlerOnLoad,
   })
 
   useEffect(() => {
@@ -315,7 +324,7 @@ const ChoiceQuestionView = ({
           </h2>
         </div>
 
-        <QuestionMedia media={media} alt={prompt} />
+        <QuestionMedia media={media} alt={prompt} autoPlay={Boolean(manager)} />
 
         {/* Manager (Projector) View */}
         {manager && (

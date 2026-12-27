@@ -1,5 +1,5 @@
 import {
-  type AccessoryAnchor,
+  DEFAULT_AVATAR_ANCHORS,
   getAccessoryById,
   getAvatarById,
 } from "./catalog"
@@ -15,13 +15,7 @@ export interface AccessoryPlacement {
   scaleY: number
 }
 
-const ACCESSORY_BASELINE: Record<AccessoryAnchor, { x: number; y: number }> = {
-  top: { x: 64, y: 32 },
-  eyes: { x: 64, y: 59 },
-  lower: { x: 64, y: 80 },
-  chin: { x: 64, y: 106 },
-  sides: { x: 64, y: 66 },
-}
+const ACCESSORY_BASELINE = DEFAULT_AVATAR_ANCHORS
 
 const ACCESSORY_SVG_INNER: Record<string, string> = {
   crown: [

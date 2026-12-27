@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       - name: Checkout code
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -40,6 +42,7 @@ jobs:
           "
 
       - name: Commit and push changes
+        id: commit
         env:
           VERSION: ${{ steps.get_version.outputs.VERSION }}
         run: |
@@ -51,6 +54,7 @@ jobs:
             git commit -am "chore: bump version to $VERSION [skip ci]"
             git push
           fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   build-and-push:
     name: Build and Push Docker Image
@@ -64,7 +68,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          ref: main
+          ref: ${{ needs.bump.outputs.sha || github.sha }}
 
       - name: Extract version and tags
         run: |

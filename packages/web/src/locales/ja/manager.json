@@ -33,7 +33,7 @@
   "quizz": {
     "create": "クイズを作成",
     "delete": "クイズを削除",
-    "deleteConfirm": "「{{name}}」を削除してもよろしいですか？この操作は元に戻せません。",
+    "deleteConfirm": "「{{name}}」をゴミ箱に移動しますか？30日以内であれば復元できます。",
     "deleted": "クイズを削除しました",
     "import": "JSONからクイズをインポート",
     "none": "まだクイズは作成されていません",
@@ -61,6 +61,7 @@
     "export": "JSONとしてエクスポート",
     "combine": "結合",
     "combined": "クイズを結合しました",
+    "combineDescription": "選択した {{count}} 件のクイズを新しいクイズに結合します。",
     "combineTitle": "新しいクイズのタイトル",
     "selectedCount": "{{count}}個選択中",
     "noFolder": "ルート (フォルダなし)",
@@ -95,7 +96,9 @@
     "deleteConfirm": "「{{name}}」の結果を削除しますか？この操作は元に戻せません。",
     "deleted": "結果を削除しました",
     "noAnswer": "未回答",
+    "noData": "このセッションの問題またはラウンドデータは記録されていません。",
     "none": "まだ結果はありません。ゲームを終了するとここにレポートが表示されます",
+    "noneHint": "ゲームを完了するとレポートが作成されます。",
     "paginationOf": " / ",
     "stats": {
       "correctAnswers": "正解数",
@@ -107,7 +110,8 @@
       "correctIncorrect": "正解 / 不正解",
       "incorrect": " 不正解",
       "player": "プレイヤー",
-      "points": "ポイント"
+      "points": "ポイント",
+      "time": "時間"
     },
     "playerCount": "{{count}}人",
     "timeLimitSuffix": "秒制限",

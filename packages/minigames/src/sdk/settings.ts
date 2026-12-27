@@ -29,10 +29,7 @@ export const resolveMinigameSettings = (
     } else if (def.type === "boolean") {
       resolved[def.id] =
         typeof incoming === "boolean" ? incoming : def.defaultValue
-    } else if (
-      typeof incoming === "number" &&
-      Number.isFinite(incoming)
-    ) {
+    } else if (typeof incoming === "number" && Number.isFinite(incoming)) {
       const clamped = clamp(incoming, def.min, def.max)
 
       if (def.step !== undefined && def.step > 0) {

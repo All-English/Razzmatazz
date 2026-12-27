@@ -158,6 +158,52 @@ describe("evaluateQuestionAnswer", () => {
     })
   })
 
+  it("accepts valid multiset permutations for case-variant duplicates, alternate orderings, and empty correctChunks", () => {
+    const duplicateVariantQ: SentenceQuestion = {
+      type: QUESTION_TYPES.SENTENCE,
+      prompt: "Build the sentence",
+      scrambledChunks: ["the", "The", "cat", "saw", "dog"],
+      correctChunks: ["The", "cat", "saw", "the", "dog"],
+      correctSentence: "The cat saw the dog",
+      cooldown: 5,
+      time: 30,
+    }
+
+    expect(
+      evaluateQuestionAnswer(duplicateVariantQ, {
+        submittedChunks: ["the", "cat", "saw", "The", "dog"],
+      }),
+    ).toEqual({ correct: true, scoreMultiplier: 1 })
+
+    const emptyCorrectChunksQ: SentenceQuestion = {
+      ...legacySentenceQ,
+      correctChunks: [],
+    }
+
+    expect(
+      evaluateQuestionAnswer(emptyCorrectChunksQ, {
+        submittedChunks: ["I", "go", "to", "school."],
+      }),
+    ).toEqual({ correct: true, scoreMultiplier: 1 })
+
+    expect(
+      evaluateQuestionAnswer(emptyCorrectChunksQ, {
+        submittedChunks: ["I go to school."],
+      }),
+    ).toEqual({ correct: false, scoreMultiplier: 0 })
+
+    const emptySentenceQ: SentenceQuestion = {
+      ...legacySentenceQ,
+      correctSentence: "   ",
+    }
+
+    expect(
+      evaluateQuestionAnswer(emptySentenceQ, {
+        submittedSentence: "",
+      }),
+    ).toEqual({ correct: false, scoreMultiplier: 0 })
+  })
+
   it("evaluates single-choice questions", () => {
     expect(evaluateQuestionAnswer(singleQ, { answerIds: [1] })).toEqual({
       correct: true,
@@ -280,7 +326,7 @@ describe("countChoiceResponses", () => {
       { playerId: "p2", answerIds: [2, 3], points: 500 },
       { playerId: "p1", answerIds: [2], points: 0 },
       { playerId: "p3", submittedSentence: "Hello", points: 0 },
-      { playerId: "p4", answerIds: [-1, 1.5, 1], points: 0 },
+      { playerId: "p4", answerIds: [-1, 1.5, 1, 99], points: 0 },
     ]
 
     expect(countChoiceResponses(answers)).toEqual({
@@ -288,6 +334,10 @@ describe("countChoiceResponses", () => {
       1: 1,
       2: 2,
       3: 1,
+    })
+    expect(countChoiceResponses(answers, 2)).toEqual({
+      0: 1,
+      1: 1,
     })
   })
 })

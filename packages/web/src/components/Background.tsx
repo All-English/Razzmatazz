@@ -27,7 +27,6 @@ const Background = ({ children, showFooter = false }: BackgroundProps) => (
         className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1.5 text-sm font-semibold text-white/50 transition-colors hover:text-white/80"
       >
         <GithubIcon size={14} />
-        {/* oxlint-disable-next-line no-undef */}
         Razzmatazz - v{__APP_VERSION__}
       </a>
     )}

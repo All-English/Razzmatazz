@@ -372,8 +372,12 @@ describe("SandboxService sync, settings, ordering, membership, and live player s
     ).toBe(true)
 
     // Reset preserves configured gameSettings
-    SandboxService.getInstance().resetSession(io, session!)
-    expect(session?.gameSettings).toEqual({
+    if (!session) {
+      throw new Error("Expected sandbox session to exist")
+    }
+
+    SandboxService.getInstance().resetSession(io, session)
+    expect(session.gameSettings).toEqual({
       pickEvery: "2",
       fillPace: "fast",
       sharkPatrol: true,
@@ -382,7 +386,7 @@ describe("SandboxService sync, settings, ordering, membership, and live player s
     manager.logout(tab1.socket)
   })
 
-  it("broadcasts SANDBOX.STATE & STATUS.MINIGAME_ACTIVE before plugin.onRoundStart packets, validates player membership, and syncs livePlayers", () => {
+  it("broadcasts SANDBOX.STATE & STATUS.MINIGAME_ACTIVE before plugin.onRoundStart packets, validates socket ownership, and syncs livePlayers", () => {
     const { io, emitted } = createMockIo()
     const service = new SandboxService()
     const managerSocket = createMockManagerSocket("mgr-ord-1", "mgr-ord-client")
@@ -393,13 +397,23 @@ describe("SandboxService sync, settings, ordering, membership, and live player s
       mode: "versus",
       botCount: 1,
     })
-    const session = service.getById(created!.sandboxId)!
+
+    if (!created) {
+      throw new Error("Expected sandbox session to be created")
+    }
+
+    const session = service.getById(created.sandboxId)
+
+    if (!session) {
+      throw new Error("Expected sandbox session to exist")
+    }
+
     service.joinLivePlayer(io, session, {
       socket: livePlayer,
       username: "LiveStudent",
     })
 
-    // startRound emits MINIGAME_ACTIVE and SANDBOX.STATE(active) BEFORE minigame:event packets
+    // Emit MINIGAME_ACTIVE and SANDBOX.STATE(active) BEFORE minigame:event packets
     emitted.length = 0
     service.startRound(io, session, "_template")
 
@@ -424,24 +438,25 @@ describe("SandboxService sync, settings, ordering, membership, and live player s
     expect(firstPacketIdx).toBeGreaterThan(liveActiveIdx)
     expect(firstPacketIdx).toBeGreaterThan(stateActiveIdx)
 
-    // Non-member handlePlayerAction is ignored and NOT logged to eventLog
+    // Non-owner socket or spoofed clientId is ignored and NOT logged to eventLog
     const logLenBefore = session.eventLog.length
     emitted.length = 0
-    service.handlePlayerAction(session, "stranger-client", { type: "tap" }, io)
+    service.handlePlayerAction(session, "stranger-socket", { type: "tap" })
+    service.handlePlayerAction(session, "live-client-1", { type: "tap" })
     expect(session.eventLog.length).toBe(logLenBefore)
     expect(emitted.some((e) => e.event === EVENTS.SANDBOX.STATE)).toBe(false)
 
-    // Valid live player action logs to eventLog AND emits SANDBOX.STATE live
-    service.handlePlayerAction(session, "live-client-1", { type: "tap" }, io)
+    // Valid live player socket.id logs to eventLog AND emits SANDBOX.STATE live
+    service.handlePlayerAction(session, livePlayer.id, { type: "tap" })
     expect(session.eventLog.length).toBeGreaterThan(logLenBefore)
     expect(emitted.some((e) => e.event === EVENTS.SANDBOX.STATE)).toBe(true)
 
     // Host action logs to eventLog AND emits SANDBOX.STATE live
     emitted.length = 0
-    service.handleHostAction(session, { type: "ping" }, io)
+    service.handleHostAction(session, { type: "ping" })
     expect(emitted.some((e) => e.event === EVENTS.SANDBOX.STATE)).toBe(true)
 
-    // previewAwards syncs livePlayers to STATUS.FINISHED
+    // Sync livePlayers to STATUS.FINISHED on previewAwards
     emitted.length = 0
     service.previewAwards(io, session)
     expect(
@@ -453,13 +468,23 @@ describe("SandboxService sync, settings, ordering, membership, and live player s
       ),
     ).toBe(true)
 
-    // simulatePracticeAnswer when idle transitions livePlayers to STATUS.MINIGAME_ACTIVE (isPractice: true)
+    // Transition livePlayers to STATUS.MINIGAME_ACTIVE (isPractice: true) when simulating practice from idle
     const practiceCreated = service.createSession(io, managerSocket, {
       minigameId: "class-aquarium",
       mode: "practice",
       botCount: 1,
     })
-    const practiceSession = service.getById(practiceCreated!.sandboxId)!
+
+    if (!practiceCreated) {
+      throw new Error("Expected practice sandbox session to be created")
+    }
+
+    const practiceSession = service.getById(practiceCreated.sandboxId)
+
+    if (!practiceSession) {
+      throw new Error("Expected practice sandbox session to exist")
+    }
+
     service.joinLivePlayer(io, practiceSession, {
       socket: livePlayer,
       username: "PracticeLive",
@@ -479,5 +504,62 @@ describe("SandboxService sync, settings, ordering, membership, and live player s
     ).toBe(true)
 
     service.destroySession(practiceSession.sandboxId, io)
+  })
+
+  it("does not emit GAME.RESET to manager when replacing a sandbox session and keeps idle snapshots free of removed bots", () => {
+    const { io, emitted } = createMockIo()
+    const service = new SandboxService()
+    const managerSocket = createMockManagerSocket("mgr-rep-1", "mgr-rep-client")
+    const livePlayer = createMockManagerSocket("live-rep-1", "live-rep-client")
+
+    const first = service.createSession(io, managerSocket, {
+      minigameId: "_template",
+      mode: "versus",
+      botCount: 1,
+    })
+
+    if (!first) {
+      throw new Error("Expected first sandbox session")
+    }
+
+    const firstSession = service.getById(first.sandboxId)
+
+    if (!firstSession) {
+      throw new Error("Expected first sandbox session instance")
+    }
+
+    service.joinLivePlayer(io, firstSession, {
+      socket: livePlayer,
+      username: "LiveRep",
+    })
+
+    // Remove the bot while idle -> should not pollute preview awards winners
+    service.removeBot(io, firstSession, firstSession.bots[0].id)
+
+    // Creating a second session for the same manager sends GAME.RESET to livePlayer, NOT managerSocket
+    emitted.length = 0
+    const second = service.createSession(io, managerSocket, {
+      minigameId: "class-aquarium",
+      mode: "practice",
+      botCount: 0,
+    })
+
+    expect(second).not.toBeNull()
+    expect(
+      emitted.some(
+        (e) => e.target === livePlayer.id && e.event === EVENTS.GAME.RESET,
+      ),
+    ).toBe(true)
+    expect(
+      emitted.some(
+        (e) =>
+          (e.target === managerSocket.id || e.target === first.sandboxId) &&
+          e.event === EVENTS.GAME.RESET,
+      ),
+    ).toBe(false)
+
+    if (second) {
+      service.destroySession(second.sandboxId, io)
+    }
   })
 })

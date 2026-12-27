@@ -114,10 +114,7 @@ const MinigameErrorBoundary = ({
       key={resetKey}
       minigameName={minigameName}
       onSkip={onSkip}
-      titleText={t(
-        "game:minigameErrorTitle",
-        "Mini-game encountered an error",
-      )}
+      titleText={t("game:minigameErrorTitle", "Mini-game encountered an error")}
       retryText={t("game:minigameRetry", "Retry")}
       skipText={t("game:minigameSkip", "Skip Mini-Game")}
     >

@@ -1,6 +1,8 @@
 {
   "auth": {
+    "invalidCredentials": "Codice di sincronizzazione o PIN non valido",
     "invalidInviteCode": "Codice di invito non valido",
+    "rateLimited": "Troppi tentativi. Attendi un momento e riprova.",
     "usernameTooLong": "Il nome utente non può superare i 20 caratteri",
     "usernameTooShort": "Il nome utente non può avere meno di 1 carattere"
   },
@@ -14,6 +16,7 @@
     "noPlayersConnected": "Nessun giocatore connesso",
     "notFound": "Partita non trovata",
     "playerAlreadyConnected": "Giocatore già connesso",
+    "roomFull": "Questa stanza è piena",
     "roomLocked": "Questa stanza è bloccata. Nuovi giocatori non possono unirsi in questo momento.",
     "usernameTaken": "Questo nome utente è già in uso",
     "invalidRange": "Configurazione dell'intervallo di domande non valida"
@@ -31,7 +34,10 @@
     "hostOffline": "Il server di gioco live è offline. Attendi la riconnessione prima di avviare una partita.",
     "failedToVerifyWorkspace": "Impossibile verificare l’area di lavoro",
     "workspaceAlreadyTaken": "Questo codice di sincronizzazione è già in uso",
-    "failedToCreateWorkspace": "Impossibile creare l’area di lavoro"
+    "failedToCreateWorkspace": "Impossibile creare l’area di lavoro",
+    "failedToCreateFolder": "Impossibile creare la cartella",
+    "failedToRenameFolder": "Impossibile rinominare la cartella",
+    "failedToDeleteFolder": "Impossibile eliminare la cartella"
   },
   "notFound": {
     "back": "Torna alla home",
@@ -41,6 +47,11 @@
   "quizz": {
     "answerEmpty": "Una risposta non può essere vuota",
     "failedToDelete": "Impossibile eliminare il quiz",
+    "failedToMove": "Impossibile spostare il quiz",
+    "failedToFavorite": "Impossibile aggiornare lo stato preferito",
+    "failedToRestore": "Impossibile ripristinare il quiz",
+    "failedToDuplicate": "Impossibile duplicare il quiz",
+    "failedToCombine": "Impossibile unire i quiz",
     "failedToSave": "Il quiz è incompleto, assicurati che tutte le domande abbiano un titolo e almeno una risposta corretta",
     "failedToUpdate": "Impossibile aggiornare il quiz",
     "invalidMediaUrl": "L'URL del media deve essere un URL valido",
@@ -58,6 +69,9 @@
     "tooFewChunks": "La domanda deve avere almeno 2 frammenti mischiati",
     "noSolution": "È necessario selezionare almeno una risposta corretta",
     "invalidSolution": "La risposta corretta selezionata non è valida"
+  },
+  "results": {
+    "notFound": "Risultato della partita non trovato"
   },
   "route": {
     "back": "Torna alla home",

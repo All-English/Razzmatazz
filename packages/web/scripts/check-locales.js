@@ -1,6 +1,6 @@
-import fs from "fs"
-import path from "path"
-import { fileURLToPath } from "url"
+import fs from "node:fs"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -26,21 +26,21 @@ function normalizeKey(key) {
   return key.replace(PLURAL_SUFFIX_RE, "")
 }
 
-// Helper to recursively collect all keys/paths from an object
+// Recursively collect all keys/paths from a locale JSON object.
 function getKeys(obj, prefix = "") {
-  let keys = []
-  for (const key in obj) {
+  const keys = []
+
+  for (const key of Object.keys(obj)) {
     const fullPath = prefix ? `${prefix}.${key}` : key
-    if (
-      typeof obj[key] === "object" &&
-      obj[key] !== null &&
-      !Array.isArray(obj[key])
-    ) {
-      keys = keys.concat(getKeys(obj[key], fullPath))
+    const value = obj[key]
+
+    if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+      keys.push(...getKeys(value, fullPath))
     } else {
       keys.push(fullPath)
     }
   }
+
   return keys
 }
 
@@ -48,6 +48,7 @@ let hasErrors = false
 
 for (const file of files) {
   const sourcePath = path.join(localesDir, sourceLang, file)
+
   if (!fs.existsSync(sourcePath)) {
     console.error(`❌ Source English file not found: ${sourcePath}`)
     process.exit(1)
@@ -64,9 +65,11 @@ for (const file of files) {
 
   for (const lang of targetLangs) {
     const targetPath = path.join(localesDir, lang, file)
+
     if (!fs.existsSync(targetPath)) {
       console.error(`❌ Missing locale file: ${targetPath}`)
       hasErrors = true
+
       continue
     }
 
@@ -83,9 +86,14 @@ for (const file of files) {
         .filter((k) => !targetRawKeys.has(k))
 
       const allMissing = [...new Set([...missing, ...missingOrdinalOther])]
+
       if (allMissing.length > 0) {
         console.error(`❌ [${lang}] ${file} is missing keys:`)
-        allMissing.forEach((key) => console.error(`   - ${key}`))
+
+        for (const key of allMissing) {
+          console.error(`   - ${key}`)
+        }
+
         hasErrors = true
       }
     } catch (e) {

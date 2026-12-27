@@ -13,15 +13,15 @@ import type {
   QuizzWithId,
   SessionAward,
 } from "@razzia/common/types/game"
-import { getQuestionLobbyPreviews } from "@razzia/common/utils/questions"
 import type { Server, Socket } from "@razzia/common/types/game/socket"
 import {
   STATUS,
   type Status,
   type StatusDataMap,
 } from "@razzia/common/types/game/status"
-import { saveResult } from "@razzia/socket/services/config"
+import { getQuestionLobbyPreviews } from "@razzia/common/utils/questions"
 import type { MinigameAction } from "@razzia/minigames/sdk"
+import { saveResult } from "@razzia/socket/services/config"
 import { CooldownTimer } from "@razzia/socket/services/game/cooldown-timer"
 import { PlayerManager } from "@razzia/socket/services/game/player-manager"
 import {
@@ -29,8 +29,8 @@ import {
   type RoundStartOptions,
 } from "@razzia/socket/services/game/round-manager"
 import type { SprintSubmission } from "@razzia/socket/services/game/sprint-manager"
+import { allocateInviteCode } from "@razzia/socket/services/invite-codes"
 import Registry from "@razzia/socket/services/registry"
-import { createInviteCode } from "@razzia/socket/utils/game"
 import { v7 as uuid } from "uuid"
 
 const registry = Registry.getInstance()
@@ -61,7 +61,7 @@ class Game {
     name: Status
     data: StatusDataMap[Status]
   } | null = null
-  private playerStatus = new Map<
+  private readonly playerStatus = new Map<
     string,
     { name: Status; data: StatusDataMap[Status] }
   >()
@@ -88,18 +88,13 @@ class Game {
 
     this.io = io
     this.onSaveResult = onSaveResult ?? saveResult
-    this.originalQuizz = JSON.parse(JSON.stringify(quizz)) as Quizz
-    this.quizz = JSON.parse(JSON.stringify(this.originalQuizz)) as Quizz
+    this.originalQuizz = structuredClone(quizz)
+    this.quizz = structuredClone(this.originalQuizz)
     this.gameId = uuid()
     this.quizzId = (quizz as Partial<QuizzWithId>).id ?? ""
-
-    let code = ""
-
-    do {
-      code = createInviteCode()
-    } while (registry.getGameByInviteCode(code))
-
-    this.inviteCode = code
+    this.inviteCode = allocateInviteCode((code) =>
+      Boolean(registry.getGameByInviteCode(code)),
+    )
     this._manager = {
       id: socket.id,
       clientId,
@@ -108,15 +103,15 @@ class Game {
 
     this.cooldown = new CooldownTimer(io, this.gameId)
 
-    this.playerManager = new PlayerManager(
+    this.playerManager = new PlayerManager({
       io,
-      this.gameId,
-      () => this._manager.id,
-      () => this.started,
-    )
+      gameId: this.gameId,
+      getManagerId: () => this._manager.id,
+      isStarted: () => this.started,
+    })
 
     this.round = new RoundManager({
-      quizz,
+      quizz: this.quizz,
       players: this.playerManager,
       cooldown: this.cooldown,
       io,
@@ -190,7 +185,16 @@ class Game {
     return this.quizzId
   }
 
-  // ── Status broadcasting ──────────────────────────────────────────────────
+  getPlayerReconnectToken(clientId: string): string | undefined {
+    return this.playerManager.getReconnectToken(clientId)
+  }
+
+  resetAllAndLeave(message: string): void {
+    this.io.to(this.gameId).emit(EVENTS.GAME.RESET, message)
+    this.io.in(this.gameId).socketsLeave(this.gameId)
+  }
+
+  // Status broadcasting
 
   private broadcastStatus<T extends Status>(status: T, data: StatusDataMap[T]) {
     const statusData = { name: status, data }
@@ -272,16 +276,27 @@ class Game {
       return
     }
 
-    this.playerManager.join(socket, username)
+    const joinedPlayer = this.playerManager.join(socket, username)
 
-    if (!this.playerManager.findById(socket.id)) {
+    if (!joinedPlayer) {
       return
     }
 
     if (this.started) {
       this.round.playerJoinedMidGame(socket, this.lastBroadcastStatus)
-    } else if (this.lobbyPoll) {
-      this.broadcastLobbyPoll()
+    } else {
+      this.sendStatus(socket.id, STATUS.WAIT, {
+        text: "game:waitingForPlayers",
+        correctSentences: getQuestionLobbyPreviews(this.quizz.questions),
+      })
+
+      if (this.lobbyPoll) {
+        this.broadcastLobbyPoll()
+        socket.emit(
+          EVENTS.GAME.LOBBY_POLL,
+          this.buildLobbyPollState(joinedPlayer.clientId),
+        )
+      }
     }
   }
 
@@ -295,6 +310,7 @@ class Game {
         this.round.removePlayerAnswer(target.id)
         this.round.handlePlayerLeave(target)
         this.round.checkAllAnswered()
+
         if (this.started && this.mode === "practice") {
           this.round.emitPracticeProgress()
         }
@@ -438,6 +454,7 @@ class Game {
           mode: this.mode,
           sessionTimer: this.round.getSessionTimerState(),
           lobbyPoll: this.started ? null : this.buildLobbyPollState(),
+          minigameOptions: this.round.getMinigameOptions(),
           locked: this._locked,
         })
         socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
@@ -467,6 +484,7 @@ class Game {
       mode: this.mode,
       sessionTimer: this.round.getSessionTimerState(),
       lobbyPoll: this.started ? null : this.buildLobbyPollState(),
+      minigameOptions: this.round.getMinigameOptions(),
       locked: this._locked,
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
@@ -490,11 +508,20 @@ class Game {
     }
   }
 
-  reconnectPlayer(socket: Socket) {
+  reconnectPlayer(socket: Socket, reconnectToken?: string) {
     const clientId = socket.handshake.auth.clientId as string
     const player = this.playerManager.findByClientId(clientId)
 
     if (!player) {
+      socket.emit(EVENTS.GAME.RESET, "errors:game.notFound")
+
+      return
+    }
+
+    if (
+      player.id !== socket.id &&
+      !this.playerManager.verifyReconnectToken(clientId, reconnectToken)
+    ) {
       socket.emit(EVENTS.GAME.RESET, "errors:game.notFound")
 
       return
@@ -507,6 +534,8 @@ class Game {
       this.pendingLobbyLeaves.delete(clientId)
     }
 
+    const storedToken = this.playerManager.getReconnectToken(clientId)
+
     if (player.connected) {
       if (player.id === socket.id) {
         const specialReconnect = this.round.getPlayerReconnectInfo(player)
@@ -518,13 +547,10 @@ class Game {
           }
 
         // Clone to avoid mutating shared state reference
-        status = JSON.parse(JSON.stringify(status)) as {
-          name: Status
-          data: StatusDataMap[Status]
-        }
+        status = structuredClone(status)
 
         if (this.mode === "practice" && status.name === STATUS.SHOW_RESULT) {
-          status = this.round.getPracticeNextQuestionStatus(player.username)
+          status = this.round.getPracticeNextQuestionStatus(player.clientId)
           this.playerStatus.set(socket.id, status)
         } else if (specialReconnect) {
           this.playerStatus.set(socket.id, status)
@@ -542,7 +568,7 @@ class Game {
           inviteCode: this.inviteCode,
           currentQuestion:
             specialReconnect?.currentQuestion ??
-            this.round.getReconnectInfo(player.username),
+            this.round.getReconnectInfo(player.clientId),
           status,
           player: {
             username: player.username,
@@ -551,6 +577,8 @@ class Game {
             accessory: player.accessory,
             ready: Boolean(player.ready),
           },
+          practiceRound: player.practiceRound ?? 1,
+          ...(storedToken ? { reconnectToken: storedToken } : {}),
           lobbyPoll: this.started
             ? null
             : this.buildLobbyPollState(player.clientId),
@@ -564,12 +592,7 @@ class Game {
           this.round.emitPracticeProgress()
         }
 
-        if (
-          this.round.getMinigamePhase() === "active" ||
-          this.round.isMinigameActiveOrPractice()
-        ) {
-          this.round.handlePlayerReconnect(player)
-        }
+        this.round.handlePlayerReconnect(player)
 
         return
       }
@@ -597,13 +620,10 @@ class Game {
       }
 
     // Clone to avoid mutating shared state reference
-    status = JSON.parse(JSON.stringify(status)) as {
-      name: Status
-      data: StatusDataMap[Status]
-    }
+    status = structuredClone(status)
 
     if (this.mode === "practice" && status.name === STATUS.SHOW_RESULT) {
-      status = this.round.getPracticeNextQuestionStatus(player.username)
+      status = this.round.getPracticeNextQuestionStatus(player.clientId)
     }
 
     if (status.name === STATUS.WAIT && !this.started) {
@@ -622,7 +642,7 @@ class Game {
       inviteCode: this.inviteCode,
       currentQuestion:
         specialReconnect?.currentQuestion ??
-        this.round.getReconnectInfo(player.username),
+        this.round.getReconnectInfo(player.clientId),
       status,
       player: {
         username: player.username,
@@ -631,6 +651,8 @@ class Game {
         accessory: player.accessory,
         ready: Boolean(player.ready),
       },
+      practiceRound: player.practiceRound ?? 1,
+      ...(storedToken ? { reconnectToken: storedToken } : {}),
       lobbyPoll: this.started
         ? null
         : this.buildLobbyPollState(player.clientId),
@@ -644,12 +666,7 @@ class Game {
       this.round.emitPracticeProgress()
     }
 
-    if (
-      this.round.getMinigamePhase() === "active" ||
-      this.round.isMinigameActiveOrPractice()
-    ) {
-      this.round.handlePlayerReconnect(player)
-    }
+    this.round.handlePlayerReconnect(player)
 
     console.log(
       `Player ${player.username} reconnected to game ${this.inviteCode}`,
@@ -698,6 +715,7 @@ class Game {
       this.round.removePlayerAnswer(removedPlayer.id)
       this.round.handlePlayerLeave(removedPlayer)
       this.round.checkAllAnswered()
+
       if (this.started && this.mode === "practice") {
         this.round.emitPracticeProgress()
       }
@@ -749,13 +767,15 @@ class Game {
     if (this.started) {
       return
     }
-    this.originalQuizz = JSON.parse(JSON.stringify(quizz)) as Quizz
-    this.quizz = JSON.parse(JSON.stringify(this.originalQuizz)) as Quizz
+
+    this.originalQuizz = structuredClone(quizz)
+    this.quizz = structuredClone(this.originalQuizz)
     this.quizzId = (quizz as Partial<QuizzWithId>).id ?? ""
     this.round.updateQuizz(this.quizz)
 
     // Broadcast the new correctSentences to all players in the lobby
     const players = this.playerManager.getAll()
+
     for (const player of players) {
       this.sendStatus(player.id, STATUS.WAIT, {
         text: "game:waitingForPlayers",
@@ -786,8 +806,13 @@ class Game {
   }
 
   handleMinigamePlayerAction(socket: Socket, action: MinigameAction): void {
-    const clientId = socket.handshake.auth.clientId as string
-    this.round.handleMinigamePlayerAction(clientId, action)
+    const player = this.playerManager.findById(socket.id)
+
+    if (!player) {
+      return
+    }
+
+    this.round.handleMinigamePlayerAction(player.clientId, action)
   }
 
   handleMinigameHostAction(socket: Socket, action: MinigameAction): void {
@@ -873,8 +898,8 @@ class Game {
     this.round.abortQuestion(socket)
   }
 
-  showLeaderboard() {
-    this.round.showLeaderboard()
+  showLeaderboard(socket?: Socket) {
+    this.round.showLeaderboard(socket)
   }
 
   endGameEarly(socket: Socket) {
@@ -893,14 +918,22 @@ class Game {
     this.savePracticeResults()
     this.practiceResultsSaved = false
 
+    // Remove disconnected ghosts before returning to lobby
+    const awayPlayers = this.playerManager.getAll().filter((p) => !p.connected)
+
+    for (const player of awayPlayers) {
+      this.removePlayer(player.id)
+    }
+
     // Reset all round + player state
-    this.quizz = JSON.parse(JSON.stringify(this.originalQuizz)) as Quizz
+    this.quizz = structuredClone(this.originalQuizz)
     this.round.reset()
     this.playerManager.resetScores()
 
     for (const timeout of this.pendingLobbyLeaves.values()) {
       clearTimeout(timeout)
     }
+
     this.pendingLobbyLeaves.clear()
 
     // Clear status caches so reconnects get a clean slate
@@ -946,6 +979,7 @@ class Game {
       mode: this.mode,
       sessionTimer: null,
       lobbyPoll: null,
+      minigameOptions: null,
       locked: this._locked,
     })
 
@@ -1002,9 +1036,11 @@ class Game {
     this.round.reset()
     this.lobbyPoll = null
     this.clearManagerLobbyTimeout()
+
     for (const timeout of this.pendingLobbyLeaves.values()) {
       clearTimeout(timeout)
     }
+
     this.pendingLobbyLeaves.clear()
   }
 }

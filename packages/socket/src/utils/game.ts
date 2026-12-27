@@ -1,8 +1,14 @@
 import { EVENTS } from "@razzia/common/constants"
 import type { Socket } from "@razzia/common/types/game/socket"
-import Game from "@razzia/socket/services/game"
+import type Game from "@razzia/socket/services/game"
 import Registry from "@razzia/socket/services/registry"
-import { nanoid } from "nanoid"
+import crypto from "crypto"
+import { customAlphabet } from "nanoid"
+
+const generateLowercaseShortId = customAlphabet(
+  "0123456789abcdefghijklmnopqrstuvwxyz",
+  8,
+)
 
 export const withGame = (
   gameId: string | undefined,
@@ -24,23 +30,35 @@ export const withGame = (
     return
   }
 
-  callback(game)
+  void callback(game)
 }
 
-export const createInviteCode = (length = 4) => {
+export const createInviteCode = (length = 4): string => {
+  if (length <= 0) {
+    return ""
+  }
+
+  if (length === 4) {
+    return crypto.randomInt(0, 10_000).toString().padStart(4, "0")
+  }
+
+  if (length <= 9) {
+    return crypto
+      .randomInt(0, 10 ** length)
+      .toString()
+      .padStart(length, "0")
+  }
+
   let result = ""
-  const characters = "0123456789"
-  const charactersLength = characters.length
 
   for (let i = 0; i < length; i += 1) {
-    const randomIndex = Math.floor(Math.random() * charactersLength)
-    result += characters.charAt(randomIndex)
+    result += crypto.randomInt(0, 10).toString()
   }
 
   return result
 }
 
-export const normalizeFilename = (subject: string) => {
+export const normalizeFilename = (subject: string): string => {
   const slug = subject
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/gu, "")
@@ -52,7 +70,7 @@ export const normalizeFilename = (subject: string) => {
     .replace(/^-+/gu, "")
 
   const prefix = slug.length > 0 ? slug : "quiz"
-  const shortId = nanoid(8)
+  const shortId = generateLowercaseShortId()
 
   return `${prefix}-${shortId}`
 }

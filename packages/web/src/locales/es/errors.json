@@ -1,6 +1,8 @@
 {
   "auth": {
+    "invalidCredentials": "Código de sincronización o PIN no válidos",
     "invalidInviteCode": "Código de invitación inválido",
+    "rateLimited": "Demasiados intentos. Espera un momento e inténtalo de nuevo.",
     "usernameTooLong": "El nombre de usuario no puede superar los 20 caracteres",
     "usernameTooShort": "El nombre de usuario no puede tener menos de 1 carácter"
   },
@@ -14,6 +16,7 @@
     "noPlayersConnected": "No hay jugadores conectados",
     "notFound": "Partida no encontrada",
     "playerAlreadyConnected": "El jugador ya está conectado",
+    "roomFull": "Esta sala está llena",
     "roomLocked": "Esta sala está bloqueada. No pueden unirse nuevos jugadores en este momento.",
     "usernameTaken": "El nombre de usuario ya está en uso",
     "invalidRange": "Configuración de rango de preguntas inválida"
@@ -31,7 +34,10 @@
     "hostOffline": "El servidor de juego en vivo está desconectado. Espera a que se reconecte antes de iniciar una partida.",
     "failedToVerifyWorkspace": "No se pudo verificar el espacio de trabajo",
     "workspaceAlreadyTaken": "Este código de sincronización ya está en uso",
-    "failedToCreateWorkspace": "No se pudo crear el espacio de trabajo"
+    "failedToCreateWorkspace": "No se pudo crear el espacio de trabajo",
+    "failedToCreateFolder": "No se pudo crear la carpeta",
+    "failedToRenameFolder": "No se pudo renombrar la carpeta",
+    "failedToDeleteFolder": "No se pudo eliminar la carpeta"
   },
   "notFound": {
     "back": "Volver al inicio",
@@ -41,6 +47,11 @@
   "quizz": {
     "answerEmpty": "Una respuesta no puede estar vacía",
     "failedToDelete": "Error al eliminar el cuestionario",
+    "failedToMove": "No se pudo mover el cuestionario",
+    "failedToFavorite": "No se pudo actualizar el estado de favorito",
+    "failedToRestore": "No se pudo restaurar el cuestionario",
+    "failedToDuplicate": "No se pudo duplicar el cuestionario",
+    "failedToCombine": "No se pudieron combinar los cuestionarios",
     "failedToSave": "El cuestionario está incompleto, asegúrate de que todas las preguntas tengan un título y al menos una respuesta correcta",
     "failedToUpdate": "Error al actualizar el cuestionario",
     "invalidMediaUrl": "La URL del medio debe ser una URL válida",
@@ -58,6 +69,9 @@
     "tooFewChunks": "La pregunta debe tener al menos 2 fragmentos mezclados",
     "noSolution": "Se debe seleccionar al menos una respuesta correcta",
     "invalidSolution": "La respuesta correcta seleccionada no es válida"
+  },
+  "results": {
+    "notFound": "Resultado de la partida no encontrado"
   },
   "route": {
     "back": "Volver al inicio",

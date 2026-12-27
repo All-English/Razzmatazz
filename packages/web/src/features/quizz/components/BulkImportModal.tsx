@@ -1,25 +1,105 @@
+import * as AlertDialog from "@radix-ui/react-alert-dialog"
 import { QUESTION_TYPES } from "@razzia/common/constants"
+import type { Question, SentenceQuestion } from "@razzia/common/types/game"
 import { quizzValidator } from "@razzia/common/validators/quizz"
+import type { QuestionWithId } from "@razzia/web/features/quizz/contexts/quizz-editor-context"
 import {
   deriveCorrectChunks,
   isValidChunksOrder,
 } from "@razzia/web/features/quizz/utils/chunks"
-import type { Question, SentenceQuestion } from "@razzia/common/types/game"
-import type { QuestionWithId } from "@razzia/web/features/quizz/contexts/quizz-editor-context"
-import * as AlertDialog from "@radix-ui/react-alert-dialog"
 import { Upload, X } from "lucide-react"
-import { useRef, useState } from "react"
+import { type ChangeEvent, type DragEvent, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { v7 as uuid } from "uuid"
 
+export type BulkImportMode = "replace" | "append"
+
 interface Props {
-  onImport: (_subject: string, _questions: QuestionWithId[]) => void
+  hasExistingContent?: boolean
+  onImport: (
+    _subject: string,
+    _questions: QuestionWithId[],
+    _mode: BulkImportMode,
+  ) => void
 }
 
-const BulkImportModal = ({ onImport }: Props) => {
+const shuffleStrings = (arr: string[]) => {
+  const next = [...arr]
+
+  for (let i = next.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const temp = next[i]
+    next[i] = next[j]
+    next[j] = temp
+  }
+
+  return next
+}
+
+const healSentenceQuestion = (rawQ: unknown): unknown => {
+  if (!rawQ || typeof rawQ !== "object") {
+    return rawQ
+  }
+
+  const candidate = rawQ as Partial<Question>
+
+  if ((candidate.type ?? QUESTION_TYPES.SENTENCE) !== QUESTION_TYPES.SENTENCE) {
+    return rawQ
+  }
+
+  const q = rawQ as Partial<SentenceQuestion>
+
+  if (
+    typeof q.correctSentence !== "string" ||
+    !Array.isArray(q.scrambledChunks) ||
+    !q.scrambledChunks.every((c) => typeof c === "string")
+  ) {
+    return q
+  }
+
+  let nextScrambled = [...q.scrambledChunks]
+  let nextCorrect =
+    Array.isArray(q.correctChunks) &&
+    q.correctChunks.every((c) => typeof c === "string")
+      ? q.correctChunks
+      : undefined
+
+  if (isValidChunksOrder(q.correctSentence, nextScrambled)) {
+    let attempts = 0
+    let shuffled = shuffleStrings(nextScrambled)
+
+    while (attempts < 10 && isValidChunksOrder(q.correctSentence, shuffled)) {
+      shuffled = shuffleStrings(nextScrambled)
+      attempts += 1
+    }
+
+    nextScrambled = shuffled
+    nextCorrect = deriveCorrectChunks(q.correctSentence, nextScrambled)
+  } else if (
+    !nextCorrect ||
+    !isValidChunksOrder(q.correctSentence, nextCorrect) ||
+    nextCorrect.length !== nextScrambled.length
+  ) {
+    const healed = deriveCorrectChunks(q.correctSentence, nextScrambled)
+
+    if (healed.length > 0) {
+      nextCorrect = healed
+    }
+  }
+
+  return {
+    ...q,
+    scrambledChunks: nextScrambled,
+    correctChunks: nextCorrect,
+  }
+}
+
+const BulkImportModal = ({ hasExistingContent = false, onImport }: Props) => {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [isDragOver, setIsDragOver] = useState(false)
+  const [importMode, setImportMode] = useState<BulkImportMode>("replace")
   const [preview, setPreview] = useState<{
     fileCount: number
     totalQuestions: number
@@ -30,94 +110,40 @@ const BulkImportModal = ({ onImport }: Props) => {
   } | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const resetModalState = () => {
+    setPreview(null)
+    setParsedData(null)
+    setError(null)
+    setIsDragOver(false)
+    setImportMode("replace")
+  }
+
+  const processFiles = async (files: FileList | File[]) => {
     setError(null)
     setPreview(null)
     setParsedData(null)
 
-    const files = e.target.files
+    const fileList = Array.from(files)
 
-    if (!files || files.length === 0) return
+    if (fileList.length === 0) {
+      return
+    }
 
     const allQuestions: QuestionWithId[] = []
     let firstSubject = ""
 
-    const fileList = Array.from(files)
-
     for (const file of fileList) {
       try {
+        // eslint-disable-next-line no-await-in-loop
         const text = await file.text()
         const parsed = JSON.parse(text) as {
-          questions?: Array<Partial<Question>>
+          questions?: unknown[]
           subject?: string
         }
 
         // Auto-heal correctChunks & scramble correct-order chunks for sentence questions
         if (parsed.questions && Array.isArray(parsed.questions)) {
-          parsed.questions = parsed.questions.map((rawQ) => {
-            if (
-              !rawQ ||
-              typeof rawQ !== "object" ||
-              (rawQ.type ?? QUESTION_TYPES.SENTENCE) !== QUESTION_TYPES.SENTENCE
-            ) {
-              return rawQ
-            }
-
-            const q = rawQ as Partial<SentenceQuestion>
-
-            if (!q.correctSentence || !q.scrambledChunks) {
-              return q
-            }
-
-            let nextScrambled = [...q.scrambledChunks]
-            let nextCorrect = q.correctChunks
-
-            if (isValidChunksOrder(q.correctSentence, nextScrambled)) {
-              const shuffle = (arr: string[]) => {
-                const next = [...arr]
-                for (let i = next.length - 1; i > 0; i -= 1) {
-                  const j = Math.floor(Math.random() * (i + 1))
-                  const temp = next[i]
-                  next[i] = next[j]
-                  next[j] = temp
-                }
-                return next
-              }
-
-              let attempts = 0
-              let shuffled = shuffle(nextScrambled)
-              while (
-                attempts < 10 &&
-                isValidChunksOrder(q.correctSentence, shuffled)
-              ) {
-                shuffled = shuffle(nextScrambled)
-                attempts += 1
-              }
-              nextScrambled = shuffled
-              nextCorrect = deriveCorrectChunks(
-                q.correctSentence,
-                nextScrambled,
-              )
-            } else if (
-              !nextCorrect ||
-              !isValidChunksOrder(q.correctSentence, nextCorrect) ||
-              nextCorrect.length !== nextScrambled.length
-            ) {
-              const healed = deriveCorrectChunks(
-                q.correctSentence,
-                nextScrambled,
-              )
-              if (healed.length > 0) {
-                nextCorrect = healed
-              }
-            }
-
-            return {
-              ...q,
-              scrambledChunks: nextScrambled,
-              correctChunks: nextCorrect,
-            }
-          })
+          parsed.questions = parsed.questions.map(healSentenceQuestion)
         }
 
         const result = quizzValidator.safeParse(parsed)
@@ -156,27 +182,72 @@ const BulkImportModal = ({ onImport }: Props) => {
     }
   }
 
-  const handleImport = () => {
-    if (parsedData) {
-      onImport(parsedData.subject, parsedData.questions)
-      setOpen(false)
-      setPreview(null)
-      setParsedData(null)
-      setError(null)
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const { files } = e.target
+
+    if (files && files.length > 0) {
+      void processFiles(files)
+    }
+
+    e.target.value = ""
+  }
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+
+    if (!isDragOver) {
+      setIsDragOver(true)
     }
   }
 
-  const handleClose = () => {
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setIsDragOver(false)
+  }
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setIsDragOver(false)
+
+    const { files } = e.dataTransfer
+
+    if (files.length > 0) {
+      void processFiles(files)
+    }
+  }
+
+  const handleImport = () => {
+    if (!parsedData) {
+      return
+    }
+
+    onImport(
+      parsedData.subject,
+      parsedData.questions,
+      hasExistingContent ? importMode : "replace",
+    )
     setOpen(false)
-    setPreview(null)
-    setParsedData(null)
-    setError(null)
+    resetModalState()
+  }
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen)
+
+    if (!nextOpen) {
+      resetModalState()
+    }
   }
 
   return (
-    <AlertDialog.Root open={open} onOpenChange={setOpen}>
+    <AlertDialog.Root open={open} onOpenChange={handleOpenChange}>
       <AlertDialog.Trigger asChild>
-        <button className="flex items-center gap-1.5 rounded-xl bg-blue-500 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-600">
+        <button
+          type="button"
+          className="flex items-center gap-1.5 rounded-xl bg-blue-500 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-600"
+        >
           <Upload className="size-4" />
           {t("quizz:bulkImport")}
         </button>
@@ -191,7 +262,8 @@ const BulkImportModal = ({ onImport }: Props) => {
             </AlertDialog.Title>
             <AlertDialog.Cancel asChild>
               <button
-                onClick={handleClose}
+                type="button"
+                aria-label={t("common:close")}
                 className="rounded-full p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
               >
                 <X className="size-5" />
@@ -205,8 +277,23 @@ const BulkImportModal = ({ onImport }: Props) => {
 
           {/* File Upload Area */}
           <div
+            role="button"
+            tabIndex={0}
             onClick={() => fileInputRef.current?.click()}
-            className="mb-4 cursor-pointer rounded-xl border-2 border-dashed border-gray-300 p-8 text-center transition-colors hover:border-blue-400 hover:bg-blue-50"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault()
+                fileInputRef.current?.click()
+              }
+            }}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            className={`mb-4 cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition-colors ${
+              isDragOver
+                ? "border-blue-500 bg-blue-50"
+                : "border-gray-300 hover:border-blue-400 hover:bg-blue-50"
+            }`}
           >
             <Upload className="mx-auto mb-2 size-8 text-gray-400" />
             <p className="text-sm font-medium text-gray-600">
@@ -230,15 +317,54 @@ const BulkImportModal = ({ onImport }: Props) => {
             </div>
           )}
 
-          {/* Preview */}
+          {/* Preview & Replace/Append Mode */}
           {preview && (
-            <div className="mb-4 rounded-lg bg-emerald-50 p-3">
-              <p className="font-semibold text-emerald-700">
-                ✅ {preview.fileCount} {t("quizz:filesReady")}
-              </p>
-              <p className="text-sm text-emerald-600">
-                {preview.totalQuestions} {t("quizz:questionsFound")}
-              </p>
+            <div className="mb-4 space-y-3">
+              <div className="rounded-lg bg-emerald-50 p-3">
+                <p className="font-semibold text-emerald-700">
+                  ✅ {preview.fileCount} {t("quizz:filesReady")}
+                </p>
+                <p className="text-sm text-emerald-600">
+                  {preview.totalQuestions} {t("quizz:questionsFound")}
+                </p>
+              </div>
+
+              {hasExistingContent && (
+                <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
+                  <p className="mb-2 text-xs font-semibold tracking-wider text-gray-500 uppercase">
+                    {t("quizz:bulkImportModeLabel")}
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-gray-200/70 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setImportMode("replace")}
+                      className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        importMode === "replace"
+                          ? "bg-white text-gray-900 shadow-xs"
+                          : "text-gray-600 hover:text-gray-900"
+                      }`}
+                    >
+                      {t("quizz:bulkImportReplace")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportMode("append")}
+                      className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        importMode === "append"
+                          ? "bg-white text-gray-900 shadow-xs"
+                          : "text-gray-600 hover:text-gray-900"
+                      }`}
+                    >
+                      {t("quizz:bulkImportAppend")}
+                    </button>
+                  </div>
+                  {importMode === "replace" && (
+                    <p className="mt-2 text-xs text-amber-700">
+                      {t("quizz:bulkImportReplaceWarning")}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -246,13 +372,14 @@ const BulkImportModal = ({ onImport }: Props) => {
           <div className="flex justify-end gap-2">
             <AlertDialog.Cancel asChild>
               <button
-                onClick={handleClose}
+                type="button"
                 className="rounded-xl bg-gray-200 px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-300"
               >
                 {t("common:cancel")}
               </button>
             </AlertDialog.Cancel>
             <button
+              type="button"
               onClick={handleImport}
               disabled={!parsedData}
               className="rounded-xl bg-blue-500 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-600 disabled:opacity-40"

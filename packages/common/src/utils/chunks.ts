@@ -52,6 +52,8 @@ function getChunksPunctuation(chunks: string[]): Set<string> {
   return set
 }
 
+const MAX_DERIVATION_STEPS = 20_000
+
 /**
  * Backtracking search to find a permutation of chunks that, when joined,
  * matches the correctSentence ignoring spacing and excluded punctuation.
@@ -71,42 +73,98 @@ function findMatchingPermutation(
   const allowedPunctuation = getChunksPunctuation(chunks)
   const target = normalizeForComparison(sentence, allowedPunctuation)
 
-  function dfs(
-    currentJoined: string,
-    remainingChunks: string[],
-    path: string[],
-  ): string[] | null {
-    const currentNormalized = normalizeForComparison(
-      currentJoined,
-      allowedPunctuation,
-    )
-
-    // If current path does not match the prefix of the target, prune the search
-    if (!target.startsWith(currentNormalized)) {
-      return null
-    }
-
-    if (remainingChunks.length === 0) {
-      return currentNormalized === target ? path : null
-    }
-
-    for (let i = 0; i < remainingChunks.length; i += 1) {
-      const nextChunk = remainingChunks[i]
-      const nextRemaining = remainingChunks.filter((_, idx) => idx !== i)
-      const result = dfs(currentJoined + nextChunk, nextRemaining, [
-        ...path,
-        nextChunk,
-      ])
-
-      if (result) {
-        return result
-      }
-    }
-
+  if (target.length === 0) {
     return null
   }
 
-  return dfs("", chunks, [])
+  const normalizedChunks = chunks.map((chunk) =>
+    normalizeForComparison(chunk, allowedPunctuation),
+  )
+  const totalNormalizedLength = normalizedChunks.reduce(
+    (sum, part) => sum + part.length,
+    0,
+  )
+
+  if (totalNormalizedLength !== target.length) {
+    return null
+  }
+
+  const used = new Array<boolean>(chunks.length).fill(false)
+  const path: string[] = []
+  const failedStates = new Set<string>()
+  let steps = 0
+
+  function makeStateKey(offset: number): string {
+    const remainingParts: string[] = []
+
+    for (let i = 0; i < normalizedChunks.length; i += 1) {
+      if (!used[i]) {
+        remainingParts.push(normalizedChunks[i])
+      }
+    }
+
+    remainingParts.sort()
+
+    return `${offset}|${remainingParts.join("\u0000")}`
+  }
+
+  function dfs(offset: number): boolean {
+    steps += 1
+
+    if (steps > MAX_DERIVATION_STEPS) {
+      return false
+    }
+
+    if (path.length === chunks.length) {
+      return offset === target.length
+    }
+
+    const stateKey = makeStateKey(offset)
+
+    if (failedStates.has(stateKey)) {
+      return false
+    }
+
+    const seenAtDepth = new Set<string>()
+
+    for (let i = 0; i < chunks.length; i += 1) {
+      if (used[i]) {
+        continue
+      }
+
+      const normChunk = normalizedChunks[i]
+
+      if (seenAtDepth.has(normChunk)) {
+        continue
+      }
+
+      seenAtDepth.add(normChunk)
+
+      if (!target.startsWith(normChunk, offset)) {
+        continue
+      }
+
+      used[i] = true
+      path.push(chunks[i])
+
+      if (dfs(offset + normChunk.length)) {
+        return true
+      }
+
+      path.pop()
+      used[i] = false
+
+      if (steps > MAX_DERIVATION_STEPS) {
+        return false
+      }
+    }
+
+    failedStates.add(stateKey)
+
+    return false
+  }
+
+  return dfs(0) ? path : null
 }
 
 /**
@@ -140,7 +198,11 @@ export function isValidChunksOrder(
   sentence: string,
   correctChunks: string[],
 ): boolean {
-  if (!sentence.trim() || correctChunks.length === 0) {
+  if (
+    !sentence.trim() ||
+    correctChunks.length === 0 ||
+    correctChunks.some((chunk) => !chunk.trim())
+  ) {
     return false
   }
 
@@ -153,6 +215,10 @@ export function isValidChunksOrder(
     sentence,
     allowedPunctuation,
   )
+
+  if (normalizedSentence.length === 0) {
+    return false
+  }
 
   return normalizedJoined === normalizedSentence
 }
@@ -322,11 +388,8 @@ const splitBeforeWords = new Set([
   "aquella",
   "en",
   "de",
-  "a",
   "para",
   "por",
-  "con",
-  "sin",
   "sobre",
 
   // --- French Conjunctions, Articles & Prepositions ---
@@ -343,8 +406,6 @@ const splitBeforeWords = new Set([
   "ce",
   "cette",
   "ces",
-  "pour",
-  "par",
   "avec",
   "sans",
   "dans",
@@ -360,7 +421,6 @@ const splitBeforeWords = new Set([
   "als",
   "obwohl",
   "der",
-  "die",
   "das",
   "ein",
   "eine",
@@ -384,9 +444,7 @@ const splitBeforeWords = new Set([
   "se",
   "quando",
   "il",
-  "i",
   "gli",
-  "le",
   "questo",
   "questa",
   "quello",
@@ -426,8 +484,9 @@ export function autoGenerateChunks(sentence: string): string[] {
 
       const nextWord = words[idx + 1]
       const lastChar = word.slice(-1)
-      const isAbbreviation = abbreviations.has(word.toLowerCase())
-      const isPause = /[.,;:!?”"’']/u.test(lastChar) && !isAbbreviation
+      const cleanedForAbbr = word.toLowerCase().replace(/^["'“‘([]+/u, "")
+      const isAbbreviation = abbreviations.has(cleanedForAbbr)
+      const isPause = /[.,;:!?”"]/u.test(lastChar) && !isAbbreviation
 
       const isNextSplitWord =
         nextWord &&
@@ -475,8 +534,17 @@ export function autoGenerateChunks(sentence: string): string[] {
     baseChunks = chunks
   }
 
+  if (baseChunks.length <= 1) {
+    return [...baseChunks]
+  }
+
+  if (baseChunks.length === 2) {
+    return [baseChunks[1], baseChunks[0]]
+  }
+
   let shuffled = shuffleArray(baseChunks)
   let attempts = 0
+
   while (attempts < 10 && isValidChunksOrder(cleanSentence, shuffled)) {
     shuffled = shuffleArray(baseChunks)
     attempts += 1
@@ -524,6 +592,17 @@ const speechVerbs = new Set([
   "screams",
 ])
 
+const isCjkEndChar = (char: string | undefined): boolean =>
+  char === "。" || char === "！" || char === "？"
+
+const isClosingQuoteChar = (char: string | undefined): boolean =>
+  char === '"' ||
+  char === "”" ||
+  char === "’" ||
+  char === "'" ||
+  char === "」" ||
+  char === "』"
+
 /**
  * Splits a paragraph or story into individual sentences.
  * Respects abbreviations and keeps quotes attached to sentences.
@@ -548,34 +627,45 @@ export function splitIntoSentences(text: string): string[] {
     }
 
     let i = 0
-    let quoteCount = 0
+    let quoteDepth = 0
 
     while (i < trimmedPara.length) {
       const char = trimmedPara[i]
       currentSentence += char
 
-      if (char === '"' || char === "“" || char === "”") {
-        quoteCount += 1
+      const isInchMark =
+        char === '"' &&
+        quoteDepth === 0 &&
+        i > 0 &&
+        /\d/.test(trimmedPara[i - 1])
+
+      if (char === "“" || char === "「" || char === "『") {
+        quoteDepth += 1
+      } else if (char === "”" || char === "」" || char === "』") {
+        quoteDepth = Math.max(0, quoteDepth - 1)
+      } else if (char === '"' && !isInchMark) {
+        quoteDepth = quoteDepth > 0 ? quoteDepth - 1 : quoteDepth + 1
       }
 
-      const isEndPunctuation = char === "." || char === "!" || char === "?"
+      const isCjkEnd = isCjkEndChar(char)
+      const isEndPunctuation =
+        char === "." || char === "!" || char === "?" || isCjkEnd
 
       if (isEndPunctuation) {
         let nextIndex = i + 1
 
         while (
           nextIndex < trimmedPara.length &&
-          (trimmedPara[nextIndex] === '"' ||
-            trimmedPara[nextIndex] === "”" ||
-            trimmedPara[nextIndex] === "’" ||
-            trimmedPara[nextIndex] === "'")
+          isClosingQuoteChar(trimmedPara[nextIndex])
         ) {
           const nextChar = trimmedPara[nextIndex]
 
           currentSentence += nextChar
 
-          if (nextChar === '"' || nextChar === "“" || nextChar === "”") {
-            quoteCount += 1
+          if (nextChar === "”" || nextChar === "」" || nextChar === "』") {
+            quoteDepth = Math.max(0, quoteDepth - 1)
+          } else if (nextChar === '"') {
+            quoteDepth = quoteDepth > 0 ? quoteDepth - 1 : quoteDepth + 1
           }
 
           i = nextIndex
@@ -583,73 +673,80 @@ export function splitIntoSentences(text: string): string[] {
           nextIndex += 1
         }
 
-        const words = currentSentence.trim().split(/\s+/)
-        const lastWord = words[words.length - 1]?.toLowerCase() || ""
-        const lastWordClean = lastWord.replace(/["'”’()]/g, "")
+        const trimmedCurrent = currentSentence.trim()
+        const words = trimmedCurrent.split(/\s+/)
+        const lastWord = words[words.length - 1]?.toLowerCase() ?? ""
+        const lastWordClean = lastWord.replace(/["'“”‘’()]/g, "")
         const isAbbr =
           abbreviations.has(lastWord) || abbreviations.has(lastWordClean)
 
-        // Dialogue attribution detection to prevent splitting dialog tags
+        // Dialogue attribution detection only applies after a closing quote
+        const endedWithClosingQuote = /["”'’」』]$/.test(trimmedCurrent)
         let isDialogueAttribution = false
-        let nextWordStart = nextIndex
 
-        while (
-          nextWordStart < trimmedPara.length &&
-          /\s/.test(trimmedPara[nextWordStart])
-        ) {
-          nextWordStart += 1
+        if (endedWithClosingQuote) {
+          let nextWordStart = nextIndex
+
+          while (
+            nextWordStart < trimmedPara.length &&
+            /\s/.test(trimmedPara[nextWordStart])
+          ) {
+            nextWordStart += 1
+          }
+
+          let nextWord = ""
+          let tempIdx = nextWordStart
+
+          while (
+            tempIdx < trimmedPara.length &&
+            /[\p{L}]/u.test(trimmedPara[tempIdx])
+          ) {
+            nextWord += trimmedPara[tempIdx]
+            tempIdx += 1
+          }
+
+          let secondWordStart = tempIdx
+
+          while (
+            secondWordStart < trimmedPara.length &&
+            /\s/.test(trimmedPara[secondWordStart])
+          ) {
+            secondWordStart += 1
+          }
+
+          let secondWord = ""
+          tempIdx = secondWordStart
+
+          while (
+            tempIdx < trimmedPara.length &&
+            /[\p{L}]/u.test(trimmedPara[tempIdx])
+          ) {
+            secondWord += trimmedPara[tempIdx]
+            tempIdx += 1
+          }
+
+          const nextWordLower = nextWord.toLowerCase()
+          const secondWordLower = secondWord.toLowerCase()
+          const firstChar = nextWord.charAt(0)
+          const isNextWordLowercase =
+            nextWord.length > 0 &&
+            nextWord.startsWith(firstChar.toLowerCase()) &&
+            !nextWord.startsWith(firstChar.toUpperCase())
+
+          isDialogueAttribution =
+            isNextWordLowercase ||
+            speechVerbs.has(nextWordLower) ||
+            speechVerbs.has(secondWordLower)
         }
 
-        let nextWord = ""
-        let tempIdx = nextWordStart
-
-        while (
-          tempIdx < trimmedPara.length &&
-          /[\p{L}]/u.test(trimmedPara[tempIdx])
-        ) {
-          nextWord += trimmedPara[tempIdx]
-          tempIdx += 1
-        }
-
-        let secondWordStart = tempIdx
-
-        while (
-          secondWordStart < trimmedPara.length &&
-          /\s/.test(trimmedPara[secondWordStart])
-        ) {
-          secondWordStart += 1
-        }
-
-        let secondWord = ""
-        tempIdx = secondWordStart
-
-        while (
-          tempIdx < trimmedPara.length &&
-          /[\p{L}]/u.test(trimmedPara[tempIdx])
-        ) {
-          secondWord += trimmedPara[tempIdx]
-          tempIdx += 1
-        }
-
-        const nextWordLower = nextWord.toLowerCase()
-        const secondWordLower = secondWord.toLowerCase()
-        const firstChar = nextWord.charAt(0)
-        const isNextWordLowercase =
-          nextWord.length > 0 &&
-          nextWord.startsWith(firstChar.toLowerCase()) &&
-          !nextWord.startsWith(firstChar.toUpperCase())
-
-        isDialogueAttribution =
-          isNextWordLowercase ||
-          speechVerbs.has(nextWordLower) ||
-          speechVerbs.has(secondWordLower)
-
-        const isEnd =
-          nextIndex >= trimmedPara.length || /\s/.test(trimmedPara[nextIndex])
-        const insideQuotes = quoteCount % 2 !== 0
+        const isEnd = isCjkEnd
+          ? nextIndex >= trimmedPara.length ||
+            !isCjkEndChar(trimmedPara[nextIndex])
+          : nextIndex >= trimmedPara.length || /\s/.test(trimmedPara[nextIndex])
+        const insideQuotes = quoteDepth > 0
 
         if (!isAbbr && isEnd && !isDialogueAttribution && !insideQuotes) {
-          result.push(currentSentence.trim())
+          result.push(trimmedCurrent)
           currentSentence = ""
         }
       }

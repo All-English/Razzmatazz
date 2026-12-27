@@ -1,13 +1,10 @@
 import { EVENTS } from "@razzia/common/constants"
-import type {
-  GameMode,
-  GameResult,
-  QuizzWithId,
-} from "@razzia/common/types/game"
+import type { GameResult, QuizzWithId } from "@razzia/common/types/game"
+import { hasSentenceMismatch } from "@razzia/common/utils/questions"
 import { inviteCodeValidator } from "@razzia/common/validators/auth"
 import { listMinigameManifests } from "@razzia/minigames/server-registry"
 import type { SocketContext } from "@razzia/socket/handlers/types"
-import { getQuizz } from "@razzia/socket/services/config"
+import { getQuizzById, getQuizzMetaStore } from "@razzia/socket/services/config"
 import {
   fetchQuizForGame,
   isConvexMode,
@@ -15,10 +12,32 @@ import {
 } from "@razzia/socket/services/convex"
 import Game from "@razzia/socket/services/game"
 import manager from "@razzia/socket/services/manager"
-import Registry from "@razzia/socket/services/registry"
+import Registry, {
+  MAX_CONCURRENT_GAMES,
+} from "@razzia/socket/services/registry"
 import SandboxService from "@razzia/socket/services/sandbox"
 import { withGame } from "@razzia/socket/utils/game"
-import { hasSentenceMismatch } from "@razzia/common/utils/questions"
+import {
+  checkPinRateLimiter,
+  getSocketRateLimitKey,
+} from "@razzia/socket/utils/rate-limit"
+
+const loadLocalActiveQuizById = (quizzId: string): QuizzWithId | null => {
+  try {
+    const metaStore = getQuizzMetaStore()
+
+    if (
+      Object.hasOwn(metaStore, quizzId) &&
+      Boolean(metaStore[quizzId].deletedAt)
+    ) {
+      return null
+    }
+
+    return getQuizzById(quizzId)
+  } catch {
+    return null
+  }
+}
 
 export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   const registry = Registry.getInstance()
@@ -126,6 +145,7 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
         }
 
         const removed = game.removePlayer(disconnectedSocketId)
+
         if (removed) {
           console.log(
             `Player ${removed.username} timed out from game ${game.gameId}`,
@@ -147,7 +167,7 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
     withManagerGame(gameId, (game) => game.reconnectManager(socket))
   })
 
-  socket.on(EVENTS.PLAYER.RECONNECT, ({ gameId }) => {
+  socket.on(EVENTS.PLAYER.RECONNECT, ({ gameId, reconnectToken }) => {
     const sandbox = sandboxService.getById(gameId)
 
     if (sandbox) {
@@ -156,12 +176,9 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
       return
     }
 
-    withGame(gameId, socket, (game) => game.reconnectPlayer(socket))
-  })
-
-  // @ts-expect-error - Leftover legacy fallback
-  socket.on(EVENTS.GAME.RESET, () => {
-    socket.emit(EVENTS.GAME.RESET, "errors:game.expired")
+    withGame(gameId, socket, (game) =>
+      game.reconnectPlayer(socket, reconnectToken),
+    )
   })
 
   socket.on(
@@ -189,7 +206,7 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
             return
           }
         } else {
-          quizz = getQuizz().find((q) => q.id === quizzId) ?? null
+          quizz = loadLocalActiveQuizById(quizzId)
         }
 
         if (!quizz) {
@@ -209,25 +226,52 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
           return
         }
 
-        // Clone the quizz to prevent mutating any cached copy in memory
-        const quizzCopy = JSON.parse(JSON.stringify(quizz)) as QuizzWithId
-        let gameRef: Game | null = null
-        const onSaveResult =
-          session?.mode === "convex"
-            ? (result: GameResult) => {
-                const currentQuizId = gameRef?.getQuizzId()
-                const activeQuizId =
-                  currentQuizId && currentQuizId.length > 0
-                    ? currentQuizId
-                    : quizz.id
+        // Replace any existing active game owned by this manager (max 1 per manager)
+        const existingOwnedGames = registry.getGamesByManagerClientId(clientId)
 
-                void saveGameResult(
-                  session.creds,
-                  result,
-                  activeQuizId.length > 0 ? activeQuizId : undefined,
-                )
+        for (const existingGame of existingOwnedGames) {
+          existingGame.resetAllAndLeave("errors:game.ended")
+          registry.removeGame(existingGame.gameId)
+        }
+
+        if (registry.getGameCount() >= MAX_CONCURRENT_GAMES) {
+          socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:game.roomFull")
+
+          return
+        }
+
+        // Clone the quizz to prevent mutating any cached copy in memory
+        const quizzCopy = structuredClone(quizz)
+        let gameRef: Game | null = null
+        const initialCreds =
+          session?.mode === "convex" ? session.creds : undefined
+        const onSaveResult = initialCreds
+          ? (result: GameResult) => {
+              const currentQuizId = gameRef?.getQuizzId()
+              const activeQuizId =
+                currentQuizId && currentQuizId.length > 0
+                  ? currentQuizId
+                  : quizz.id
+              const getLatestCreds = () => {
+                const liveSession = manager.getSessionByClientId(clientId)
+
+                return liveSession?.mode === "convex"
+                  ? liveSession.creds
+                  : initialCreds
               }
-            : undefined
+
+              void saveGameResult(getLatestCreds, result, {
+                ...(activeQuizId.length > 0 ? { quizId: activeQuizId } : {}),
+                onFailure: () => {
+                  const targetManagerId = gameRef?.manager.id ?? socket.id
+                  io.to(targetManagerId).emit(
+                    EVENTS.MANAGER.ERROR_MESSAGE,
+                    "errors:manager.failedToReadConfig",
+                  )
+                },
+              })
+            }
+          : undefined
 
         const game = new Game(io, socket, quizzCopy, onSaveResult)
         gameRef = game
@@ -244,17 +288,29 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   )
 
   socket.on(EVENTS.PLAYER.CHECK_PIN, (inviteCode) => {
+    const rateDecision = checkPinRateLimiter.consume(
+      getSocketRateLimitKey(socket),
+    )
+
+    if (!rateDecision.allowed) {
+      socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:auth.rateLimited")
+      socket.emit(EVENTS.PLAYER.CHECK_PIN_RESULT, { valid: false })
+
+      return
+    }
+
     const result = inviteCodeValidator.safeParse(inviteCode)
+
     if (result.error) {
       socket.emit(EVENTS.PLAYER.CHECK_PIN_RESULT, { valid: false })
 
       return
     }
 
-    const game = registry.getGameByInviteCode(inviteCode)
+    const game = registry.getGameByInviteCode(result.data)
     const sandbox = game
       ? undefined
-      : sandboxService.getByInviteCode(inviteCode)
+      : sandboxService.getByInviteCode(result.data)
 
     socket.emit(EVENTS.PLAYER.CHECK_PIN_RESULT, {
       valid: Boolean(game ?? sandbox),
@@ -270,11 +326,14 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
       return
     }
 
-    const game = registry.getGameByInviteCode(inviteCode)
+    const game = registry.getGameByInviteCode(result.data)
 
     if (game) {
       if (game.players.some((p) => p.clientId === clientId)) {
-        game.reconnectPlayer(socket)
+        socket.emit(EVENTS.GAME.SUCCESS_ROOM, {
+          gameId: game.gameId,
+          isRegistered: true,
+        })
 
         return
       }
@@ -285,17 +344,15 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
         return
       }
 
-      const isRegistered = false
-
       socket.emit(EVENTS.GAME.SUCCESS_ROOM, {
         gameId: game.gameId,
-        isRegistered,
+        isRegistered: false,
       })
 
       return
     }
 
-    const sandbox = sandboxService.getByInviteCode(inviteCode)
+    const sandbox = sandboxService.getByInviteCode(result.data)
 
     if (!sandbox) {
       socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:game.notFound")
@@ -366,7 +423,7 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
 
   socket.on(EVENTS.MANAGER.START_GAME, ({ gameId, mode, options }) =>
     withManagerGame(gameId, (game) =>
-      game.start(socket, (mode as GameMode) || "versus", options),
+      game.start(socket, mode ?? "versus", options),
     ),
   )
 
@@ -402,7 +459,7 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   )
 
   socket.on(EVENTS.MANAGER.SHOW_LEADERBOARD, ({ gameId }) =>
-    withManagerGame(gameId, (game) => game.showLeaderboard()),
+    withManagerGame(gameId, (game) => game.showLeaderboard(socket)),
   )
 
   socket.on(EVENTS.MANAGER.END_GAME_EARLY, ({ gameId }) =>
@@ -410,10 +467,10 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   )
 
   socket.on(EVENTS.MINIGAME.LIST, (data) => {
-    socket.emit(
-      EVENTS.MINIGAME.DATA,
-      listMinigameManifests(Boolean(data?.includeDevOnly)),
-    )
+    const includeDevOnly =
+      Boolean(data?.includeDevOnly) && manager.isLogged(socket)
+
+    socket.emit(EVENTS.MINIGAME.DATA, listMinigameManifests(includeDevOnly))
   })
 
   socket.on(EVENTS.MINIGAME.PLAYER_ACTION, ({ gameId, data }) => {
@@ -434,7 +491,8 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
     const sandbox = sandboxService.getById(gameId)
 
     if (sandbox) {
-      sandboxService.handlePlayerAction(sandbox, clientId, data, io)
+      sandboxService.attachServer(io)
+      sandboxService.handlePlayerAction(sandbox, socket.id, data)
 
       return
     }
@@ -478,8 +536,9 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
         return
       }
 
+      sandboxService.attachServer(io)
       sandboxService.syncManagerSocket(sandbox, socket, io)
-      sandboxService.handleHostAction(sandbox, data, io)
+      sandboxService.handleHostAction(sandbox, data)
 
       return
     }
@@ -563,7 +622,9 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
 
   socket.on(EVENTS.MANAGER.CHANGE_QUIZ, ({ gameId, quizzId }) =>
     withManagerGame(gameId, async (game) => {
-      if (game.started) {
+      const isGameStarted = () => game.started
+
+      if (isGameStarted()) {
         socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:invalidRequest")
 
         return
@@ -589,16 +650,16 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
           return
         }
 
-        if (game.started) {
+        if (isGameStarted()) {
           socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:invalidRequest")
 
           return
         }
       } else {
-        quizz = getQuizz().find((q) => q.id === quizzId) ?? null
+        quizz = loadLocalActiveQuizById(quizzId)
       }
 
-      if (game.started) {
+      if (isGameStarted()) {
         socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:invalidRequest")
 
         return
@@ -672,34 +733,24 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   socket.on("disconnect", () => {
     console.log(`A user disconnected : ${socket.id}`)
 
-    const managerGame = registry.getGameByManagerSocketId(socket.id)
-
-    if (managerGame) {
+    for (const managerGame of registry.getGamesByManagerSocketId(socket.id)) {
       console.log(`Manager disconnected from game ${managerGame.inviteCode}`)
       handleManagerLeave(managerGame)
-
-      return
     }
 
-    const playerGame = registry.getGameByPlayerSocketId(socket.id)
-
-    if (playerGame) {
+    for (const playerGame of registry.getGamesByPlayerSocketId(socket.id)) {
       handlePlayerLeave(playerGame)
-
-      return
     }
 
-    const managerSandbox = sandboxService.getByManagerSocketId(socket.id)
-
-    if (managerSandbox) {
+    for (const managerSandbox of sandboxService.getAllByManagerSocketId(
+      socket.id,
+    )) {
       sandboxService.handleManagerDisconnect(io, managerSandbox)
-
-      return
     }
 
-    const playerSandbox = sandboxService.getByPlayerSocketId(socket.id)
-
-    if (playerSandbox) {
+    for (const playerSandbox of sandboxService.getAllByPlayerSocketId(
+      socket.id,
+    )) {
       sandboxService.handlePlayerDisconnect(io, playerSandbox, socket.id)
     }
   })

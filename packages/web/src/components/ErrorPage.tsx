@@ -35,7 +35,7 @@ const ErrorPage = ({ error }: { error: unknown }) => {
           </p>
         </div>
         {message && (
-          <pre className="max-h-60 overflow-auto rounded-md bg-gray-200 px-3 py-2 text-left font-mono text-sm wrap-break-word">
+          <pre className="max-h-60 overflow-auto rounded-md bg-gray-200 px-3 py-2 text-left font-mono text-sm wrap-break-word text-gray-800 select-text">
             {message}
           </pre>
         )}

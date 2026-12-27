@@ -154,6 +154,7 @@ export interface SprintManagerOptions {
   onSprintUnlocked: () => void
   shouldRetryAfterFailure?: () => boolean
   onSprintEndedAfterFailure?: () => void
+  onEmptyQuiz?: () => void
 }
 
 export class SprintManager {
@@ -161,7 +162,10 @@ export class SprintManager {
   private readonly playerDecks = new Map<string, SprintPlayerDeck>()
   private readonly playerErrors = new Map<string, number>()
   private readonly playerPendingNext = new Set<string>()
-  private readonly playerTimeouts = new Set<ReturnType<typeof setTimeout>>()
+  private readonly playerTimeouts = new Map<
+    string,
+    ReturnType<typeof setTimeout>
+  >()
 
   private countdownInterval: ReturnType<typeof setInterval> | null = null
   private transitionTimeout: ReturnType<typeof setTimeout> | null = null
@@ -389,7 +393,26 @@ export class SprintManager {
     this.opts.onSprintUnlocked()
   }
 
+  cancelPendingNextForPlayer(clientId: string): void {
+    const existing = this.playerTimeouts.get(clientId)
+
+    if (existing !== undefined) {
+      clearTimeout(existing)
+      this.playerTimeouts.delete(clientId)
+    }
+
+    this.playerPendingNext.delete(clientId)
+  }
+
   sendQuestionToPlayer(player: Player): void {
+    if (this.status !== "active") {
+      this.opts.sendStatus(player.id, STATUS.WAIT, {
+        text: "game:waitingForPlayers",
+      })
+
+      return
+    }
+
     const info = this.getQuestionStatusForPlayer(player)
 
     if (!info) {
@@ -398,6 +421,37 @@ export class SprintManager {
 
     this.opts.emitUpdateQuestion(player.id, info.currentQuestion)
     this.opts.sendStatus(player.id, STATUS.BUILD_SENTENCE, info.status.data)
+  }
+
+  getReconnectStatusForPlayer(player: Player): {
+    status: { name: Status; data: StatusDataMap[Status] }
+    currentQuestion: GameUpdateQuestion
+  } | null {
+    this.cancelPendingNextForPlayer(player.clientId)
+
+    const questions = this.opts.getQuestions()
+
+    if (questions.length === 0) {
+      return null
+    }
+
+    const deck = this.ensureDeck(player.clientId, questions.length)
+    const currentQuestion: GameUpdateQuestion = {
+      current: (deck.servedStep % questions.length) + 1,
+      total: questions.length,
+    }
+
+    if (this.status === "unlocked" || this.status === "failed") {
+      return {
+        currentQuestion,
+        status: {
+          name: STATUS.WAIT,
+          data: { text: "game:waitingForPlayers" },
+        },
+      }
+    }
+
+    return this.getQuestionStatusForPlayer(player)
   }
 
   getQuestionStatusForPlayer(player: Player): {
@@ -489,7 +543,14 @@ export class SprintManager {
       return this.configuredGoal
     }
 
-    return Math.max(5, this.opts.getPlayers().length * 2)
+    const allPlayers = this.opts.getPlayers()
+    const connectedCount = allPlayers.filter(
+      (player) => player.connected,
+    ).length
+    const effectiveCount =
+      connectedCount > 0 ? connectedCount : allPlayers.length
+
+    return Math.max(5, effectiveCount * 2)
   }
 
   private beginSprintRound(): void {
@@ -500,6 +561,7 @@ export class SprintManager {
 
     if (questions.length === 0) {
       this.active = false
+      this.opts.onEmptyQuiz?.()
 
       return
     }
@@ -607,10 +669,11 @@ export class SprintManager {
     delayMs = NEXT_QUESTION_DELAY_MS,
   ): void {
     const runId = this.runSeq
+    this.cancelPendingNextForPlayer(clientId)
     this.playerPendingNext.add(clientId)
 
     const timeout = setTimeout(() => {
-      this.playerTimeouts.delete(timeout)
+      this.playerTimeouts.delete(clientId)
       this.playerPendingNext.delete(clientId)
 
       if (runId !== this.runSeq || !this.active || this.status !== "active") {
@@ -628,7 +691,7 @@ export class SprintManager {
       this.sendQuestionToPlayer(livePlayer)
     }, delayMs)
 
-    this.playerTimeouts.add(timeout)
+    this.playerTimeouts.set(clientId, timeout)
   }
 
   private clearCountdown(): void {
@@ -646,7 +709,7 @@ export class SprintManager {
       this.transitionTimeout = null
     }
 
-    for (const timeout of this.playerTimeouts) {
+    for (const timeout of this.playerTimeouts.values()) {
       clearTimeout(timeout)
     }
 

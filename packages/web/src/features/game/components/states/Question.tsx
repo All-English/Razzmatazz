@@ -1,26 +1,28 @@
 import { QUESTION_TYPES } from "@razzia/common/constants"
 import type { CommonStatusDataMap } from "@razzia/common/types/game/status"
 import QuestionMedia from "@razzia/web/components/QuestionMedia"
+import { useAudioStore } from "@razzia/web/features/game/stores/audio"
 import { SFX } from "@razzia/web/features/game/utils/constants"
 import clsx from "clsx"
 import { CheckSquare, CircleDot } from "lucide-react"
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import useSound from "use-sound"
 
 interface Props {
   data: CommonStatusDataMap["SHOW_QUESTION"]
+  manager?: boolean
 }
 
 const CHUNK_PREVIEW_COLORS = [
-  "bg-[#E69F00]/80",
-  "bg-[#56B4E9]/80",
-  "bg-[#3DBFA0]/80",
-  "bg-[#CC79A7]/80",
-  "bg-[#9B59B6]/80",
-  "bg-[#E74C3C]/80",
-  "bg-[#2ECC71]/80",
-  "bg-[#F39C12]/80",
+  "bg-[#B45309]/90",
+  "bg-[#0369A1]/90",
+  "bg-[#0F766E]/90",
+  "bg-[#BE185D]/90",
+  "bg-[#7E22CE]/90",
+  "bg-[#B91C1C]/90",
+  "bg-[#15803D]/90",
+  "bg-[#A16207]/90",
 ]
 
 const Question = ({
@@ -31,13 +33,27 @@ const Question = ({
     media,
     cooldown,
   },
+  manager,
 }: Props) => {
   const { t } = useTranslation()
-  const [sfxShow] = useSound(SFX.SHOW_SOUND, { volume: 0.5 })
+  const [sfxShow, { duration }] = useSound(SFX.SHOW_SOUND, {
+    volume: 0.5,
+    onload: () => {
+      useAudioStore.getState().syncHowler()
+    },
+  })
+  const playedKeyRef = useRef<string | null>(null)
+  const questionKey = `${questionType}:${prompt}:${cooldown}`
 
   useEffect(() => {
+    if (duration === null || playedKeyRef.current === questionKey) {
+      return
+    }
+
+    playedKeyRef.current = questionKey
+    useAudioStore.getState().syncHowler()
     sfxShow()
-  }, [sfxShow])
+  }, [duration, sfxShow, questionKey])
 
   const isChoice =
     questionType === QUESTION_TYPES.SINGLE ||
@@ -74,7 +90,7 @@ const Question = ({
           {prompt}
         </h2>
 
-        <QuestionMedia media={media} alt={prompt} />
+        <QuestionMedia media={media} alt={prompt} autoPlay={Boolean(manager)} />
 
         {/* Scrambled chunks preview (sentence questions only) */}
         {questionType === QUESTION_TYPES.SENTENCE &&

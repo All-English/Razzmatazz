@@ -13,11 +13,13 @@ import {
   useEvent,
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
+import { useAudioStore } from "@razzia/web/features/game/stores/audio"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
 import { SFX } from "@razzia/web/features/game/utils/constants"
 import clsx from "clsx"
 import { RotateCcw } from "lucide-react"
 import {
+  type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -66,16 +68,16 @@ interface PendingFlip {
   droppedId: number
 }
 
-// Colors used in versus mode for the word bank
+// Colors used in versus mode for the word bank (WCAG AA contrast with white text)
 const COMPETITIVE_CHUNK_COLORS = [
-  "bg-[#E69F00]",
-  "bg-[#56B4E9]",
-  "bg-[#3DBFA0]",
-  "bg-[#CC79A7]",
-  "bg-[#9B59B6]",
-  "bg-[#E74C3C]",
-  "bg-[#2ECC71]",
-  "bg-[#F39C12]",
+  "bg-[#B45309]",
+  "bg-[#0369A1]",
+  "bg-[#0F766E]",
+  "bg-[#BE185D]",
+  "bg-[#7E22CE]",
+  "bg-[#B91C1C]",
+  "bg-[#15803D]",
+  "bg-[#A16207]",
 ]
 
 const DISABLED_MUSIC_MEDIA: QuestionMediaType[] = [
@@ -168,15 +170,19 @@ const SentenceBuilderInner = ({
       cancelAnimationFrame(flipRafRef.current)
       flipRafRef.current = null
     }
+
     if (flipTimerRef.current !== null) {
       clearTimeout(flipTimerRef.current)
       flipTimerRef.current = null
     }
+
     for (const node of movedFlipNodesRef.current) {
       node.style.transition = ""
       node.style.transform = ""
     }
+
     movedFlipNodesRef.current = []
+
     if (resetHeight && boxRef.current) {
       boxRef.current.style.minHeight = ""
       boxRef.current.style.height = ""
@@ -184,22 +190,30 @@ const SentenceBuilderInner = ({
     }
   }, [])
 
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       clearFlipTimer(true)
       hideDropCursor()
       removeGhost()
       dragRef.current = null
-    }
-  }, [clearFlipTimer, hideDropCursor, removeGhost])
+    },
+    [clearFlipTimer, hideDropCursor, removeGhost],
+  )
 
   useLayoutEffect(() => {
     const pending = pendingFlipRef.current
-    if (!pending) return
+
+    if (!pending) {
+      return
+    }
+
     pendingFlipRef.current = null
 
     const boxEl = boxRef.current
-    if (!boxEl) return
+
+    if (!boxEl) {
+      return
+    }
 
     boxEl.style.minHeight = ""
     boxEl.style.height = ""
@@ -207,22 +221,27 @@ const SentenceBuilderInner = ({
 
     const newHeight = boxEl.offsetHeight
     const heightChanged = Math.abs(pending.oldHeight - newHeight) > 1
-    const moved: {
+    const moved: Array<{
       btn: HTMLButtonElement
       dx: number
       dy: number
       isDropped: boolean
-    }[] = []
+    }> = []
 
     boxEl.querySelectorAll<HTMLButtonElement>(".chunk-tile").forEach((btn) => {
       const id = Number(btn.dataset.chunkId)
       const oldRect = pending.prevRects.get(id)
-      if (!oldRect) return
+
+      if (!oldRect) {
+        return
+      }
+
       const newRect = btn.getBoundingClientRect()
       const dx =
         oldRect.left + oldRect.width / 2 - (newRect.left + newRect.width / 2)
       const dy =
         oldRect.top + oldRect.height / 2 - (newRect.top + newRect.height / 2)
+
       if (Math.hypot(dx, dy) > 1 || id === pending.droppedId) {
         moved.push({ btn, dx, dy, isDropped: id === pending.droppedId })
       }
@@ -240,10 +259,12 @@ const SentenceBuilderInner = ({
         ? `translate(${dx}px, ${dy}px) scale(1.04)`
         : `translate(${dx}px, ${dy}px)`
     })
+
     if (heightChanged) {
       boxEl.style.transition = "none"
       boxEl.style.height = `${pending.oldHeight}px`
     }
+
     void boxEl.offsetHeight
 
     flipRafRef.current = requestAnimationFrame(() => {
@@ -252,6 +273,7 @@ const SentenceBuilderInner = ({
         btn.style.transition = "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)"
         btn.style.transform = "translate(0, 0) scale(1)"
       })
+
       if (heightChanged) {
         boxEl.style.transition = "height 240ms cubic-bezier(0.22, 1, 0.36, 1)"
         boxEl.style.height = `${newHeight}px`
@@ -264,21 +286,34 @@ const SentenceBuilderInner = ({
         btn.style.transform = ""
       })
       movedFlipNodesRef.current = []
+
       if (boxRef.current) {
         boxRef.current.style.height = ""
         boxRef.current.style.transition = ""
         boxRef.current.style.minHeight = ""
       }
+
       flipTimerRef.current = null
     }, 260)
   }, [barChunks])
 
-  const [sfxPop] = useSound(SFX.ANSWERS.SOUND, { volume: 0.1 })
-  const [sfxCorrect] = useSound(SFX.RESULTS_SOUND, { volume: 0.2 })
+  const syncHowlerOnLoad = () => {
+    useAudioStore.getState().syncHowler()
+  }
+
+  const [sfxPop] = useSound(SFX.ANSWERS.SOUND, {
+    volume: 0.1,
+    onload: syncHowlerOnLoad,
+  })
+  const [sfxCorrect] = useSound(SFX.RESULTS_SOUND, {
+    volume: 0.2,
+    onload: syncHowlerOnLoad,
+  })
   const [playMusic, { stop: stopMusic }] = useSound(SFX.ANSWERS.MUSIC, {
     volume: 0.2,
     interrupt: true,
     loop: true,
+    onload: syncHowlerOnLoad,
   })
 
   useEffect(() => {
@@ -298,11 +333,12 @@ const SentenceBuilderInner = ({
     stopMusicRef.current = stopMusic
   }, [stopMusic])
 
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       stopMusicRef.current()
-    }
-  }, [])
+    },
+    [],
+  )
 
   useEvent(EVENTS.GAME.COOLDOWN, (sec) => {
     setCooldown(sec)
@@ -310,19 +346,28 @@ const SentenceBuilderInner = ({
 
   useEvent(EVENTS.GAME.PLAYER_ANSWER, (count) => {
     setTotalAnswer(count)
+
     if (manager) {
       sfxPop()
     }
   })
 
   const triggerWrongFeedback = useCallback(() => {
-    const list = t("game:wrongMessages", {
+    wrongFeedbackRef.current = true
+
+    const list: unknown = t("game:wrongMessages", {
       returnObjects: true,
-    }) as unknown as string[]
+    })
 
     if (Array.isArray(list) && list.length > 0) {
       const idx = Math.floor(Math.random() * list.length)
-      setWrongFeedbackMsg(list[idx])
+      const picked: unknown = list[idx]
+
+      if (typeof picked === "string") {
+        setWrongFeedbackMsg(picked)
+      } else {
+        setWrongFeedbackMsg(t("game:practiceTryAgain"))
+      }
     } else {
       setWrongFeedbackMsg(t("game:practiceTryAgain"))
     }
@@ -335,7 +380,10 @@ const SentenceBuilderInner = ({
     setShowWrongFeedback(true)
     setIsShaking(true)
 
-    if (typeof window !== "undefined" && navigator.vibrate) {
+    if (
+      typeof window !== "undefined" &&
+      typeof navigator.vibrate === "function"
+    ) {
       navigator.vibrate(200)
     }
 
@@ -343,6 +391,7 @@ const SentenceBuilderInner = ({
     resetTimerRef.current = setTimeout(
       () => {
         resetTimerRef.current = null
+        wrongFeedbackRef.current = false
         // Keep the player's current order so they can fix just the misplaced chunks
         setShowWrongFeedback(false)
         setIsShaking(false)
@@ -364,7 +413,10 @@ const SentenceBuilderInner = ({
   // Move chunk from bank → bar
   const moveToBar = useCallback(
     (chunk: ChunkItem) => {
-      if (submitted) return
+      if (submitted) {
+        return
+      }
+
       setSelectedIndex(null)
       sfxPop()
       setBarChunks((prev) => [...prev, chunk])
@@ -373,7 +425,10 @@ const SentenceBuilderInner = ({
   )
 
   const handleClearBar = useCallback(() => {
-    if (submitted || barChunksRef.current.length === 0) return
+    if (submitted || barChunksRef.current.length === 0) {
+      return
+    }
+
     clearFlipTimer(true)
     hideDropCursor()
     removeGhost()
@@ -385,14 +440,21 @@ const SentenceBuilderInner = ({
   }, [submitted, clearFlipTimer, hideDropCursor, removeGhost, sfxPop])
 
   const createGhost = useCallback(
-    (
-      sourceEl: HTMLButtonElement,
-      clientX: number,
-      clientY: number,
-      offsetX: number,
-      offsetY: number,
-      touchLift: number,
-    ) => {
+    ({
+      sourceEl,
+      clientX,
+      clientY,
+      offsetX,
+      offsetY,
+      touchLift,
+    }: {
+      sourceEl: HTMLButtonElement
+      clientX: number
+      clientY: number
+      offsetX: number
+      offsetY: number
+      touchLift: number
+    }) => {
       const rect = sourceEl.getBoundingClientRect()
       const ghost = sourceEl.cloneNode(true) as HTMLElement
       ghost.style.position = "fixed"
@@ -408,6 +470,7 @@ const SentenceBuilderInner = ({
       ghost.style.boxShadow = "none"
       ghost.style.transition = "none"
       document.body.appendChild(ghost)
+
       return ghost
     },
     [],
@@ -416,13 +479,21 @@ const SentenceBuilderInner = ({
   const computeDropSlot = useCallback(
     (visualX: number, visualY: number): DropSlot | null => {
       const boxEl = boxRef.current
-      if (!boxEl) return null
+
+      if (!boxEl) {
+        return null
+      }
+
       const buttons = Array.from(
         boxEl.querySelectorAll<HTMLButtonElement>(".chunk-tile"),
       )
-      if (buttons.length === 0) return null
+
+      if (buttons.length === 0) {
+        return null
+      }
 
       const br = boxEl.getBoundingClientRect()
+
       if (
         visualX < br.left - 48 ||
         visualX > br.right + 48 ||
@@ -432,18 +503,19 @@ const SentenceBuilderInner = ({
         return null
       }
 
-      const rows: {
-        items: { index: number; rect: DOMRect }[]
+      const rows: Array<{
+        items: Array<{ index: number; rect: DOMRect }>
         top: number
         bottom: number
         centerY: number
-      }[] = []
+      }> = []
 
       buttons.forEach((btn, index) => {
         const rect = btn.getBoundingClientRect()
         let row = rows.find(
           (r) => Math.abs(rect.top - r.top) < rect.height * 0.5,
         )
+
         if (!row) {
           row = {
             items: [],
@@ -453,16 +525,19 @@ const SentenceBuilderInner = ({
           }
           rows.push(row)
         }
+
         row.items.push({ index, rect })
         row.top = Math.min(row.top, rect.top)
         row.bottom = Math.max(row.bottom, rect.bottom)
         row.centerY = (row.top + row.bottom) / 2
       })
 
-      let targetRow = rows[0]
+      let [targetRow] = rows
       let bestRowDist = Math.abs(visualY - targetRow.centerY)
+
       for (let i = 1; i < rows.length; i += 1) {
         const d = Math.abs(visualY - rows[i].centerY)
+
         if (d < bestRowDist) {
           bestRowDist = d
           targetRow = rows[i]
@@ -470,7 +545,7 @@ const SentenceBuilderInner = ({
       }
 
       targetRow.items.sort((a, b) => a.rect.left - b.rect.left)
-      const first = targetRow.items[0]
+      const [first] = targetRow.items
       const last = targetRow.items[targetRow.items.length - 1]
       const height = targetRow.bottom - targetRow.top
 
@@ -482,6 +557,7 @@ const SentenceBuilderInner = ({
           height,
         }
       }
+
       if (visualX >= last.rect.left + last.rect.width / 2) {
         return {
           insertIndex: last.index + 1,
@@ -490,9 +566,11 @@ const SentenceBuilderInner = ({
           height,
         }
       }
+
       for (let i = 0; i < targetRow.items.length - 1; i += 1) {
         const a = targetRow.items[i]
         const b = targetRow.items[i + 1]
+
         if (visualX < b.rect.left + b.rect.width / 2) {
           return {
             insertIndex: b.index,
@@ -502,6 +580,7 @@ const SentenceBuilderInner = ({
           }
         }
       }
+
       return {
         insertIndex: last.index + 1,
         x: last.rect.right + 5,
@@ -516,6 +595,7 @@ const SentenceBuilderInner = ({
     (slot: DropSlot | null, curIdx: number) => {
       const cursorEl = dropCursorRef.current
       const wrapEl = chunkWrapRef.current
+
       if (
         !cursorEl ||
         !wrapEl ||
@@ -524,8 +604,10 @@ const SentenceBuilderInner = ({
         slot.insertIndex === curIdx + 1
       ) {
         hideDropCursor()
+
         return
       }
+
       const wr = wrapEl.getBoundingClientRect()
       const left = Math.min(Math.max(slot.x - wr.left - 2, 4), wr.width - 8)
       const top = slot.top - wr.top + 2
@@ -540,10 +622,16 @@ const SentenceBuilderInner = ({
 
   const handleBarPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (submitted) return
+      if (submitted) {
+        return
+      }
+
       const target = e.target as HTMLElement | null
       const tile = target?.closest<HTMLButtonElement>(".chunk-tile")
-      if (!tile) return
+
+      if (!tile) {
+        return
+      }
 
       clearFlipTimer(true)
       const id = Number(tile.dataset.chunkId)
@@ -551,7 +639,11 @@ const SentenceBuilderInner = ({
       const isGrip =
         Boolean(target?.closest("[data-grip]")) ||
         e.clientY - rect.top > rect.height * 0.55
-      const touchLift = e.pointerType === "touch" ? (isGrip ? 8 : 38) : 0
+      let touchLift = 0
+
+      if (e.pointerType === "touch") {
+        touchLift = isGrip ? 8 : 38
+      }
 
       dragRef.current = {
         id,
@@ -574,6 +666,7 @@ const SentenceBuilderInner = ({
       } catch {
         // Ignore browsers that reject capture on synthetic pointers
       }
+
       e.preventDefault()
     },
     [submitted, clearFlipTimer],
@@ -582,27 +675,35 @@ const SentenceBuilderInner = ({
   const handleBarPointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       const drag = dragRef.current
-      if (!drag || e.pointerId !== drag.pointerId) return
+
+      if (!drag || e.pointerId !== drag.pointerId) {
+        return
+      }
 
       const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY)
+
       if (!drag.active && dist > 6) {
         drag.active = true
         setSelectedIndex(null)
         setDraggingId(drag.id)
+
         if (boxRef.current) {
           boxRef.current.style.minHeight = `${boxRef.current.offsetHeight}px`
         }
-        drag.ghost = createGhost(
-          drag.sourceEl,
-          e.clientX,
-          e.clientY,
-          drag.offsetX,
-          drag.offsetY,
-          drag.touchLift,
-        )
+
+        drag.ghost = createGhost({
+          sourceEl: drag.sourceEl,
+          clientX: e.clientX,
+          clientY: e.clientY,
+          offsetX: drag.offsetX,
+          offsetY: drag.offsetY,
+          touchLift: drag.touchLift,
+        })
       }
 
-      if (!drag.active) return
+      if (!drag.active) {
+        return
+      }
 
       if (drag.ghost) {
         drag.ghost.style.transform = `translate(${e.clientX - drag.offsetX}px, ${e.clientY - drag.offsetY - drag.touchLift}px) scale(1.06)`
@@ -624,12 +725,17 @@ const SentenceBuilderInner = ({
   const finishBarPointer = useCallback(
     (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
       const drag = dragRef.current
-      if (!drag || e.pointerId !== drag.pointerId) return
+
+      if (!drag || e.pointerId !== drag.pointerId) {
+        return
+      }
+
       dragRef.current = null
       hideDropCursor()
       const ghostRect = drag.ghost ? drag.ghost.getBoundingClientRect() : null
       drag.ghost?.remove()
       setDraggingId(null)
+
       try {
         boxRef.current?.releasePointerCapture(e.pointerId)
       } catch {
@@ -637,12 +743,14 @@ const SentenceBuilderInner = ({
       }
 
       const boxEl = boxRef.current
+
       if (drag.active) {
         if (!cancelled && drag.dropIndex !== null && boxEl) {
           const list = barChunksRef.current
           const curIdx = list.findIndex((c) => c.originalIndex === drag.id)
           const dest =
             drag.dropIndex > curIdx ? drag.dropIndex - 1 : drag.dropIndex
+
           if (curIdx !== -1 && dest !== curIdx) {
             const oldHeight = boxEl.offsetHeight
             const prevRects = new Map<number, DOMRect>()
@@ -654,9 +762,11 @@ const SentenceBuilderInner = ({
                   btn.getBoundingClientRect(),
                 )
               })
+
             if (ghostRect) {
               prevRects.set(drag.id, ghostRect)
             }
+
             const next = [...list]
             const [item] = next.splice(curIdx, 1)
             next.splice(dest, 0, item)
@@ -667,13 +777,16 @@ const SentenceBuilderInner = ({
             }
             setBarChunks(next)
             sfxPop()
+
             return
           }
         }
+
         if (boxEl) {
           boxEl.style.minHeight = ""
           boxEl.style.height = ""
         }
+
         return
       }
 
@@ -681,21 +794,28 @@ const SentenceBuilderInner = ({
         boxEl.style.minHeight = ""
         boxEl.style.height = ""
       }
-      if (cancelled || submitted) return
+
+      if (cancelled || submitted) {
+        return
+      }
 
       // Tap-to-move-and-shift (no swap, no removal to bank)
       if (selectedIndex === null) {
         setSelectedIndex(drag.id)
+
         return
       }
+
       if (selectedIndex === drag.id) {
         setSelectedIndex(null)
+
         return
       }
 
       const list = barChunksRef.current
       const idxA = list.findIndex((c) => c.originalIndex === selectedIndex)
       const idxB = list.findIndex((c) => c.originalIndex === drag.id)
+
       if (idxA !== -1 && idxB !== -1 && idxA !== idxB && boxEl) {
         const oldHeight = boxEl.offsetHeight
         const prevRects = new Map<number, DOMRect>()
@@ -718,12 +838,90 @@ const SentenceBuilderInner = ({
         setSelectedIndex(null)
         setBarChunks(next)
         sfxPop()
+
         return
       }
 
       setSelectedIndex(null)
     },
     [hideDropCursor, submitted, selectedIndex, sfxPop],
+  )
+
+  const handleChunkKeyDown = useCallback(
+    (chunkId: number, currentIndex: number) =>
+      (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+        if (submitted) {
+          return
+        }
+
+        if (e.key === "Escape") {
+          if (selectedIndex !== null) {
+            e.preventDefault()
+            setSelectedIndex(null)
+          }
+
+          return
+        }
+
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault()
+          const list = barChunksRef.current
+          const targetIndex =
+            e.key === "ArrowLeft" ? currentIndex - 1 : currentIndex + 1
+
+          if (targetIndex < 0 || targetIndex >= list.length) {
+            return
+          }
+
+          const next = [...list]
+          const [moved] = next.splice(currentIndex, 1)
+          next.splice(targetIndex, 0, moved)
+          setSelectedIndex(null)
+          setBarChunks(next)
+          sfxPop()
+          requestAnimationFrame(() => {
+            boxRef.current
+              ?.querySelector<HTMLButtonElement>(`[data-chunk-id="${chunkId}"]`)
+              ?.focus()
+          })
+
+          return
+        }
+
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault()
+
+          if (selectedIndex === null) {
+            setSelectedIndex(chunkId)
+
+            return
+          }
+
+          if (selectedIndex === chunkId) {
+            setSelectedIndex(null)
+
+            return
+          }
+
+          const list = barChunksRef.current
+          const idxA = list.findIndex((c) => c.originalIndex === selectedIndex)
+          const idxB = list.findIndex((c) => c.originalIndex === chunkId)
+
+          if (idxA !== -1 && idxB !== -1 && idxA !== idxB) {
+            const next = [...list]
+            const [item] = next.splice(idxA, 1)
+            next.splice(idxB, 0, item)
+            setSelectedIndex(null)
+            setBarChunks(next)
+            sfxPop()
+
+            return
+          }
+
+          setSelectedIndex(null)
+        }
+      },
+    [submitted, selectedIndex, sfxPop],
   )
 
   // Build the sentence from bar chunks and submit
@@ -733,14 +931,15 @@ const SentenceBuilderInner = ({
       !gameId ||
       barChunks.length !== scrambledChunks.length ||
       submitted
-    )
+    ) {
       return
+    }
 
     const sentence = barChunks.map((c) => c.text).join(" ")
     const chunks = barChunks.map((c) => c.text)
 
     const isCorrect =
-      correctChunks && correctChunks.length > 0
+      correctChunks.length > 0
         ? JSON.stringify(chunks) === JSON.stringify(correctChunks)
         : false
 
@@ -859,7 +1058,7 @@ const SentenceBuilderInner = ({
           </h2>
         </div>
 
-        <QuestionMedia media={media} alt={prompt} />
+        <QuestionMedia media={media} alt={prompt} autoPlay={Boolean(manager)} />
 
         {/* Promoted Scrambled Chunks for Managers */}
         {manager && (
@@ -871,7 +1070,7 @@ const SentenceBuilderInner = ({
                   className={clsx(
                     "rounded-2xl border-b-4 border-black/20 px-8 py-5 text-xl font-black text-white shadow-xl transition-all",
                     isSelfPacedRetry
-                      ? "bg-[#3DBFA0]"
+                      ? "bg-[#0F766E]"
                       : COMPETITIVE_CHUNK_COLORS[
                           chunk.originalIndex % COMPETITIVE_CHUNK_COLORS.length
                         ],
@@ -934,33 +1133,38 @@ const SentenceBuilderInner = ({
                   )}
                   {barChunks.map((chunk, i) => {
                     const isWrong =
-                      showWrongFeedback && chunk.text !== correctChunks?.[i]
+                      showWrongFeedback && chunk.text !== correctChunks[i]
                     const isSelected = selectedIndex === chunk.originalIndex
                     const isDraggingThis = draggingId === chunk.originalIndex
+
+                    let tileToneClass =
+                      COMPETITIVE_CHUNK_COLORS[
+                        chunk.originalIndex % COMPETITIVE_CHUNK_COLORS.length
+                      ]
+
+                    if (isDraggingThis) {
+                      tileToneClass =
+                        "border-2 border-dashed border-white/70 bg-transparent opacity-25 shadow-none"
+                    } else if (isSelfPacedRetry || easyMode) {
+                      tileToneClass = isWrong ? "bg-red-600" : "bg-[#0F766E]"
+                    }
 
                     return (
                       <button
                         key={chunk.originalIndex}
                         type="button"
                         data-chunk-id={chunk.originalIndex}
+                        aria-pressed={isSelected}
                         disabled={submitted}
+                        onKeyDown={handleChunkKeyDown(chunk.originalIndex, i)}
                         className={clsx(
-                          "chunk-tile inline-flex flex-col overflow-hidden rounded-xl shadow-md transition-all duration-200",
+                          "chunk-tile inline-flex flex-col overflow-hidden rounded-xl shadow-md transition-all duration-200 focus-visible:ring-4 focus-visible:ring-amber-300 focus-visible:outline-none",
                           submitted
                             ? "cursor-default opacity-85"
                             : "cursor-grab active:cursor-grabbing",
                           isSelected && "z-10 scale-105 ring-4 ring-amber-300",
                           isWrong && "scale-95",
-                          isDraggingThis
-                            ? "border-2 border-dashed border-white/70 bg-transparent opacity-25 shadow-none"
-                            : isSelfPacedRetry || easyMode
-                              ? isWrong
-                                ? "bg-red-500"
-                                : "bg-[#3DBFA0]"
-                              : COMPETITIVE_CHUNK_COLORS[
-                                  chunk.originalIndex %
-                                    COMPETITIVE_CHUNK_COLORS.length
-                                ],
+                          tileToneClass,
                         )}
                       >
                         <span className="w-full px-3.5 pt-2 pb-1.5 text-center text-base font-bold text-white sm:px-4 sm:pt-2.5 sm:pb-2 sm:text-lg md:text-xl">
@@ -1059,7 +1263,7 @@ const SentenceBuilderInner = ({
                               "rounded-xl px-4 py-3 text-base font-bold text-white shadow-md transition-all sm:text-lg md:text-xl",
                               !isDisabled && "hover:scale-105 active:scale-95",
                               isSelfPacedRetry
-                                ? "bg-[#3DBFA0]"
+                                ? "bg-[#0F766E]"
                                 : COMPETITIVE_CHUNK_COLORS[
                                     chunk.originalIndex %
                                       COMPETITIVE_CHUNK_COLORS.length
@@ -1083,17 +1287,17 @@ const SentenceBuilderInner = ({
               >
                 <div className="swap-accordion-inner">
                   <div className="w-full pt-0.5">
-                    {!submitted || isSelfPacedRetry ? (
+                    {!submitted || isSelfPacedRetry || Boolean(easyMode) ? (
                       <button
                         type="button"
                         onClick={handleSubmit}
                         disabled={!allPlaced || submitted}
                         className={clsx(
-                          "w-full rounded-2xl px-6 py-4 text-lg font-bold text-white shadow-lg transition-all duration-200",
+                          "w-full rounded-2xl px-6 py-4 text-lg font-bold shadow-lg transition-all duration-200",
                           showSubmitArea ? "scale-100" : "scale-95",
                           allPlaced && !submitted
-                            ? "bg-primary hover:bg-[#e68a00] active:scale-[0.98]"
-                            : "cursor-not-allowed bg-gray-500 opacity-60",
+                            ? "bg-primary text-slate-950 hover:bg-[#e68a00] active:scale-[0.98]"
+                            : "cursor-not-allowed bg-gray-500 text-white opacity-60",
                         )}
                       >
                         {t("game:submit")}

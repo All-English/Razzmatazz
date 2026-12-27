@@ -2,27 +2,38 @@ import tailwindcss from "@tailwindcss/vite"
 import { tanstackRouter } from "@tanstack/router-plugin/vite"
 import react from "@vitejs/plugin-react"
 import { randomBytes } from "node:crypto"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { fileURLToPath } from "url"
 import { defineConfig } from "vite"
-import { VitePWA } from "vite-plugin-pwa"
+import { VitePWA as vitePWA } from "vite-plugin-pwa"
 import { version } from "../../package.json"
 
 const fromHere = (relative: string) =>
   fileURLToPath(new URL(relative, import.meta.url))
 
-const getScopeExtensions = () => {
-  const rawDomain = (
-    process.env.VITE_APP_DOMAIN ||
-    process.env.APP_DOMAIN ||
-    ""
-  ).trim()
+const getAppOrigin = (): string | null => {
+  const rawDomain =
+    [process.env.VITE_APP_DOMAIN, process.env.APP_DOMAIN]
+      .map((value) => value?.trim() ?? "")
+      .find((value) => value.length > 0) ?? ""
 
-  if (rawDomain) {
-    const normalizedUrl = /^https?:\/\//i.test(rawDomain)
-      ? rawDomain
-      : `https://${rawDomain}`
-    const parsed = new URL(normalizedUrl)
-    const origin = `${parsed.protocol}//${parsed.host}`
+  if (!rawDomain) {
+    return null
+  }
+
+  const normalizedUrl = /^https?:\/\//i.test(rawDomain)
+    ? rawDomain
+    : `https://${rawDomain}`
+  const parsed = new URL(normalizedUrl)
+
+  return `${parsed.protocol}//${parsed.host}`
+}
+
+const getScopeExtensions = () => {
+  const origin = getAppOrigin()
+
+  if (origin) {
+    const parsed = new URL(origin)
     const wildcardOrigin = `${parsed.protocol}//*.${parsed.host}`
 
     return [{ origin }, { origin: wildcardOrigin }]
@@ -43,6 +54,7 @@ const getScopeExtensions = () => {
   ]
 }
 
+const appOrigin = getAppOrigin()
 const scopeExtensions = getScopeExtensions()
 const buildId = `${version}-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`
 
@@ -62,6 +74,29 @@ export default defineConfig({
           source: JSON.stringify({ buildId, version }),
         })
       },
+      closeBundle() {
+        if (!appOrigin) {
+          return
+        }
+
+        const associationPath = fromHere(
+          "./dist/.well-known/web-app-origin-association",
+        )
+
+        if (!existsSync(associationPath)) {
+          return
+        }
+
+        const contents = readFileSync(associationPath, "utf8")
+        const replaced = contents.replaceAll(
+          "https://__RAZZIA_APP_DOMAIN__",
+          appOrigin,
+        )
+
+        if (replaced !== contents) {
+          writeFileSync(associationPath, replaced, "utf8")
+        }
+      },
     },
     tanstackRouter({
       target: "react",
@@ -71,7 +106,7 @@ export default defineConfig({
     }),
     react(),
     tailwindcss(),
-    VitePWA({
+    vitePWA({
       selfDestroying: true,
       injectRegister: null,
       manifest: {

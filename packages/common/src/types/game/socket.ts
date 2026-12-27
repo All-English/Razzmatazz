@@ -68,6 +68,13 @@ export interface MessageGameId {
 
 export type ManagerAuthPayload = string | { syncCode: string; pin?: string }
 
+export type SocketAckResponse<T = unknown> =
+  { ok: true; data?: T } | { ok: false; error: string }
+
+export type SocketAckCallback<T = unknown> = (
+  _res: SocketAckResponse<T>,
+) => void
+
 export interface ServerToClientEvents {
   connect: () => void
 
@@ -79,7 +86,9 @@ export interface ServerToClientEvents {
   [EVENTS.GAME.SUCCESS_ROOM]: (
     _data: string | { gameId: string; isRegistered: boolean },
   ) => void
-  [EVENTS.GAME.SUCCESS_JOIN]: (_gameId: string) => void
+  [EVENTS.GAME.SUCCESS_JOIN]: (
+    _data: string | { gameId: string; reconnectToken?: string },
+  ) => void
   [EVENTS.GAME.TOTAL_PLAYERS]: (_count: number) => void
   [EVENTS.GAME.ERROR_MESSAGE]: (_message: string) => void
   [EVENTS.GAME.START_COOLDOWN]: () => void
@@ -113,6 +122,8 @@ export interface ServerToClientEvents {
     currentQuestion: GameUpdateQuestion
     lobbyPoll?: LobbyPollState | null
     practiceMinigameId?: string | null
+    practiceRound?: number
+    reconnectToken?: string
   }) => void
   [EVENTS.PLAYER.UPDATE_LEADERBOARD]: (_data: { leaderboard: Player[] }) => void
   [EVENTS.PLAYER.UPDATE]: (_player: Player) => void
@@ -128,6 +139,7 @@ export interface ServerToClientEvents {
     mode?: GameMode
     sessionTimer?: SessionTimerState | null
     lobbyPoll?: LobbyPollState | null
+    minigameOptions?: MinigameSessionOptions | null
     locked?: boolean
   }) => void
   [EVENTS.MANAGER.CONFIG]: (_config: ManagerConfig) => void
@@ -220,25 +232,49 @@ export interface ClientToServerEvents {
   [EVENTS.QUIZZ.SAVE]: (_quizz: unknown) => void
   [EVENTS.QUIZZ.UPDATE]: (_data: QuizzWithId) => void
   [EVENTS.QUIZZ.DELETE]: (_id: string) => void
-  [EVENTS.QUIZZ.MOVE]: (_data: { ids: string[]; folder: string }) => void
-  [EVENTS.QUIZZ.TOGGLE_FAVORITE]: (_ids: string[]) => void
-  [EVENTS.QUIZZ.SOFT_DELETE]: (_ids: string[]) => void
-  [EVENTS.QUIZZ.RESTORE]: (_ids: string[]) => void
-  [EVENTS.QUIZZ.PERMANENT_DELETE]: (_ids: string[]) => void
-  [EVENTS.QUIZZ.DUPLICATE]: (_id: string) => void
-  [EVENTS.QUIZZ.COMBINE]: (_data: {
-    ids: string[]
-    subject: string
-    folder?: string
-  }) => void
+  [EVENTS.QUIZZ.MOVE]: (
+    _data: { ids: string[]; folder: string },
+    _ack?: SocketAckCallback,
+  ) => void
+  [EVENTS.QUIZZ.TOGGLE_FAVORITE]: (
+    _ids: string[],
+    _ack?: SocketAckCallback,
+  ) => void
+  [EVENTS.QUIZZ.SOFT_DELETE]: (_ids: string[], _ack?: SocketAckCallback) => void
+  [EVENTS.QUIZZ.RESTORE]: (_ids: string[], _ack?: SocketAckCallback) => void
+  [EVENTS.QUIZZ.PERMANENT_DELETE]: (
+    _ids: string[],
+    _ack?: SocketAckCallback,
+  ) => void
+  [EVENTS.QUIZZ.DUPLICATE]: (
+    _id: string,
+    _ack?: SocketAckCallback<{ id: string }>,
+  ) => void
+  [EVENTS.QUIZZ.COMBINE]: (
+    _data: {
+      ids: string[]
+      subject: string
+      folder?: string
+    },
+    _ack?: SocketAckCallback<{ id: string }>,
+  ) => void
 
   // Manager actions (Folders)
-  [EVENTS.MANAGER.CREATE_FOLDER]: (_name: string) => void
-  [EVENTS.MANAGER.DELETE_FOLDER]: (_name: string) => void
-  [EVENTS.MANAGER.RENAME_FOLDER]: (_data: {
-    oldName: string
-    newName: string
-  }) => void
+  [EVENTS.MANAGER.CREATE_FOLDER]: (
+    _name: string,
+    _ack?: SocketAckCallback,
+  ) => void
+  [EVENTS.MANAGER.DELETE_FOLDER]: (
+    _name: string,
+    _ack?: SocketAckCallback,
+  ) => void
+  [EVENTS.MANAGER.RENAME_FOLDER]: (
+    _data: {
+      oldName: string
+      newName: string
+    },
+    _ack?: SocketAckCallback,
+  ) => void
   [EVENTS.MANAGER.START_POLL]: (
     _message: MessageWithoutStatus<{
       kind: LobbyPollKind
@@ -257,7 +293,10 @@ export interface ClientToServerEvents {
   [EVENTS.PLAYER.LOGIN]: (
     _message: MessageWithoutStatus<{ username: string }>,
   ) => void
-  [EVENTS.PLAYER.RECONNECT]: (_message: { gameId: string }) => void
+  [EVENTS.PLAYER.RECONNECT]: (_message: {
+    gameId: string
+    reconnectToken?: string
+  }) => void
   [EVENTS.PLAYER.LEAVE]: (_message: { gameId: string }) => void
   [EVENTS.PLAYER.SUBMIT_SENTENCE]: (
     _message: MessageWithoutStatus<{
@@ -285,8 +324,11 @@ export interface ClientToServerEvents {
   ) => void
 
   // Results actions
-  [EVENTS.RESULTS.GET]: (_id: string) => void
-  [EVENTS.RESULTS.DELETE]: (_id: string) => void
+  [EVENTS.RESULTS.GET]: (
+    _id: string,
+    _ack?: SocketAckCallback<GameResult>,
+  ) => void
+  [EVENTS.RESULTS.DELETE]: (_id: string, _ack?: SocketAckCallback) => void
 
   // Minigame actions
   [EVENTS.MINIGAME.LIST]: (_data?: { includeDevOnly?: boolean }) => void

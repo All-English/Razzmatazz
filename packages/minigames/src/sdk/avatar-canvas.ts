@@ -651,12 +651,7 @@ const drawSpacesuitChestPack = (
   ctx.fillRect(rightX, cy - ph / 2 + pad, tinyW, tinyH)
   ctx.fillRect(rightX + tinyW + pad * 0.4, cy - ph / 2 + pad, tinyW, tinyH)
   ctx.fillStyle = "#64748B"
-  ctx.fillRect(
-    rightX,
-    cy - ph / 2 + pad + tinyH + pad * 0.5,
-    tinyW,
-    tinyH,
-  )
+  ctx.fillRect(rightX, cy - ph / 2 + pad + tinyH + pad * 0.5, tinyW, tinyH)
   ctx.fillStyle = "#FACC15"
   ctx.fillRect(
     rightX + tinyW + pad * 0.4,
@@ -691,7 +686,15 @@ const drawTorso = (
 
   // Soft bottom crescent shade
   ctx.beginPath()
-  ctx.ellipse(cx - tw * 0.08, cy + th * 0.45, tw * 0.72, th * 0.36, 0, 0, Math.PI * 2)
+  ctx.ellipse(
+    cx - tw * 0.08,
+    cy + th * 0.45,
+    tw * 0.72,
+    th * 0.36,
+    0,
+    0,
+    Math.PI * 2,
+  )
   ctx.fillStyle = palette.suitShade
   ctx.fill()
 

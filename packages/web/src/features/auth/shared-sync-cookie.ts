@@ -1,3 +1,5 @@
+import { SYNC_COOKIE_DOMAIN } from "@razzia/web/lib/backend-mode"
+
 export interface SharedSyncCredentials {
   syncCode: string
   pin?: string
@@ -102,14 +104,15 @@ const parseJsonObject = (
   }
 }
 
-const readCookieRawValue = (
+const readCookieRawValues = (
   cookieString: string,
   cookieName: string,
-): string | null => {
+): string[] => {
   if (!cookieString || !cookieName) {
-    return null
+    return []
   }
 
+  const matches: string[] = []
   const entries = cookieString.split(";")
 
   for (const entry of entries) {
@@ -123,23 +126,16 @@ const readCookieRawValue = (
     const name = trimmed.slice(0, eqIndex)
 
     if (name === cookieName) {
-      return trimmed.slice(eqIndex + 1)
+      matches.push(trimmed.slice(eqIndex + 1))
     }
   }
 
-  return null
+  return matches
 }
 
-const readCookieObject = (
-  cookieName: string,
-  cookieIO: CookieIO | null,
+const parseRawCookieObject = (
+  rawValue: string,
 ): Record<string, unknown> | null => {
-  if (!cookieIO) {
-    return null
-  }
-
-  const rawValue = readCookieRawValue(cookieIO.getCookieString(), cookieName)
-
   if (!rawValue) {
     return null
   }
@@ -156,6 +152,34 @@ const readCookieObject = (
   }
 
   return parseJsonObject(rawValue)
+}
+
+const readCookieObject = (
+  cookieName: string,
+  cookieIO: CookieIO | null,
+): Record<string, unknown> | null => {
+  if (!cookieIO) {
+    return null
+  }
+
+  const rawValues = readCookieRawValues(cookieIO.getCookieString(), cookieName)
+  let firstParsedObject: Record<string, unknown> | null = null
+
+  for (const rawValue of rawValues) {
+    const parsed = parseRawCookieObject(rawValue)
+
+    if (!parsed) {
+      continue
+    }
+
+    if (extractCredentials(parsed)) {
+      return parsed
+    }
+
+    firstParsedObject ??= parsed
+  }
+
+  return firstParsedObject
 }
 
 const readStorageObject = (
@@ -232,11 +256,41 @@ const extractCredentials = (
   return pin ? { syncCode, pin } : { syncCode }
 }
 
+export interface ReadSharedSyncOptions {
+  cookieIO?: CookieIO | null
+  cookieDomain?: string
+  hostname?: string
+}
+
+const isCookieIO = (
+  value: CookieIO | ReadSharedSyncOptions | null,
+): value is CookieIO =>
+  value !== null &&
+  typeof (value as Partial<CookieIO>).getCookieString === "function"
+
 export const readSharedSyncCredentials = (
   cookieName: string,
   storage: StorageLike | null = getDefaultStorage(),
-  cookieIO: CookieIO | null = getDefaultCookieIO(),
+  cookieIOOrOptions:
+    CookieIO | ReadSharedSyncOptions | null = getDefaultCookieIO(),
 ): SharedSyncCredentials | null => {
+  let cookieIO: CookieIO | null = null
+  let options: ReadSharedSyncOptions | undefined = undefined
+
+  if (isCookieIO(cookieIOOrOptions)) {
+    cookieIO = cookieIOOrOptions
+  } else if (cookieIOOrOptions !== null) {
+    options = cookieIOOrOptions
+    cookieIO =
+      cookieIOOrOptions.cookieIO === undefined
+        ? getDefaultCookieIO()
+        : cookieIOOrOptions.cookieIO
+  }
+
+  const cookieDomain = options?.cookieDomain ?? SYNC_COOKIE_DOMAIN
+  const hostname =
+    options?.hostname ??
+    (typeof window !== "undefined" ? window.location.hostname : "")
   const cookieObj = readCookieObject(cookieName, cookieIO)
   const cookieCreds = extractCredentials(cookieObj)
 
@@ -252,6 +306,15 @@ export const readSharedSyncCredentials = (
     }
 
     return cookieCreds
+  }
+
+  // When a shared cross-subdomain cookie domain is active, the cookie is the
+  // source of truth so signing out on a sibling subdomain cannot be undone by
+  // stale origin-scoped localStorage.
+  if (cookieIO && shouldUseCookieDomain(cookieDomain, hostname)) {
+    safeRemoveStorageItem(storage, cookieName)
+
+    return null
   }
 
   const storageObj = readStorageObject(cookieName, storage)
@@ -290,6 +353,23 @@ export const writeSharedSyncCredentials = ({
   const serialized = JSON.stringify(nextPayload)
 
   if (cookieIO) {
+    const useDomain = shouldUseCookieDomain(cookieDomain, hostname)
+
+    if (useDomain) {
+      const expireHostOnly = [
+        `${cookieName}=`,
+        "path=/",
+        "SameSite=Lax",
+        "max-age=0",
+      ]
+
+      if (isHttps) {
+        expireHostOnly.push("Secure")
+      }
+
+      cookieIO.setCookieString(expireHostOnly.join("; "))
+    }
+
     const parts = [
       `${cookieName}=${encodeURIComponent(serialized)}`,
       "path=/",
@@ -297,7 +377,7 @@ export const writeSharedSyncCredentials = ({
       `max-age=${MAX_AGE_ONE_YEAR_SEC}`,
     ]
 
-    if (shouldUseCookieDomain(cookieDomain, hostname)) {
+    if (useDomain) {
       parts.push(`domain=${normalizeCookieDomain(cookieDomain)}`)
     }
 

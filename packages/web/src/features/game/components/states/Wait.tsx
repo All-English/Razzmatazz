@@ -24,7 +24,7 @@ const Wait = ({ data: { text, correctSentences } }: Props) => {
   const [pickerOpen, setPickerOpen] = useState(false)
 
   const canCustomizeAvatar =
-    (correctSentences && correctSentences.length > 0) ||
+    Boolean(correctSentences && correctSentences.length > 0) ||
     text === "game:waitingForPlayers" ||
     text === "game:waitingForNextGame"
   const isReady = Boolean(player?.ready)
@@ -61,22 +61,38 @@ const Wait = ({ data: { text, correctSentences } }: Props) => {
   }
 
   useEffect(() => {
-    if (!correctSentences || correctSentences.length === 0) return
+    if (!correctSentences || correctSentences.length <= 1) {
+      return undefined
+    }
+
+    const sentenceCount = correctSentences.length
+    let timeoutId: ReturnType<typeof setTimeout> | null = null
+
+    const showNextSentence = () => {
+      timeoutId = null
+      setCurrentSentenceIndex((prev) => (prev + 1) % sentenceCount)
+      setFadeState("in")
+    }
 
     const interval = setInterval(() => {
       // Start fade out
       setFadeState("out")
 
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId)
+      }
+
       // Wait for fade out animation to complete, then change sentence and fade back in
-      const timeout = setTimeout(() => {
-        setCurrentSentenceIndex((prev) => (prev + 1) % correctSentences.length)
-        setFadeState("in")
-      }, 500) // matches transition duration
+      timeoutId = setTimeout(showNextSentence, 500)
+    }, 4500)
 
-      return () => clearTimeout(timeout)
-    }, 4500) // change every 4.5 seconds
+    return () => {
+      clearInterval(interval)
 
-    return () => clearInterval(interval)
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId)
+      }
+    }
   }, [correctSentences])
 
   return (
@@ -167,6 +183,7 @@ const Wait = ({ data: { text, correctSentences } }: Props) => {
                     <button
                       key={option.id}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => handleVote(option.id)}
                       className={clsx(
                         "flex min-h-12 cursor-pointer items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left text-sm font-bold transition-all active:scale-[0.98]",

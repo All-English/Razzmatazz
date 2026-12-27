@@ -10,7 +10,7 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { type SyntheticEvent, useEffect, useRef, useState } from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 
@@ -30,24 +30,28 @@ export function buildFolderTree(folders: string[]): FolderNode[] {
     let currentLevel = root
     let currentPath = ""
 
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i]
+    for (const part of parts) {
       currentPath = currentPath ? `${currentPath}/${part}` : part
+      const targetPath = currentPath
 
-      let node = currentLevel.find((n) => n.path === currentPath)
+      let node = currentLevel.find((n) => n.path === targetPath)
+
       if (!node) {
         node = {
           name: part,
-          path: currentPath,
+          path: targetPath,
           children: [],
         }
         currentLevel.push(node)
       }
+
       currentLevel = node.children
     }
   }
 
-  folders.forEach((f) => addPath(f))
+  for (const folder of folders) {
+    addPath(folder)
+  }
 
   const sortTree = (nodes: FolderNode[]) => {
     nodes.sort((a, b) =>
@@ -56,14 +60,18 @@ export function buildFolderTree(folders: string[]): FolderNode[] {
         numeric: true,
       }),
     )
-    nodes.forEach((n) => sortTree(n.children))
+
+    for (const node of nodes) {
+      sortTree(node.children)
+    }
   }
 
   sortTree(root)
+
   return root
 }
 
-export type FolderSelection = "all" | "favorites" | "trash" | string
+export type FolderSelection = "all" | "favorites" | "trash" | (string & {})
 
 interface Props {
   selectedFolder: FolderSelection
@@ -134,6 +142,7 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
       }
     }
     document.addEventListener("mousedown", handleOutsideClick)
+
     return () => document.removeEventListener("mousedown", handleOutsideClick)
   }, [])
 
@@ -142,7 +151,9 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
     if (openMenuFolder && menuRef.current) {
       const rect = menuRef.current.getBoundingClientRect()
       const spaceBelow = window.innerHeight - rect.bottom
-      const menuHeight = 130 // approximate height of folder menu (create/rename/delete)
+      // Approximate height of folder menu (create/rename/delete)
+      const menuHeight = 130
+
       if (spaceBelow < menuHeight && rect.top > menuHeight) {
         setFolderMenuPlacement("top")
       } else {
@@ -154,23 +165,27 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
   const validateSegmentName = (segment: string): boolean => {
     if (segment.includes("/")) {
       toast.error(t("manager:sidebar.invalidFolderSlash"))
+
       return false
     }
 
     if (RESERVED_FOLDER_NAMES.has(segment.toLowerCase())) {
       toast.error(t("manager:sidebar.reservedFolderName", { name: segment }))
+
       return false
     }
 
     return true
   }
 
-  const handleCreateFolder = async (e: React.FormEvent) => {
+  const handleCreateFolder = async (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault()
     const name = newFolderName.trim()
+
     if (!name) {
       setNewFolderName("")
       setIsCreating(false)
+
       return
     }
 
@@ -182,6 +197,7 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
       onSelectFolder(name)
       setNewFolderName("")
       setIsCreating(false)
+
       return
     }
 
@@ -201,12 +217,14 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
   }
 
   const handleCreateSubfolder =
-    (parentPath: string) => async (e: React.FormEvent) => {
+    (parentPath: string) => async (e: SyntheticEvent<HTMLFormElement>) => {
       e.preventDefault()
       const name = newSubfolderName.trim()
+
       if (!name) {
         setNewSubfolderName("")
         setCreatingSubfolderOf(null)
+
         return
       }
 
@@ -215,10 +233,12 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
       }
 
       const fullPath = `${parentPath}/${name}`
+
       if (folders.includes(fullPath)) {
         onSelectFolder(fullPath)
         setNewSubfolderName("")
         setCreatingSubfolderOf(null)
+
         return
       }
 
@@ -238,12 +258,14 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
     }
 
   const handleRenameFolder =
-    (oldPath: string) => async (e: React.FormEvent) => {
+    (oldPath: string) => async (e: SyntheticEvent<HTMLFormElement>) => {
       e.preventDefault()
       const newSegmentName = renameValue.trim()
+
       if (!newSegmentName) {
         setEditingFolderName(null)
         setRenameValue("")
+
         return
       }
 
@@ -258,6 +280,7 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
       if (newPath === oldPath) {
         setEditingFolderName(null)
         setRenameValue("")
+
         return
       }
 
@@ -265,11 +288,13 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
         toast.error(
           t("manager:sidebar.folderAlreadyExists", { name: newSegmentName }),
         )
+
         return
       }
 
       const previousFolder = selectedFolder
       let nextSelectedFolder: FolderSelection | null = null
+
       if (selectedFolder === oldPath) {
         nextSelectedFolder = newPath
       } else if (selectedFolder.startsWith(`${oldPath}/`)) {
@@ -289,6 +314,7 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
         if (nextSelectedFolder) {
           onSelectFolder(previousFolder)
         }
+
         toast.error(
           t(err instanceof Error ? err.message : "errors:invalidRequest"),
         )
@@ -301,9 +327,11 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
         t(err instanceof Error ? err.message : "errors:invalidRequest"),
       )
     })
+
     if (selectedFolder === name || selectedFolder.startsWith(`${name}/`)) {
       onSelectFolder("all")
     }
+
     setOpenMenuFolder(null)
   }
 
@@ -360,8 +388,15 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
           </button>
 
           {/* Kebab Options */}
-          <div className="absolute top-1.5 right-2 opacity-0 transition-opacity group-hover:opacity-100">
+          <div
+            className={`absolute top-1.5 right-2 transition-opacity ${
+              openMenuFolder === node.path
+                ? "opacity-100"
+                : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+            }`}
+          >
             <button
+              type="button"
               onClick={() =>
                 setOpenMenuFolder(
                   openMenuFolder === node.path ? null : node.path,
@@ -430,7 +465,7 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
             <input
               ref={subfolderInputRef}
               type="text"
-              placeholder={t("manager:sidebar.newSubfolder") + "..."}
+              placeholder={`${t("manager:sidebar.newSubfolder")}...`}
               value={newSubfolderName}
               onChange={(e) => setNewSubfolderName(e.target.value)}
               onKeyDown={(e) => {
@@ -441,7 +476,9 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
               }}
               onBlur={() => {
                 setTimeout(() => {
-                  if (!newSubfolderName.trim()) setCreatingSubfolderOf(null)
+                  if (!newSubfolderName.trim()) {
+                    setCreatingSubfolderOf(null)
+                  }
                 }, 200)
               }}
               className="focus:border-primary focus:ring-primary w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 outline-none focus:ring-1 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
@@ -520,7 +557,7 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
                 <input
                   ref={createInputRef}
                   type="text"
-                  placeholder={t("manager:sidebar.newFolder") + "..."}
+                  placeholder={`${t("manager:sidebar.newFolder")}...`}
                   value={newFolderName}
                   onChange={(e) => setNewFolderName(e.target.value)}
                   onKeyDown={(e) => {
@@ -531,7 +568,9 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
                   }}
                   onBlur={() => {
                     setTimeout(() => {
-                      if (!newFolderName.trim()) setIsCreating(false)
+                      if (!newFolderName.trim()) {
+                        setIsCreating(false)
+                      }
                     }, 200)
                   }}
                   className="focus:border-primary focus:ring-primary w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 outline-none focus:ring-1 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
@@ -569,9 +608,11 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
 
       {folderToDelete && (
         <AlertDialog
-          open={!!folderToDelete}
+          open={Boolean(folderToDelete)}
           onOpenChange={(open) => {
-            if (!open) setFolderToDelete(null)
+            if (!open) {
+              setFolderToDelete(null)
+            }
           }}
           title={t("manager:sidebar.deleteFolder")}
           description={t("manager:sidebar.deleteFolderConfirm", {

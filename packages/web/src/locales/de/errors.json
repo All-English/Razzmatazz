@@ -1,6 +1,8 @@
 {
   "auth": {
+    "invalidCredentials": "Ungültiger Sync-Code oder ungültige PIN",
     "invalidInviteCode": "Ungültiger Einladungscode",
+    "rateLimited": "Zu viele Versuche. Bitte warte einen Moment und versuche es erneut.",
     "usernameTooLong": "Der Benutzername darf nicht mehr als 20 Zeichen haben",
     "usernameTooShort": "Der Benutzername muss mindestens 1 Zeichen haben"
   },
@@ -14,6 +16,7 @@
     "noPlayersConnected": "Keine Spieler verbunden",
     "notFound": "Spiel nicht gefunden",
     "playerAlreadyConnected": "Spieler bereits verbunden",
+    "roomFull": "Dieser Raum ist voll",
     "roomLocked": "Dieser Raum ist gesperrt. Neue Spieler können derzeit nicht beitreten.",
     "usernameTaken": "Benutzername ist bereits vergeben",
     "invalidRange": "Ungültiger Fragenbereich konfiguriert"
@@ -31,7 +34,10 @@
     "hostOffline": "Der Live-Gameserver ist offline. Bitte warte auf die Wiederverbindung, bevor du ein Spiel startest.",
     "failedToVerifyWorkspace": "Workspace konnte nicht überprüft werden",
     "workspaceAlreadyTaken": "Dieser Sync-Code ist bereits vergeben",
-    "failedToCreateWorkspace": "Workspace konnte nicht erstellt werden"
+    "failedToCreateWorkspace": "Workspace konnte nicht erstellt werden",
+    "failedToCreateFolder": "Ordner konnte nicht erstellt werden",
+    "failedToRenameFolder": "Ordner konnte nicht umbenannt werden",
+    "failedToDeleteFolder": "Ordner konnte nicht gelöscht werden"
   },
   "notFound": {
     "back": "Zurück zur Startseite",
@@ -41,6 +47,11 @@
   "quizz": {
     "answerEmpty": "Eine Antwort darf nicht leer sein",
     "failedToDelete": "Quiz konnte nicht gelöscht werden",
+    "failedToMove": "Quiz konnte nicht verschoben werden",
+    "failedToFavorite": "Favoritenstatus konnte nicht aktualisiert werden",
+    "failedToRestore": "Quiz konnte nicht wiederhergestellt werden",
+    "failedToDuplicate": "Quiz konnte nicht dupliziert werden",
+    "failedToCombine": "Quizze konnten nicht zusammengeführt werden",
     "failedToSave": "Quiz ist unvollständig, stelle sicher, dass alle Fragen einen Titel und mindestens eine richtige Antwort haben",
     "failedToUpdate": "Quiz konnte nicht aktualisiert werden",
     "invalidMediaUrl": "Die Medien-URL muss eine gültige URL sein",
@@ -58,6 +69,9 @@
     "tooFewChunks": "Die Frage muss mindestens 2 gemischte Satzteile enthalten",
     "noSolution": "Mindestens eine richtige Antwort muss ausgewählt werden",
     "invalidSolution": "Die ausgewählte richtige Antwort ist ungültig"
+  },
+  "results": {
+    "notFound": "Spielergebnis nicht gefunden"
   },
   "route": {
     "back": "Zurück zur Startseite",

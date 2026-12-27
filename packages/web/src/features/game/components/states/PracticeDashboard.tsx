@@ -12,9 +12,14 @@ import {
   useEvent,
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
+import { useAudioStore } from "@razzia/web/features/game/stores/audio"
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
 import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import { SFX } from "@razzia/web/features/game/utils/constants"
+import {
+  safeLocalStorageGet,
+  safeLocalStorageSet,
+} from "@razzia/web/lib/storage"
 import clsx from "clsx"
 import { Flag, ListFilter, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -58,7 +63,7 @@ const PracticeDashboard = ({
       : initialMinigameId
 
   const [showProgress, setShowProgress] = useState<boolean>(
-    () => localStorage.getItem("razzia_show_practice_progress") !== "false",
+    () => safeLocalStorageGet("razzia_show_practice_progress") !== "false",
   )
 
   useEffect(() => {
@@ -68,7 +73,7 @@ const PracticeDashboard = ({
     ) {
       lastSyncedShowProgressRef.current = settings.showPracticeProgress
       setShowProgress(settings.showPracticeProgress)
-      localStorage.setItem(
+      safeLocalStorageSet(
         "razzia_show_practice_progress",
         String(settings.showPracticeProgress),
       )
@@ -80,7 +85,7 @@ const PracticeDashboard = ({
 
     lastSyncedShowProgressRef.current = nextVal
     setShowProgress(nextVal)
-    localStorage.setItem("razzia_show_practice_progress", String(nextVal))
+    safeLocalStorageSet("razzia_show_practice_progress", String(nextVal))
     void updateSettings({ showPracticeProgress: nextVal })
   }
 
@@ -88,6 +93,9 @@ const PracticeDashboard = ({
     volume: 0.2,
     interrupt: true,
     loop: true,
+    onload: () => {
+      useAudioStore.getState().syncHowler()
+    },
   })
 
   useEffect(() => {
@@ -99,11 +107,12 @@ const PracticeDashboard = ({
     stopMusicRef.current = stopMusic
   }, [stopMusic])
 
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       stopMusicRef.current()
-    }
-  }, [])
+    },
+    [],
+  )
 
   useEvent(
     EVENTS.MANAGER.PRACTICE_PROGRESS,
@@ -169,6 +178,7 @@ const PracticeDashboard = ({
 
   const handleFinishSession = () => {
     setShowFinishConfirm(false)
+
     if (gameId) {
       socket.emit(EVENTS.MANAGER.END_GAME_EARLY, { gameId })
     }
@@ -187,6 +197,40 @@ const PracticeDashboard = ({
         const isComplete =
           student.total > 0 && student.completed >= student.total
         const isAway = student.connected === false
+
+        const renderStudentStatus = () => {
+          if (showProgress) {
+            return (
+              <div className="h-4 w-full overflow-hidden rounded-full bg-black/30">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    isComplete ? "bg-emerald-500" : "bg-primary"
+                  }`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            )
+          }
+
+          if (isAway) {
+            return (
+              <div className="flex items-center gap-2 text-sm text-amber-300/85 italic">
+                <span className="inline-flex h-2 w-2 rounded-full bg-amber-300" />
+                {t("game:awayBadge", "Away")}
+              </div>
+            )
+          }
+
+          return (
+            <div className="flex items-center gap-2 text-sm text-emerald-400 italic">
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400"></span>
+              </span>
+              {t("game:studentActive", "Active")}
+            </div>
+          )
+        }
 
         return (
           <div
@@ -213,31 +257,7 @@ const PracticeDashboard = ({
               )}
             </div>
 
-            <div className="flex-1">
-              {showProgress ? (
-                <div className="h-4 w-full overflow-hidden rounded-full bg-black/30">
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 ${
-                      isComplete ? "bg-emerald-500" : "bg-primary"
-                    }`}
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-              ) : isAway ? (
-                <div className="flex items-center gap-2 text-sm text-amber-300/85 italic">
-                  <span className="inline-flex h-2 w-2 rounded-full bg-amber-300" />
-                  {t("game:awayBadge", "Away")}
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 text-sm text-emerald-400 italic">
-                  <span className="relative flex h-2 w-2">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400"></span>
-                  </span>
-                  {t("game:studentActive", "Active")}
-                </div>
-              )}
-            </div>
+            <div className="flex-1">{renderStudentStatus()}</div>
 
             {showProgress && (
               <>

@@ -33,7 +33,7 @@
   "quizz": {
     "create": "Créer un quiz",
     "delete": "Supprimer le quiz",
-    "deleteConfirm": "Supprimer \"{{name}}\" ? Cette action est irréversible.",
+    "deleteConfirm": "Déplacer « {{name}} » vers la Corbeille ? Vous pourrez le restaurer dans les 30 jours.",
     "deleted": "Quiz supprimé",
     "import": "Importer un quiz (JSON)",
     "none": "Aucun quiz créé",
@@ -61,6 +61,7 @@
     "export": "Exporter en JSON",
     "combine": "Combiner",
     "combined": "Quiz combinés",
+    "combineDescription": "Combiner les {{count}} quiz sélectionnés en un nouveau quiz.",
     "combineTitle": "Nouveau titre du quiz",
     "selectedCount": "{{count}} sélectionné(s)",
     "noFolder": "Racine (aucun dossier)",
@@ -95,7 +96,9 @@
     "deleteConfirm": "Supprimer le résultat \"{{name}}\" ? Cette action est irréversible.",
     "deleted": "Résultat supprimé",
     "noAnswer": "Sans réponse",
+    "noData": "Aucune donnée de question ou de manche n'a été enregistrée pour cette session.",
     "none": "Aucun résultat pour l'instant, terminez une partie pour voir les rapports",
+    "noneHint": "Terminez une partie pour générer des rapports.",
     "paginationOf": " sur ",
     "stats": {
       "correctAnswers": "Bonnes réponses",
@@ -107,7 +110,8 @@
       "correctIncorrect": "Correct / Incorrect",
       "incorrect": " Incorrect",
       "player": "Joueur",
-      "points": "Points"
+      "points": "Points",
+      "time": "Temps"
     },
     "playerCount": "{{count}} joueur(s)",
     "timeLimitSuffix": "s limite",

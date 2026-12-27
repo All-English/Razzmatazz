@@ -2,6 +2,9 @@
 .pnpm-store
 .git
 .env
+.env.local
+.env.*.local
+.secrets
 config/
 packages/web/dist/
 packages/socket/dist/

@@ -2,6 +2,7 @@ import { QUESTION_TYPES } from "@razzia/common/constants"
 import type { ManagerStatusDataMap } from "@razzia/common/types/game/status"
 import QuestionMedia from "@razzia/web/components/QuestionMedia"
 import AnswerButton from "@razzia/web/features/game/components/AnswerButton"
+import { useAudioStore } from "@razzia/web/features/game/stores/audio"
 import {
   ANSWERS_COLORS,
   ANSWERS_LABELS,
@@ -10,7 +11,7 @@ import {
 import clsx from "clsx"
 import { Check, CheckSquare, CircleDot, X } from "lucide-react"
 import { motion } from "motion/react"
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import useSound from "use-sound"
 
@@ -34,17 +35,34 @@ const Responses = ({
 }: Props) => {
   const { t } = useTranslation()
 
-  const [sfxResults] = useSound(SFX.RESULTS_SOUND, {
+  const [sfxResults, { duration }] = useSound(SFX.RESULTS_SOUND, {
     volume: 0.2,
+    onload: () => {
+      useAudioStore.getState().syncHowler()
+    },
   })
+  const playedKeyRef = useRef<string | null>(null)
+  const responseKey = `${prompt}:${correctCount}:${totalCount}`
 
   useEffect(() => {
-    sfxResults()
-  }, [sfxResults])
+    if (duration === null || playedKeyRef.current === responseKey) {
+      return
+    }
 
-  const incorrectCount = totalCount - correctCount
+    playedKeyRef.current = responseKey
+    useAudioStore.getState().syncHowler()
+    sfxResults()
+  }, [duration, sfxResults, responseKey])
+
+  const incorrectCount = Math.max(0, totalCount - correctCount)
   const correctPct =
-    totalCount > 0 ? Math.round((correctCount / totalCount) * 100) : 0
+    totalCount > 0
+      ? Math.min(
+          100,
+          Math.max(0, Math.round((correctCount / totalCount) * 100)),
+        )
+      : 0
+  const incorrectPct = 100 - correctPct
 
   const isChoice =
     questionType === QUESTION_TYPES.SINGLE ||
@@ -85,7 +103,7 @@ const Responses = ({
             {prompt}
           </h2>
 
-          <QuestionMedia media={media} alt={prompt} />
+          <QuestionMedia media={media} alt={prompt} autoPlay={false} />
 
           {/* Animated A/B/C/D Distribution Bar Chart */}
           <div className="w-full max-w-4xl rounded-3xl border border-white/10 bg-black/35 px-4 pt-6 pb-5 shadow-2xl backdrop-blur-xl sm:px-8">
@@ -206,7 +224,7 @@ const Responses = ({
           {prompt}
         </h2>
 
-        <QuestionMedia media={media} alt={prompt} />
+        <QuestionMedia media={media} alt={prompt} autoPlay={false} />
 
         {/* Correct Sentence Card */}
         <div className="rounded-[2.5rem] border-4 border-emerald-400/50 bg-emerald-500 p-1 shadow-2xl backdrop-blur-xl">
@@ -249,22 +267,28 @@ const Responses = ({
           <div className="flex h-12 w-full overflow-hidden rounded-full border border-white/5 bg-black/40 p-1 shadow-inner">
             {correctCount > 0 && (
               <div
-                className="flex items-center justify-center rounded-l-full bg-emerald-500 text-xl font-black text-white transition-all duration-700 md:text-2xl"
+                className={clsx(
+                  "flex items-center justify-center bg-emerald-500 text-xl font-black text-white transition-all duration-700 md:text-2xl",
+                  incorrectCount === 0 ? "rounded-full" : "rounded-l-full",
+                )}
                 style={{
                   width: `${correctPct}%`,
                   borderRight:
                     incorrectCount > 0 ? "4px solid rgba(0,0,0,0.2)" : "none",
                 }}
               >
-                {correctPct}%
+                {correctPct >= 12 ? `${correctPct}%` : null}
               </div>
             )}
             {incorrectCount > 0 && (
               <div
-                className="flex items-center justify-center rounded-r-full bg-red-500 text-xl font-black text-white transition-all duration-700 md:text-2xl"
-                style={{ width: `${100 - correctPct}%` }}
+                className={clsx(
+                  "flex items-center justify-center bg-red-500 text-xl font-black text-white transition-all duration-700 md:text-2xl",
+                  correctCount === 0 ? "rounded-full" : "rounded-r-full",
+                )}
+                style={{ width: `${incorrectPct}%` }}
               >
-                {100 - correctPct}%
+                {incorrectPct >= 12 ? `${incorrectPct}%` : null}
               </div>
             )}
           </div>

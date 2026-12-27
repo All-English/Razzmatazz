@@ -1,6 +1,8 @@
 {
   "auth": {
+    "invalidCredentials": "동기화 코드 또는 PIN이 올바르지 않습니다",
     "invalidInviteCode": "잘못된 초대 코드입니다",
+    "rateLimited": "시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
     "usernameTooLong": "사용자 이름은 20자를 초과할 수 없습니다",
     "usernameTooShort": "사용자 이름은 1자 이상이어야 합니다"
   },
@@ -14,6 +16,7 @@
     "noPlayersConnected": "연결된 플레이어가 없습니다",
     "notFound": "게임을 찾을 수 없습니다",
     "playerAlreadyConnected": "플레이어가 이미 연결되어 있습니다",
+    "roomFull": "방 인원이 가득 찼습니다",
     "roomLocked": "이 방은 잠겨 있습니다. 현재 새 플레이어는 참여할 수 없습니다.",
     "usernameTaken": "이미 사용 중인 이름입니다",
     "invalidRange": "잘못된 질문 범위 설정입니다"
@@ -31,7 +34,10 @@
     "hostOffline": "라이브 게임 서버가 오프라인입니다. 다시 연결된 후 게임을 호스팅해 주세요.",
     "failedToVerifyWorkspace": "워크스페이스 확인에 실패했습니다",
     "workspaceAlreadyTaken": "이미 사용 중인 동기화 코드입니다",
-    "failedToCreateWorkspace": "워크스페이스 생성에 실패했습니다"
+    "failedToCreateWorkspace": "워크스페이스 생성에 실패했습니다",
+    "failedToCreateFolder": "폴더 생성에 실패했습니다",
+    "failedToRenameFolder": "폴더 이름 변경에 실패했습니다",
+    "failedToDeleteFolder": "폴더 삭제에 실패했습니다"
   },
   "notFound": {
     "back": "홈으로 돌아가기",
@@ -42,6 +48,11 @@
     "duplicateTitle": "동일한 제목의 퀴즈가 이미 존재합니다. 고유한 제목을 사용해 주세요.",
     "chunkEmpty": "청크는 비어 있을 수 없습니다",
     "failedToDelete": "퀴즈 삭제에 실패했습니다",
+    "failedToMove": "퀴즈 이동에 실패했습니다",
+    "failedToFavorite": "즐겨찾기 상태 업데이트에 실패했습니다",
+    "failedToRestore": "퀴즈 복원에 실패했습니다",
+    "failedToDuplicate": "퀴즈 복제에 실패했습니다",
+    "failedToCombine": "퀴즈 합치기에 실패했습니다",
     "failedToSave": "퀴즈가 불완전합니다. 모든 질문에 프롬프트, 청크 및 올바른 문장이 있는지 확인해 주세요",
     "failedToUpdate": "퀴즈 업데이트에 실패했습니다",
     "invalidMediaUrl": "미디어 URL은 유효한 URL이어야 합니다",
@@ -57,6 +68,9 @@
     "tooManyAnswers": "보기는 최대 4개까지 가능합니다",
     "noSolution": "최소 1개 이상의 정답을 선택해야 합니다",
     "invalidSolution": "선택한 정답이 올바르지 않습니다"
+  },
+  "results": {
+    "notFound": "게임 결과를 찾을 수 없습니다"
   },
   "route": {
     "back": "홈으로 돌아가기",

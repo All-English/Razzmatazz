@@ -1,4 +1,6 @@
 import { ConvexError, v } from "convex/values"
+import { internal } from "./_generated/api"
+import type { Doc } from "./_generated/dataModel"
 import type { MutationCtx, QueryCtx } from "./_generated/server"
 import { internalMutation, mutation, query } from "./_generated/server"
 import { authorizeWorkspace } from "./sync"
@@ -10,7 +12,17 @@ const MAX_FOLDERS = 200
 const MAX_RESULTS = 200
 const MAX_BATCH_IDS = 500
 const MAX_PURGE_BATCH = 100
+const DEFAULT_MIGRATE_BATCH = 50
+const MAX_MIGRATE_BATCH = 100
 const MAX_DERIVATION_STEPS = 20_000
+const MAX_QUESTIONS_PER_QUIZ = 200
+const MAX_SUBJECT_LEN = 200
+const MAX_FOLDER_LEN = 200
+const MAX_ID_LEN = 128
+const MAX_DATE_LEN = 64
+const MAX_SETTING_STR_LEN = 128
+const MAX_PLAYER_COUNT = 10_000
+const MAX_TITLE_DISAMBIGUATION_ATTEMPTS = 100
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
 
 const gameModeValidator = v.union(v.literal("versus"), v.literal("practice"))
@@ -73,6 +85,16 @@ type AuthInput = {
   origin?: string
 }
 
+type MigratePhase = "quizzes" | "results"
+
+type MigrateInlineBodiesResult = {
+  phase: MigratePhase
+  scanned: number
+  migrated: number
+  isDone: boolean
+  scheduledNext: boolean
+}
+
 async function requireAuthorizedWorkspace(
   ctx: QueryCtx | MutationCtx,
   args: AuthInput,
@@ -89,8 +111,14 @@ async function requireAuthorizedWorkspace(
 }
 
 function assertJsonSizeWithinLimit(json: string, fieldName: string): void {
+  if (json.length > MAX_JSON_BYTES) {
+    throw new ConvexError({
+      code: "PAYLOAD_TOO_LARGE",
+      message: `${fieldName} exceeds the ${MAX_JSON_BYTES} byte limit`,
+    })
+  }
   const byteLength = new TextEncoder().encode(json).byteLength
-  if (json.length > MAX_JSON_BYTES || byteLength > MAX_JSON_BYTES) {
+  if (byteLength > MAX_JSON_BYTES) {
     throw new ConvexError({
       code: "PAYLOAD_TOO_LARGE",
       message: `${fieldName} exceeds the ${MAX_JSON_BYTES} byte limit`,
@@ -105,6 +133,64 @@ function assertBatchWithinLimit(ids: string[]): void {
       message: `Batch size exceeds maximum of ${MAX_BATCH_IDS} items`,
     })
   }
+}
+
+function dedupeIds(ids: string[]): string[] {
+  assertBatchWithinLimit(ids)
+  return Array.from(new Set(ids))
+}
+
+function validateSubject(raw: string): string {
+  const subject = raw.trim()
+  if (!subject) {
+    throw new ConvexError({
+      code: "INVALID_SUBJECT",
+      message: "errors:quizz.subjectEmpty",
+    })
+  }
+  if (subject.length > MAX_SUBJECT_LEN) {
+    throw new ConvexError({
+      code: "INVALID_SUBJECT",
+      message: `Subject cannot exceed ${MAX_SUBJECT_LEN} characters`,
+    })
+  }
+  return subject
+}
+
+function normalizeFolderPath(raw: string, allowEmpty = false): string {
+  const stripped = raw.trim().replace(/^\/+|\/+$/gu, "")
+  if (!stripped) {
+    if (allowEmpty) {
+      return ""
+    }
+    throw new ConvexError({
+      code: "INVALID_FOLDER",
+      message: "Folder name cannot be empty",
+    })
+  }
+  if (stripped.length > MAX_FOLDER_LEN) {
+    throw new ConvexError({
+      code: "INVALID_FOLDER",
+      message: `Folder path cannot exceed ${MAX_FOLDER_LEN} characters`,
+    })
+  }
+  if (stripped.includes("//")) {
+    throw new ConvexError({
+      code: "INVALID_FOLDER",
+      message: "Folder path cannot contain empty segments",
+    })
+  }
+  const segments = stripped.split("/")
+  for (const segment of segments) {
+    const trimmed = segment.trim()
+    if (!trimmed || trimmed !== segment || trimmed === "." || trimmed === "..") {
+      throw new ConvexError({
+        code: "INVALID_FOLDER",
+        message: "Folder path contains an invalid segment",
+      })
+    }
+  }
+  return stripped
 }
 
 function compareSubjects(a: string, b: string): number {
@@ -124,9 +210,29 @@ function slugifySubject(subject: string): string {
   return slug || "quiz"
 }
 
-function generateQuizId(subject: string): string {
-  const suffix = Math.random().toString(36).slice(2, 10).padEnd(8, "0")
-  return `${slugifySubject(subject)}-${suffix}`
+async function generateUniqueQuizId(
+  ctx: MutationCtx,
+  normalizedCode: string,
+  subject: string,
+): Promise<string> {
+  const prefix = slugifySubject(subject)
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const suffix = crypto.randomUUID().replace(/-/gu, "").slice(0, 12)
+    const candidate = `${prefix}-${suffix}`
+    const existing = await ctx.db
+      .query("razzmatazzQuizzes")
+      .withIndex("by_syncCode_quizId", (q) =>
+        q.eq("syncCode", normalizedCode).eq("quizId", candidate),
+      )
+      .unique()
+    if (!existing) {
+      return candidate
+    }
+  }
+  throw new ConvexError({
+    code: "ID_GENERATION_FAILED",
+    message: "Failed to generate a unique quiz ID",
+  })
 }
 
 function parseQuestionsArray(questionsJson: string): unknown[] {
@@ -145,7 +251,53 @@ function parseQuestionsArray(questionsJson: string): unknown[] {
       message: "questionsJson must serialize an array of questions",
     })
   }
+  if (parsed.length === 0) {
+    throw new ConvexError({
+      code: "INVALID_QUIZ",
+      message: "errors:quizz.noQuestions",
+    })
+  }
+  if (parsed.length > MAX_QUESTIONS_PER_QUIZ) {
+    throw new ConvexError({
+      code: "TOO_MANY_QUESTIONS",
+      message: `Quiz cannot exceed ${MAX_QUESTIONS_PER_QUIZ} questions`,
+    })
+  }
+  for (const item of parsed) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new ConvexError({
+        code: "INVALID_QUIZ",
+        message: "Each question must be a valid object",
+      })
+    }
+    const prompt = (item as { prompt?: unknown }).prompt
+    if (typeof prompt !== "string" || !prompt.trim()) {
+      throw new ConvexError({
+        code: "INVALID_QUIZ",
+        message: "errors:quizz.promptEmpty",
+      })
+    }
+  }
   return parsed
+}
+
+function validateResultJson(resultJson: string): void {
+  assertJsonSizeWithinLimit(resultJson, "resultJson")
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(resultJson)
+  } catch {
+    throw new ConvexError({
+      code: "INVALID_JSON",
+      message: "resultJson must be valid JSON",
+    })
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new ConvexError({
+      code: "INVALID_JSON",
+      message: "resultJson must serialize a JSON object",
+    })
+  }
 }
 
 const isPunctuationOrSymbol = (char: string): boolean =>
@@ -196,66 +348,231 @@ function isDerivationSuccessful(sentence: string, chunks: string[]): boolean {
 
   const allowedPunctuation = getChunksPunctuation(chunks)
   const target = normalizeForComparison(sentence, allowedPunctuation)
+  if (target.length === 0) {
+    return false
+  }
+
+  const normalizedChunks = chunks.map((chunk) =>
+    normalizeForComparison(chunk, allowedPunctuation),
+  )
+  const totalNormalizedLength = normalizedChunks.reduce(
+    (sum, part) => sum + part.length,
+    0,
+  )
+  if (totalNormalizedLength !== target.length) {
+    return false
+  }
+
+  const used = new Array<boolean>(chunks.length).fill(false)
+  const failedStates = new Set<string>()
+  let usedCount = 0
   let steps = 0
 
-  function dfs(currentJoined: string, remaining: string[]): boolean {
+  function makeStateKey(offset: number): string {
+    const remaining: string[] = []
+    for (let i = 0; i < normalizedChunks.length; i += 1) {
+      if (!used[i]) {
+        remaining.push(normalizedChunks[i])
+      }
+    }
+    remaining.sort()
+    return `${offset}|${remaining.join("\u0000")}`
+  }
+
+  function dfs(offset: number): boolean {
     steps += 1
     if (steps > MAX_DERIVATION_STEPS) {
       return false
     }
-    const currentNormalized = normalizeForComparison(
-      currentJoined,
-      allowedPunctuation,
-    )
-    if (!target.startsWith(currentNormalized)) {
+    if (usedCount === chunks.length) {
+      return offset === target.length
+    }
+    const stateKey = makeStateKey(offset)
+    if (failedStates.has(stateKey)) {
       return false
     }
-    if (remaining.length === 0) {
-      return currentNormalized === target
-    }
-    for (let i = 0; i < remaining.length; i += 1) {
-      const nextRemaining = remaining.filter((_, idx) => idx !== i)
-      if (dfs(currentJoined + remaining[i], nextRemaining)) {
+    const seenAtDepth = new Set<string>()
+    for (let i = 0; i < chunks.length; i += 1) {
+      if (used[i]) {
+        continue
+      }
+      const normChunk = normalizedChunks[i]
+      if (seenAtDepth.has(normChunk)) {
+        continue
+      }
+      seenAtDepth.add(normChunk)
+      if (!target.startsWith(normChunk, offset)) {
+        continue
+      }
+      used[i] = true
+      usedCount += 1
+      if (dfs(offset + normChunk.length)) {
         return true
       }
+      usedCount -= 1
+      used[i] = false
+      if (steps > MAX_DERIVATION_STEPS) {
+        return false
+      }
     }
+    failedStates.add(stateKey)
     return false
   }
 
-  return dfs("", chunks)
+  return dfs(0)
 }
 
 function computeHasMismatch(questions: unknown[]): boolean {
   return questions.some((item) => {
-    if (!item || typeof item !== "object") {
-      return false
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      return true
     }
     const q = item as {
       type?: unknown
       correctSentence?: unknown
       scrambledChunks?: unknown
     }
-    if (q.type !== undefined && q.type !== "sentence") {
+    if (q.type === "single" || q.type === "multi") {
       return false
+    }
+    if (q.type !== undefined && q.type !== "sentence") {
+      return true
     }
     if (
       typeof q.correctSentence !== "string" ||
       !Array.isArray(q.scrambledChunks)
     ) {
-      return false
+      return true
     }
     const sentence = q.correctSentence.trim()
-    if (!sentence) {
-      return false
+    if (!sentence || q.scrambledChunks.length === 0) {
+      return true
     }
     const chunks = q.scrambledChunks.filter(
-      (chunk): chunk is string => typeof chunk === "string",
+      (chunk): chunk is string =>
+        typeof chunk === "string" && chunk.trim().length > 0,
     )
     if (chunks.length !== q.scrambledChunks.length) {
       return true
     }
     return !isDerivationSuccessful(q.correctSentence, chunks)
   })
+}
+
+async function readQuizQuestionsJson(
+  ctx: QueryCtx | MutationCtx,
+  normalizedCode: string,
+  quizDoc: Doc<"razzmatazzQuizzes">,
+): Promise<string> {
+  const body = await ctx.db
+    .query("razzmatazzQuizBodies")
+    .withIndex("by_syncCode_quizId", (q) =>
+      q.eq("syncCode", normalizedCode).eq("quizId", quizDoc.quizId),
+    )
+    .unique()
+  if (body) {
+    return body.questionsJson
+  }
+  return quizDoc.questionsJson ?? "[]"
+}
+
+async function upsertQuizBody(
+  ctx: MutationCtx,
+  normalizedCode: string,
+  quizId: string,
+  questionsJson: string,
+  updatedAt: number,
+): Promise<void> {
+  const existing = await ctx.db
+    .query("razzmatazzQuizBodies")
+    .withIndex("by_syncCode_quizId", (q) =>
+      q.eq("syncCode", normalizedCode).eq("quizId", quizId),
+    )
+    .unique()
+  if (existing) {
+    await ctx.db.patch(existing._id, { questionsJson, updatedAt })
+  } else {
+    await ctx.db.insert("razzmatazzQuizBodies", {
+      syncCode: normalizedCode,
+      quizId,
+      questionsJson,
+      updatedAt,
+    })
+  }
+}
+
+async function deleteQuizBody(
+  ctx: MutationCtx,
+  normalizedCode: string,
+  quizId: string,
+): Promise<void> {
+  const body = await ctx.db
+    .query("razzmatazzQuizBodies")
+    .withIndex("by_syncCode_quizId", (q) =>
+      q.eq("syncCode", normalizedCode).eq("quizId", quizId),
+    )
+    .unique()
+  if (body) {
+    await ctx.db.delete(body._id)
+  }
+}
+
+async function readResultJson(
+  ctx: QueryCtx | MutationCtx,
+  normalizedCode: string,
+  resultDoc: Doc<"razzmatazzResults">,
+): Promise<string> {
+  const body = await ctx.db
+    .query("razzmatazzResultBodies")
+    .withIndex("by_syncCode_resultId", (q) =>
+      q.eq("syncCode", normalizedCode).eq("resultId", resultDoc.resultId),
+    )
+    .unique()
+  if (body) {
+    return body.resultJson
+  }
+  return resultDoc.resultJson ?? "{}"
+}
+
+async function upsertResultBody(
+  ctx: MutationCtx,
+  normalizedCode: string,
+  resultId: string,
+  resultJson: string,
+  playedAt: number,
+): Promise<void> {
+  const existing = await ctx.db
+    .query("razzmatazzResultBodies")
+    .withIndex("by_syncCode_resultId", (q) =>
+      q.eq("syncCode", normalizedCode).eq("resultId", resultId),
+    )
+    .unique()
+  if (existing) {
+    await ctx.db.patch(existing._id, { resultJson, playedAt })
+  } else {
+    await ctx.db.insert("razzmatazzResultBodies", {
+      syncCode: normalizedCode,
+      resultId,
+      resultJson,
+      playedAt,
+    })
+  }
+}
+
+async function deleteResultBody(
+  ctx: MutationCtx,
+  normalizedCode: string,
+  resultId: string,
+): Promise<void> {
+  const body = await ctx.db
+    .query("razzmatazzResultBodies")
+    .withIndex("by_syncCode_resultId", (q) =>
+      q.eq("syncCode", normalizedCode).eq("resultId", resultId),
+    )
+    .unique()
+  if (body) {
+    await ctx.db.delete(body._id)
+  }
 }
 
 async function hasActiveTitleConflict(
@@ -266,11 +583,14 @@ async function hasActiveTitleConflict(
 ): Promise<boolean> {
   const matches = await ctx.db
     .query("razzmatazzQuizzes")
-    .withIndex("by_syncCode_subjectLower", (q) =>
-      q.eq("syncCode", normalizedCode).eq("subjectLower", subjectLower),
+    .withIndex("by_syncCode_isDeleted_subjectLower", (q) =>
+      q
+        .eq("syncCode", normalizedCode)
+        .eq("isDeleted", false)
+        .eq("subjectLower", subjectLower),
     )
-    .take(50)
-  return matches.some((doc) => !doc.isDeleted && doc.quizId !== excludeQuizId)
+    .take(10)
+  return matches.some((doc) => doc.quizId !== excludeQuizId)
 }
 
 async function hasAnyTitleConflict(
@@ -293,6 +613,7 @@ function matchesFolderOrChild(path: string, target: string): boolean {
 
 function normalizeOptionalStringSetting(
   value: string | null | undefined,
+  fieldName: string,
 ): { provided: false } | { provided: true; value: string | undefined } {
   if (value === undefined) {
     return { provided: false }
@@ -301,6 +622,12 @@ function normalizeOptionalStringSetting(
     return { provided: true, value: undefined }
   }
   const trimmed = value.trim()
+  if (trimmed.length > MAX_SETTING_STR_LEN) {
+    throw new ConvexError({
+      code: "INVALID_SETTING",
+      message: `${fieldName} cannot exceed ${MAX_SETTING_STR_LEN} characters`,
+    })
+  }
   return { provided: true, value: trimmed.length > 0 ? trimmed : undefined }
 }
 
@@ -449,7 +776,11 @@ export const getDashboard = query({
 })
 
 export const getQuiz = query({
-  args: { ...workspaceAuthArgs, id: v.string() },
+  args: {
+    ...workspaceAuthArgs,
+    id: v.string(),
+    includeDeleted: v.optional(v.boolean()),
+  },
   returns: v.union(
     v.object({
       id: v.string(),
@@ -470,13 +801,14 @@ export const getQuiz = query({
       )
       .unique()
 
-    if (!doc) {
+    if (!doc || (doc.isDeleted && !args.includeDeleted)) {
       return null
     }
+    const questionsJson = await readQuizQuestionsJson(ctx, normalizedCode, doc)
     return {
       id: doc.quizId,
       subject: doc.subject,
-      questionsJson: doc.questionsJson,
+      questionsJson,
       folder: doc.folder,
       favorite: doc.favorite,
       updatedAt: doc.updatedAt,
@@ -499,7 +831,8 @@ export const getResult = query({
     if (!doc) {
       return null
     }
-    return { resultJson: doc.resultJson }
+    const resultJson = await readResultJson(ctx, normalizedCode, doc)
+    return { resultJson }
   },
 })
 
@@ -516,13 +849,10 @@ export const createQuiz = mutation({
   returns: v.object({ id: v.string() }),
   handler: async (ctx, args) => {
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
-    const subject = args.subject.trim()
-    if (!subject) {
-      throw new ConvexError({
-        code: "INVALID_SUBJECT",
-        message: "errors:quizz.subjectEmpty",
-      })
-    }
+    const subject = validateSubject(args.subject)
+    const folder =
+      args.folder !== undefined ? normalizeFolderPath(args.folder, true) : ""
+
     assertJsonSizeWithinLimit(args.questionsJson, "questionsJson")
     const questions = parseQuestionsArray(args.questionsJson)
 
@@ -534,22 +864,22 @@ export const createQuiz = mutation({
       })
     }
 
-    const id = generateQuizId(subject)
+    const id = await generateUniqueQuizId(ctx, normalizedCode, subject)
     const now = Date.now()
     await ctx.db.insert("razzmatazzQuizzes", {
       syncCode: normalizedCode,
       quizId: id,
       subject,
       subjectLower,
-      questionsJson: args.questionsJson,
-      questionCount: args.questionCount ?? questions.length,
-      hasMismatch: args.hasMismatch ?? computeHasMismatch(questions),
-      folder: args.folder ?? "",
+      questionCount: questions.length,
+      hasMismatch: computeHasMismatch(questions),
+      folder,
       favorite: args.favorite ?? false,
       updatedAt: now,
       isDeleted: false,
       deletedAt: null,
     })
+    await upsertQuizBody(ctx, normalizedCode, id, args.questionsJson, now)
 
     return { id }
   },
@@ -569,13 +899,12 @@ export const updateQuiz = mutation({
   returns: v.object({ id: v.string() }),
   handler: async (ctx, args) => {
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
-    const subject = args.subject.trim()
-    if (!subject) {
-      throw new ConvexError({
-        code: "INVALID_SUBJECT",
-        message: "errors:quizz.subjectEmpty",
-      })
-    }
+    const subject = validateSubject(args.subject)
+    const folder =
+      args.folder !== undefined
+        ? normalizeFolderPath(args.folder, true)
+        : undefined
+
     assertJsonSizeWithinLimit(args.questionsJson, "questionsJson")
     const questions = parseQuestionsArray(args.questionsJson)
 
@@ -586,7 +915,7 @@ export const updateQuiz = mutation({
       )
       .unique()
 
-    if (!existing) {
+    if (!existing || existing.isDeleted) {
       throw new ConvexError({
         code: "NOT_FOUND",
         message: `Quiz "${args.id}" not found`,
@@ -603,16 +932,18 @@ export const updateQuiz = mutation({
       })
     }
 
+    const now = Date.now()
     await ctx.db.patch(existing._id, {
       subject,
       subjectLower,
-      questionsJson: args.questionsJson,
-      questionCount: args.questionCount ?? questions.length,
-      hasMismatch: args.hasMismatch ?? computeHasMismatch(questions),
-      ...(args.folder !== undefined ? { folder: args.folder } : {}),
+      questionsJson: undefined,
+      questionCount: questions.length,
+      hasMismatch: computeHasMismatch(questions),
+      ...(folder !== undefined ? { folder } : {}),
       ...(args.favorite !== undefined ? { favorite: args.favorite } : {}),
-      updatedAt: Date.now(),
+      updatedAt: now,
     })
+    await upsertQuizBody(ctx, normalizedCode, args.id, args.questionsJson, now)
 
     return { id: args.id }
   },
@@ -627,21 +958,22 @@ export const moveQuizzes = mutation({
   returns: v.object({ updatedCount: v.number() }),
   handler: async (ctx, args) => {
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
-    assertBatchWithinLimit(args.ids)
+    const ids = dedupeIds(args.ids)
+    const folder = normalizeFolderPath(args.folder, true)
     const now = Date.now()
     let updatedCount = 0
 
-    for (const quizId of args.ids) {
+    for (const quizId of ids) {
       const doc = await ctx.db
         .query("razzmatazzQuizzes")
         .withIndex("by_syncCode_quizId", (q) =>
           q.eq("syncCode", normalizedCode).eq("quizId", quizId),
         )
         .unique()
-      if (!doc) {
+      if (!doc || doc.isDeleted) {
         continue
       }
-      await ctx.db.patch(doc._id, { folder: args.folder, updatedAt: now })
+      await ctx.db.patch(doc._id, { folder, updatedAt: now })
       updatedCount += 1
     }
 
@@ -657,18 +989,18 @@ export const toggleFavorite = mutation({
   returns: v.object({ updatedCount: v.number() }),
   handler: async (ctx, args) => {
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
-    assertBatchWithinLimit(args.ids)
+    const ids = dedupeIds(args.ids)
     const now = Date.now()
     let updatedCount = 0
 
-    for (const quizId of args.ids) {
+    for (const quizId of ids) {
       const doc = await ctx.db
         .query("razzmatazzQuizzes")
         .withIndex("by_syncCode_quizId", (q) =>
           q.eq("syncCode", normalizedCode).eq("quizId", quizId),
         )
         .unique()
-      if (!doc) {
+      if (!doc || doc.isDeleted) {
         continue
       }
       await ctx.db.patch(doc._id, { favorite: !doc.favorite, updatedAt: now })
@@ -687,18 +1019,18 @@ export const softDeleteQuizzes = mutation({
   returns: v.object({ updatedCount: v.number() }),
   handler: async (ctx, args) => {
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
-    assertBatchWithinLimit(args.ids)
+    const ids = dedupeIds(args.ids)
     const now = Date.now()
     let updatedCount = 0
 
-    for (const quizId of args.ids) {
+    for (const quizId of ids) {
       const doc = await ctx.db
         .query("razzmatazzQuizzes")
         .withIndex("by_syncCode_quizId", (q) =>
           q.eq("syncCode", normalizedCode).eq("quizId", quizId),
         )
         .unique()
-      if (!doc) {
+      if (!doc || doc.isDeleted) {
         continue
       }
       await ctx.db.patch(doc._id, {
@@ -721,23 +1053,65 @@ export const restoreQuizzes = mutation({
   returns: v.object({ updatedCount: v.number() }),
   handler: async (ctx, args) => {
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
-    assertBatchWithinLimit(args.ids)
+    const ids = dedupeIds(args.ids)
     const now = Date.now()
     let updatedCount = 0
 
-    for (const quizId of args.ids) {
+    for (const quizId of ids) {
       const doc = await ctx.db
         .query("razzmatazzQuizzes")
         .withIndex("by_syncCode_quizId", (q) =>
           q.eq("syncCode", normalizedCode).eq("quizId", quizId),
         )
         .unique()
-      if (!doc) {
+      if (!doc || !doc.isDeleted) {
         continue
       }
+
+      let restoredSubject = doc.subject
+      let restoredSubjectLower = doc.subjectLower
+      if (
+        await hasActiveTitleConflict(
+          ctx,
+          normalizedCode,
+          restoredSubjectLower,
+          doc.quizId,
+        )
+      ) {
+        const baseSubject = doc.subject.trim() || "Untitled"
+        let resolved: string | null = null
+        for (
+          let attempt = 1;
+          attempt <= MAX_TITLE_DISAMBIGUATION_ATTEMPTS;
+          attempt += 1
+        ) {
+          const suffix = attempt === 1 ? " (Restored)" : ` (Restored ${attempt})`
+          const candidate = `${baseSubject.slice(0, MAX_SUBJECT_LEN - suffix.length)}${suffix}`
+          if (
+            !(await hasActiveTitleConflict(
+              ctx,
+              normalizedCode,
+              candidate.toLowerCase(),
+              doc.quizId,
+            ))
+          ) {
+            resolved = candidate
+            break
+          }
+        }
+        if (resolved === null) {
+          const fallbackSuffix = ` (${crypto.randomUUID().slice(0, 6)})`
+          resolved = `${baseSubject.slice(0, MAX_SUBJECT_LEN - fallbackSuffix.length)}${fallbackSuffix}`
+        }
+        restoredSubject = resolved
+        restoredSubjectLower = resolved.toLowerCase()
+      }
+
       await ctx.db.patch(doc._id, {
         isDeleted: false,
         deletedAt: null,
+        subject: restoredSubject,
+        subjectLower: restoredSubjectLower,
         updatedAt: now,
       })
       updatedCount += 1
@@ -755,10 +1129,10 @@ export const permanentDeleteQuizzes = mutation({
   returns: v.object({ deletedCount: v.number() }),
   handler: async (ctx, args) => {
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
-    assertBatchWithinLimit(args.ids)
+    const ids = dedupeIds(args.ids)
     let deletedCount = 0
 
-    for (const quizId of args.ids) {
+    for (const quizId of ids) {
       const doc = await ctx.db
         .query("razzmatazzQuizzes")
         .withIndex("by_syncCode_quizId", (q) =>
@@ -768,6 +1142,7 @@ export const permanentDeleteQuizzes = mutation({
       if (!doc) {
         continue
       }
+      await deleteQuizBody(ctx, normalizedCode, doc.quizId)
       await ctx.db.delete(doc._id)
       deletedCount += 1
     }
@@ -791,31 +1166,53 @@ export const duplicateQuiz = mutation({
       )
       .unique()
 
-    if (!source) {
+    if (!source || source.isDeleted) {
       throw new ConvexError({
         code: "NOT_FOUND",
         message: `Quiz "${args.id}" not found`,
       })
     }
 
+    const sourceQuestionsJson = await readQuizQuestionsJson(
+      ctx,
+      normalizedCode,
+      source,
+    )
     const baseSubject = source.subject.trim() || "Untitled"
-    let candidate = `Copy of ${baseSubject}`
-    let count = 1
-    while (
-      await hasAnyTitleConflict(ctx, normalizedCode, candidate.toLowerCase())
-    ) {
-      candidate = `Copy of ${baseSubject} (${count})`
+    const prefix = "Copy of "
+    let candidate = `${prefix}${baseSubject}`.slice(0, MAX_SUBJECT_LEN)
+    let foundAvailable = !(await hasAnyTitleConflict(
+      ctx,
+      normalizedCode,
+      candidate.toLowerCase(),
+    ))
+
+    for (
+      let count = 1;
+      !foundAvailable && count <= MAX_TITLE_DISAMBIGUATION_ATTEMPTS;
       count += 1
+    ) {
+      const suffix = ` (${count})`
+      candidate = `${prefix}${baseSubject.slice(0, Math.max(1, MAX_SUBJECT_LEN - prefix.length - suffix.length))}${suffix}`
+      foundAvailable = !(await hasAnyTitleConflict(
+        ctx,
+        normalizedCode,
+        candidate.toLowerCase(),
+      ))
     }
 
-    const newId = generateQuizId(candidate)
+    if (!foundAvailable) {
+      const suffix = ` (${crypto.randomUUID().slice(0, 6)})`
+      candidate = `${prefix}${baseSubject.slice(0, Math.max(1, MAX_SUBJECT_LEN - prefix.length - suffix.length))}${suffix}`
+    }
+
+    const newId = await generateUniqueQuizId(ctx, normalizedCode, candidate)
     const now = Date.now()
     await ctx.db.insert("razzmatazzQuizzes", {
       syncCode: normalizedCode,
       quizId: newId,
       subject: candidate,
       subjectLower: candidate.toLowerCase(),
-      questionsJson: source.questionsJson,
       questionCount: source.questionCount,
       hasMismatch: source.hasMismatch,
       folder: source.folder,
@@ -824,6 +1221,7 @@ export const duplicateQuiz = mutation({
       isDeleted: false,
       deletedAt: null,
     })
+    await upsertQuizBody(ctx, normalizedCode, newId, sourceQuestionsJson, now)
 
     return { id: newId }
   },
@@ -839,18 +1237,9 @@ export const combineQuizzes = mutation({
   returns: v.object({ id: v.string() }),
   handler: async (ctx, args) => {
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
-    assertBatchWithinLimit(args.ids)
+    const ids = dedupeIds(args.ids)
+    const subject = validateSubject(args.subject)
 
-    const subject = args.subject.trim()
-    if (!subject) {
-      throw new ConvexError({
-        code: "INVALID_SUBJECT",
-        message: "errors:quizz.subjectEmpty",
-      })
-    }
-
-    // Check active titles only (quizId includes a random suffix, so trashed
-    // items never collide on id).
     const subjectLower = subject.toLowerCase()
     if (await hasActiveTitleConflict(ctx, normalizedCode, subjectLower)) {
       throw new ConvexError({
@@ -862,17 +1251,22 @@ export const combineQuizzes = mutation({
     const combinedQuestions: unknown[] = []
     const sourceFolders: string[] = []
 
-    for (const quizId of args.ids) {
+    for (const quizId of ids) {
       const doc = await ctx.db
         .query("razzmatazzQuizzes")
         .withIndex("by_syncCode_quizId", (q) =>
           q.eq("syncCode", normalizedCode).eq("quizId", quizId),
         )
         .unique()
-      if (!doc) {
+      if (!doc || doc.isDeleted) {
         continue
       }
-      const parsed = parseQuestionsArray(doc.questionsJson)
+      const rawQuestionsJson = await readQuizQuestionsJson(
+        ctx,
+        normalizedCode,
+        doc,
+      )
+      const parsed = parseQuestionsArray(rawQuestionsJson)
       combinedQuestions.push(...parsed)
       sourceFolders.push(doc.folder)
     }
@@ -883,11 +1277,24 @@ export const combineQuizzes = mutation({
         message: "No matching quizzes found to combine",
       })
     }
+    if (combinedQuestions.length === 0) {
+      throw new ConvexError({
+        code: "INVALID_QUIZ",
+        message: "errors:quizz.noQuestions",
+      })
+    }
+    if (combinedQuestions.length > MAX_QUESTIONS_PER_QUIZ) {
+      throw new ConvexError({
+        code: "TOO_MANY_QUESTIONS",
+        message: `Combined quiz cannot exceed ${MAX_QUESTIONS_PER_QUIZ} questions`,
+      })
+    }
 
     const questionsJson = JSON.stringify(combinedQuestions)
     assertJsonSizeWithinLimit(questionsJson, "questionsJson")
 
-    let targetFolder = args.folder ?? ""
+    let targetFolder =
+      args.folder !== undefined ? normalizeFolderPath(args.folder, true) : ""
     if (args.folder === undefined) {
       const firstFolder = sourceFolders[0]
       if (sourceFolders.every((folder) => folder === firstFolder)) {
@@ -895,14 +1302,13 @@ export const combineQuizzes = mutation({
       }
     }
 
-    const newId = generateQuizId(subject)
+    const newId = await generateUniqueQuizId(ctx, normalizedCode, subject)
     const now = Date.now()
     await ctx.db.insert("razzmatazzQuizzes", {
       syncCode: normalizedCode,
       quizId: newId,
       subject,
       subjectLower,
-      questionsJson,
       questionCount: combinedQuestions.length,
       hasMismatch: computeHasMismatch(combinedQuestions),
       folder: targetFolder,
@@ -911,6 +1317,7 @@ export const combineQuizzes = mutation({
       isDeleted: false,
       deletedAt: null,
     })
+    await upsertQuizBody(ctx, normalizedCode, newId, questionsJson, now)
 
     return { id: newId }
   },
@@ -924,13 +1331,7 @@ export const createFolder = mutation({
   returns: v.object({ created: v.boolean(), path: v.string() }),
   handler: async (ctx, args) => {
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
-    const path = args.name.trim()
-    if (!path) {
-      throw new ConvexError({
-        code: "INVALID_FOLDER",
-        message: "Folder name cannot be empty",
-      })
-    }
+    const path = normalizeFolderPath(args.name)
 
     const existing = await ctx.db
       .query("razzmatazzFolders")
@@ -965,16 +1366,17 @@ export const renameFolder = mutation({
   }),
   handler: async (ctx, args) => {
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
-    const oldName = args.oldName.trim()
-    const newName = args.newName.trim()
-    if (!oldName || !newName) {
-      throw new ConvexError({
-        code: "INVALID_FOLDER",
-        message: "Folder names cannot be empty",
-      })
-    }
+    const oldName = normalizeFolderPath(args.oldName)
+    const newName = normalizeFolderPath(args.newName)
+
     if (oldName === newName) {
       return { renamedFolders: 0, updatedQuizzes: 0 }
+    }
+    if (matchesFolderOrChild(newName, oldName)) {
+      throw new ConvexError({
+        code: "INVALID_FOLDER",
+        message: "Cannot rename a folder into itself or a subfolder",
+      })
     }
 
     const now = Date.now()
@@ -994,7 +1396,14 @@ export const renameFolder = mutation({
         doc.path === oldName
           ? newName
           : `${newName}${doc.path.slice(oldName.length)}`
-      if (existingPaths.has(nextPath) && nextPath !== doc.path) {
+      if (nextPath.length > MAX_FOLDER_LEN) {
+        throw new ConvexError({
+          code: "INVALID_FOLDER",
+          message: `Renamed folder path cannot exceed ${MAX_FOLDER_LEN} characters`,
+        })
+      }
+      existingPaths.delete(doc.path)
+      if (existingPaths.has(nextPath)) {
         await ctx.db.delete(doc._id)
       } else {
         await ctx.db.patch(doc._id, { path: nextPath, updatedAt: now })
@@ -1003,23 +1412,19 @@ export const renameFolder = mutation({
       renamedFolders += 1
     }
 
-    const [activeQuizzes, trashedQuizzes] = await Promise.all([
-      ctx.db
-        .query("razzmatazzQuizzes")
-        .withIndex("by_syncCode_isDeleted", (q) =>
-          q.eq("syncCode", normalizedCode).eq("isDeleted", false),
-        )
-        .take(MAX_ACTIVE_QUIZZES),
-      ctx.db
-        .query("razzmatazzQuizzes")
-        .withIndex("by_syncCode_isDeleted", (q) =>
-          q.eq("syncCode", normalizedCode).eq("isDeleted", true),
-        )
-        .take(MAX_TRASH_QUIZZES),
-    ])
+    const folderPrefixEnd = `${oldName}\uffff`
+    const candidateQuizzes = await ctx.db
+      .query("razzmatazzQuizzes")
+      .withIndex("by_syncCode_folder", (q) =>
+        q
+          .eq("syncCode", normalizedCode)
+          .gte("folder", oldName)
+          .lte("folder", folderPrefixEnd),
+      )
+      .take(MAX_ACTIVE_QUIZZES + MAX_TRASH_QUIZZES)
 
     let updatedQuizzes = 0
-    for (const doc of [...activeQuizzes, ...trashedQuizzes]) {
+    for (const doc of candidateQuizzes) {
       if (!matchesFolderOrChild(doc.folder, oldName)) {
         continue
       }
@@ -1046,13 +1451,7 @@ export const deleteFolder = mutation({
   }),
   handler: async (ctx, args) => {
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
-    const name = args.name.trim()
-    if (!name) {
-      throw new ConvexError({
-        code: "INVALID_FOLDER",
-        message: "Folder name cannot be empty",
-      })
-    }
+    const name = normalizeFolderPath(args.name)
 
     const now = Date.now()
     const folderDocs = await ctx.db
@@ -1069,40 +1468,33 @@ export const deleteFolder = mutation({
       deletedFolders += 1
     }
 
-    const [activeQuizzes, trashedQuizzesDocs] = await Promise.all([
-      ctx.db
-        .query("razzmatazzQuizzes")
-        .withIndex("by_syncCode_isDeleted", (q) =>
-          q.eq("syncCode", normalizedCode).eq("isDeleted", false),
-        )
-        .take(MAX_ACTIVE_QUIZZES),
-      ctx.db
-        .query("razzmatazzQuizzes")
-        .withIndex("by_syncCode_isDeleted", (q) =>
-          q.eq("syncCode", normalizedCode).eq("isDeleted", true),
-        )
-        .take(MAX_TRASH_QUIZZES),
-    ])
+    const folderPrefixEnd = `${name}\uffff`
+    const candidateQuizzes = await ctx.db
+      .query("razzmatazzQuizzes")
+      .withIndex("by_syncCode_folder", (q) =>
+        q
+          .eq("syncCode", normalizedCode)
+          .gte("folder", name)
+          .lte("folder", folderPrefixEnd),
+      )
+      .take(MAX_ACTIVE_QUIZZES + MAX_TRASH_QUIZZES)
 
     let trashedQuizzes = 0
-    for (const doc of activeQuizzes) {
+    for (const doc of candidateQuizzes) {
       if (!matchesFolderOrChild(doc.folder, name)) {
         continue
       }
-      await ctx.db.patch(doc._id, {
-        isDeleted: true,
-        deletedAt: now,
-        folder: "",
-        updatedAt: now,
-      })
-      trashedQuizzes += 1
-    }
-
-    for (const doc of trashedQuizzesDocs) {
-      if (!matchesFolderOrChild(doc.folder, name)) {
-        continue
+      if (!doc.isDeleted) {
+        await ctx.db.patch(doc._id, {
+          isDeleted: true,
+          deletedAt: now,
+          folder: "",
+          updatedAt: now,
+        })
+        trashedQuizzes += 1
+      } else {
+        await ctx.db.patch(doc._id, { folder: "", updatedAt: now })
       }
-      await ctx.db.patch(doc._id, { folder: "", updatedAt: now })
     }
 
     return { deletedFolders, trashedQuizzes }
@@ -1124,36 +1516,82 @@ export const saveResult = mutation({
   returns: v.object({ id: v.string() }),
   handler: async (ctx, args) => {
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
-    assertJsonSizeWithinLimit(args.resultJson, "resultJson")
+    const id = args.id.trim()
+    if (!id || id.length > MAX_ID_LEN) {
+      throw new ConvexError({
+        code: "INVALID_RESULT",
+        message: `Result id must be 1-${MAX_ID_LEN} characters`,
+      })
+    }
+    const subject = validateSubject(args.subject)
+    const date = args.date.trim()
+    if (!date || date.length > MAX_DATE_LEN) {
+      throw new ConvexError({
+        code: "INVALID_RESULT",
+        message: `Result date must be 1-${MAX_DATE_LEN} characters`,
+      })
+    }
+    if (args.quizId !== undefined && args.quizId.length > MAX_ID_LEN) {
+      throw new ConvexError({
+        code: "INVALID_RESULT",
+        message: `quizId cannot exceed ${MAX_ID_LEN} characters`,
+      })
+    }
+    if (
+      !Number.isInteger(args.playerCount) ||
+      args.playerCount < 0 ||
+      args.playerCount > MAX_PLAYER_COUNT
+    ) {
+      throw new ConvexError({
+        code: "INVALID_RESULT",
+        message: `playerCount must be an integer between 0 and ${MAX_PLAYER_COUNT}`,
+      })
+    }
+    if (!Number.isFinite(args.playedAt) || args.playedAt < 0) {
+      throw new ConvexError({
+        code: "INVALID_RESULT",
+        message: "playedAt must be a non-negative finite number",
+      })
+    }
+    validateResultJson(args.resultJson)
 
     const existing = await ctx.db
       .query("razzmatazzResults")
       .withIndex("by_syncCode_resultId", (q) =>
-        q.eq("syncCode", normalizedCode).eq("resultId", args.id),
+        q.eq("syncCode", normalizedCode).eq("resultId", id),
       )
       .unique()
 
     const payload = {
       ...(args.quizId !== undefined ? { quizId: args.quizId } : {}),
-      subject: args.subject,
-      date: args.date,
+      subject,
+      date,
       playedAt: args.playedAt,
       mode: args.mode,
       playerCount: args.playerCount,
-      resultJson: args.resultJson,
     }
 
     if (existing) {
-      await ctx.db.patch(existing._id, payload)
+      await ctx.db.patch(existing._id, {
+        ...payload,
+        resultJson: undefined,
+      })
     } else {
       await ctx.db.insert("razzmatazzResults", {
         syncCode: normalizedCode,
-        resultId: args.id,
+        resultId: id,
         ...payload,
       })
     }
+    await upsertResultBody(
+      ctx,
+      normalizedCode,
+      id,
+      args.resultJson,
+      args.playedAt,
+    )
 
-    return { id: args.id }
+    return { id }
   },
 })
 
@@ -1175,6 +1613,7 @@ export const deleteResult = mutation({
     if (!existing) {
       return { deleted: false }
     }
+    await deleteResultBody(ctx, normalizedCode, existing.resultId)
     await ctx.db.delete(existing._id)
     return { deleted: true }
   },
@@ -1199,12 +1638,17 @@ export const updateSettings = mutation({
       .withIndex("by_syncCode", (q) => q.eq("syncCode", normalizedCode))
       .unique()
 
-    const languageUpdate = normalizeOptionalStringSetting(args.language)
+    const languageUpdate = normalizeOptionalStringSetting(
+      args.language,
+      "language",
+    )
     const aiModelGeminiUpdate = normalizeOptionalStringSetting(
       args.aiModelGemini,
+      "aiModelGemini",
     )
     const aiModelOpenaiUpdate = normalizeOptionalStringSetting(
       args.aiModelOpenai,
+      "aiModelOpenai",
     )
     const now = Date.now()
 
@@ -1298,20 +1742,171 @@ export const updateSettings = mutation({
 export const purgeExpiredTrash = internalMutation({
   args: {},
   returns: v.object({ deletedCount: v.number() }),
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<{ deletedCount: number }> => {
     const cutoff = Date.now() - THIRTY_DAYS_MS
-    // Guard with gt("deletedAt", 0) because null sorts before numbers in Convex.
+    // Guard with gte("deletedAt", 0) because null sorts before numbers in Convex.
     const expired = await ctx.db
       .query("razzmatazzQuizzes")
       .withIndex("by_isDeleted_deletedAt", (q) =>
-        q.eq("isDeleted", true).gt("deletedAt", 0).lt("deletedAt", cutoff),
+        q.eq("isDeleted", true).gte("deletedAt", 0).lt("deletedAt", cutoff),
       )
       .take(MAX_PURGE_BATCH)
 
     for (const doc of expired) {
+      await deleteQuizBody(ctx, doc.syncCode, doc.quizId)
       await ctx.db.delete(doc._id)
     }
 
+    if (expired.length === MAX_PURGE_BATCH) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.razzmatazz.purgeExpiredTrash,
+        {},
+      )
+    }
+
     return { deletedCount: expired.length }
+  },
+})
+
+export const migrateInlineBodies = internalMutation({
+  args: {
+    phase: v.optional(v.union(v.literal("quizzes"), v.literal("results"))),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    batchSize: v.optional(v.number()),
+  },
+  returns: v.object({
+    phase: v.union(v.literal("quizzes"), v.literal("results")),
+    scanned: v.number(),
+    migrated: v.number(),
+    isDone: v.boolean(),
+    scheduledNext: v.boolean(),
+  }),
+  handler: async (ctx, args): Promise<MigrateInlineBodiesResult> => {
+    const phase: MigratePhase = args.phase ?? "quizzes"
+    const cursor = args.cursor ?? null
+    const batchSize = args.batchSize ?? DEFAULT_MIGRATE_BATCH
+
+    if (
+      !Number.isInteger(batchSize) ||
+      batchSize < 1 ||
+      batchSize > MAX_MIGRATE_BATCH
+    ) {
+      throw new ConvexError({
+        code: "INVALID_BATCH_SIZE",
+        message: `batchSize must be an integer between 1 and ${MAX_MIGRATE_BATCH}`,
+      })
+    }
+
+    let migrated = 0
+
+    if (phase === "quizzes") {
+      const page = await ctx.db
+        .query("razzmatazzQuizzes")
+        .paginate({ cursor, numItems: batchSize })
+
+      for (const doc of page.page) {
+        if (doc.questionsJson === undefined) {
+          continue
+        }
+        const existingBody = await ctx.db
+          .query("razzmatazzQuizBodies")
+          .withIndex("by_syncCode_quizId", (q) =>
+            q.eq("syncCode", doc.syncCode).eq("quizId", doc.quizId),
+          )
+          .unique()
+        if (!existingBody) {
+          await ctx.db.insert("razzmatazzQuizBodies", {
+            syncCode: doc.syncCode,
+            quizId: doc.quizId,
+            questionsJson: doc.questionsJson,
+            updatedAt: doc.updatedAt,
+          })
+        }
+        await ctx.db.patch(doc._id, { questionsJson: undefined })
+        migrated += 1
+      }
+
+      if (!page.isDone) {
+        await ctx.scheduler.runAfter(
+          0,
+          internal.razzmatazz.migrateInlineBodies,
+          {
+            phase: "quizzes",
+            cursor: page.continueCursor,
+            batchSize,
+          },
+        )
+        return {
+          phase: "quizzes",
+          scanned: page.page.length,
+          migrated,
+          isDone: false,
+          scheduledNext: true,
+        }
+      }
+
+      await ctx.scheduler.runAfter(0, internal.razzmatazz.migrateInlineBodies, {
+        phase: "results",
+        cursor: null,
+        batchSize,
+      })
+      return {
+        phase: "quizzes",
+        scanned: page.page.length,
+        migrated,
+        isDone: false,
+        scheduledNext: true,
+      }
+    }
+
+    const page = await ctx.db
+      .query("razzmatazzResults")
+      .paginate({ cursor, numItems: batchSize })
+
+    for (const doc of page.page) {
+      if (doc.resultJson === undefined) {
+        continue
+      }
+      const existingBody = await ctx.db
+        .query("razzmatazzResultBodies")
+        .withIndex("by_syncCode_resultId", (q) =>
+          q.eq("syncCode", doc.syncCode).eq("resultId", doc.resultId),
+        )
+        .unique()
+      if (!existingBody) {
+        await ctx.db.insert("razzmatazzResultBodies", {
+          syncCode: doc.syncCode,
+          resultId: doc.resultId,
+          resultJson: doc.resultJson,
+          playedAt: doc.playedAt,
+        })
+      }
+      await ctx.db.patch(doc._id, { resultJson: undefined })
+      migrated += 1
+    }
+
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.razzmatazz.migrateInlineBodies, {
+        phase: "results",
+        cursor: page.continueCursor,
+        batchSize,
+      })
+      return {
+        phase: "results",
+        scanned: page.page.length,
+        migrated,
+        isDone: false,
+        scheduledNext: true,
+      }
+    }
+
+    return {
+      phase: "results",
+      scanned: page.page.length,
+      migrated,
+      isDone: true,
+      scheduledNext: false,
+    }
   },
 })

@@ -33,7 +33,7 @@
   "quizz": {
     "create": "Quiz erstellen",
     "delete": "Quiz löschen",
-    "deleteConfirm": "Möchtest du \"{{name}}\" wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
+    "deleteConfirm": "\"{{name}}\" in den Papierkorb verschieben? Du kannst es innerhalb von 30 Tagen wiederherstellen.",
     "deleted": "Quiz gelöscht",
     "import": "Quiz aus JSON importieren",
     "none": "Noch kein Quiz erstellt",
@@ -61,6 +61,7 @@
     "export": "Als JSON exportieren",
     "combine": "Kombinieren",
     "combined": "Quizze kombiniert",
+    "combineDescription": "Die {{count}} ausgewählten Quizze zu einem neuen Quiz zusammenführen.",
     "combineTitle": "Neuer Quiz-Titel",
     "selectedCount": "{{count}} ausgewählt",
     "noFolder": "Stammverzeichnis (kein Ordner)",
@@ -95,7 +96,9 @@
     "deleteConfirm": "Ergebnis für \"{{name}}\" löschen? Dies kann nicht rückgängig gemacht werden.",
     "deleted": "Ergebnis gelöscht",
     "noAnswer": "Keine Antwort",
+    "noData": "Für diese Sitzung wurden keine Fragen- oder Rundendaten aufgezeichnet.",
     "none": "Noch keine Ergebnisse, beende ein Spiel, um Berichte hier zu sehen",
+    "noneHint": "Beende ein Spiel, um Berichte zu erstellen.",
     "paginationOf": " von ",
     "stats": {
       "correctAnswers": "Richtige Antworten",
@@ -107,7 +110,8 @@
       "correctIncorrect": "Richtig / Falsch",
       "incorrect": " Falsch",
       "player": "Spieler",
-      "points": "Punkte"
+      "points": "Punkte",
+      "time": "Zeit"
     },
     "playerCount": "{{count}} Spieler",
     "timeLimitSuffix": "s Zeitlimit",

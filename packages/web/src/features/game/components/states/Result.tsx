@@ -2,11 +2,12 @@ import { QUESTION_TYPES } from "@razzia/common/constants"
 import type { CommonStatusDataMap } from "@razzia/common/types/game/status"
 import CircleCheck from "@razzia/web/features/game/components/icons/CircleCheck"
 import CircleXmark from "@razzia/web/features/game/components/icons/CircleXmark"
+import { useAudioStore } from "@razzia/web/features/game/stores/audio"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
 import { ANSWERS_LABELS, SFX } from "@razzia/web/features/game/utils/constants"
 import clsx from "clsx"
 import { Check, X } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import useSound from "use-sound"
 
@@ -16,7 +17,8 @@ interface Props {
 
 const formatChoiceText = (answers: string[], id: number) => {
   const label = ANSWERS_LABELS[id] ?? String.fromCharCode(65 + id)
-  const text = answers[id]
+  const text = answers.at(id)
+
   return { label, text }
 }
 
@@ -36,40 +38,67 @@ const Result = ({
     correctAnswerIds = [],
   },
 }: Props) => {
-  const player = usePlayerStore()
+  const updatePoints = usePlayerStore((state) => state.updatePoints)
   const { t } = useTranslation()
 
-  // rank === 0 signals practice mode — no leaderboard context applies
+  // Rank === 0 signals practice mode — no leaderboard context applies
   const isPracticeMode = rank === 0
   const isChoice =
     questionType === QUESTION_TYPES.SINGLE ||
     questionType === QUESTION_TYPES.MULTI
 
-  const [sfxResults] = useSound(SFX.RESULTS_SOUND, {
+  const [sfxResults, { duration }] = useSound(SFX.RESULTS_SOUND, {
     volume: 0.2,
+    onload: () => {
+      useAudioStore.getState().syncHowler()
+    },
   })
+  const playedKeyRef = useRef<string | null>(null)
+  const resultKey = `${questionType}:${correct}:${myPoints}:${points}:${rank}:${message}`
 
-  const [feedbackMessage] = useState<string>(() => {
-    const list = t(correct ? "game:correctMessages" : "game:wrongMessages", {
-      returnObjects: true,
-    }) as unknown as string[]
-    if (Array.isArray(list) && list.length > 0) {
-      const idx = Math.floor(Math.random() * list.length)
-      return list[idx]
+  const feedbackMessage = useMemo(() => {
+    const rawList: unknown = t(
+      correct ? "game:correctMessages" : "game:wrongMessages",
+      {
+        returnObjects: true,
+      },
+    )
+
+    if (Array.isArray(rawList) && rawList.length > 0) {
+      const seed = Math.abs(
+        myPoints * 31 + points * 17 + rank * 7 + message.length,
+      )
+      const picked: unknown = rawList[seed % rawList.length]
+
+      if (typeof picked === "string") {
+        return picked
+      }
     }
+
     return t(message)
-  })
+  }, [correct, message, myPoints, points, rank, t])
 
   useEffect(() => {
-    player.updatePoints(myPoints)
+    updatePoints(myPoints)
 
-    if (!correct && typeof window !== "undefined" && navigator.vibrate) {
+    if (
+      !correct &&
+      typeof window !== "undefined" &&
+      typeof navigator.vibrate === "function"
+    ) {
       navigator.vibrate(200)
     }
+  }, [updatePoints, myPoints, correct])
 
+  useEffect(() => {
+    if (duration === null || playedKeyRef.current === resultKey) {
+      return
+    }
+
+    playedKeyRef.current = resultKey
+    useAudioStore.getState().syncHowler()
     sfxResults()
-    // oxlint-disable-next-line
-  }, [myPoints, correct, isPracticeMode])
+  }, [duration, sfxResults, resultKey])
 
   const sortedSubmitted = [...new Set(submittedAnswerIds)].sort((a, b) => a - b)
   const sortedCorrect = [...new Set(correctAnswerIds)].sort((a, b) => a - b)
@@ -96,6 +125,7 @@ const Result = ({
         <div className="mt-8 mb-4 flex max-w-3xl flex-wrap justify-center gap-2 px-4">
           {submittedChunks.map((chunk, i) => {
             const isWrong = chunk !== correctChunks[i]
+
             return (
               <div
                 key={i}
@@ -187,9 +217,16 @@ const Result = ({
 
       {!isPracticeMode && (
         <p className="mt-1 text-center text-xl font-bold text-white drop-shadow-lg">
-          {t("game:resultTop")}
-          {t("game:rank", { count: rank, ordinal: true })}
-          {aheadOfMe ? `${t("game:resultBehind")}${aheadOfMe}` : ""}
+          {aheadOfMe
+            ? t("game:resultRankBehind", {
+                defaultValue: "You finished {{rank}}, behind {{player}}",
+                rank: t("game:rank", { count: rank, ordinal: true }),
+                player: aheadOfMe,
+              })
+            : t("game:resultRank", {
+                defaultValue: "You finished {{rank}}",
+                rank: t("game:rank", { count: rank, ordinal: true }),
+              })}
         </p>
       )}
       {correct && (

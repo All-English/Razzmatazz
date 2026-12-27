@@ -1,5 +1,4 @@
 import { EVENTS } from "@razzia/common/constants"
-import Background from "@razzia/web/components/Background"
 import Loader from "@razzia/web/components/Loader"
 import {
   useEvent,
@@ -35,11 +34,7 @@ const ConvexManagerAuthPage = () => {
   const { authStatus } = useManagerApi()
 
   if (authStatus === "loading") {
-    return (
-      <Background>
-        <Loader className="h-23" />
-      </Background>
-    )
+    return <Loader className="h-23" />
   }
 
   if (authStatus === "authenticated") {

@@ -1,54 +1,122 @@
 import type { ManagerStatusDataMap } from "@razzia/common/types/game/status"
 import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import AwardCeremony from "@razzia/web/features/game/components/states/AwardCeremony"
+import { useAudioStore } from "@razzia/web/features/game/stores/audio"
 import { SFX } from "@razzia/web/features/game/utils/constants"
 import useScreenSize from "@razzia/web/hooks/useScreenSize"
 import clsx from "clsx"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import ReactConfetti from "react-confetti"
+import { useTranslation } from "react-i18next"
 import useSound from "use-sound"
 
 interface Props {
   data: ManagerStatusDataMap["FINISHED"]
 }
 
+const syncHowlerOnLoad = () => {
+  useAudioStore.getState().syncHowler()
+}
+
 const usePodiumAnimation = (topLength: number) => {
-  const [apparition, setApparition] = useState(0)
+  const [step, setStep] = useState(() => (topLength < 3 ? 4 : 0))
+  const apparition = topLength < 3 ? 4 : step
 
-  const [sfxtThree] = useSound(SFX.PODIUM.THREE, { volume: 0.1 })
-  const [sfxSecond] = useSound(SFX.PODIUM.SECOND, { volume: 0.1 })
-  const [sfxRoll, { stop: sfxRollStop }] = useSound(SFX.PODIUM.SNARE_ROLL, {
+  const [sfxThree, { duration: threeDuration }] = useSound(SFX.PODIUM.THREE, {
     volume: 0.1,
+    onload: syncHowlerOnLoad,
   })
-  const [sfxFirst] = useSound(SFX.PODIUM.FIRST, { volume: 0.1 })
+  const [sfxSecond, { duration: secondDuration }] = useSound(
+    SFX.PODIUM.SECOND,
+    {
+      volume: 0.1,
+      onload: syncHowlerOnLoad,
+    },
+  )
+  const [sfxRoll, { stop: sfxRollStop, duration: rollDuration }] = useSound(
+    SFX.PODIUM.SNARE_ROLL,
+    {
+      volume: 0.1,
+      onload: syncHowlerOnLoad,
+    },
+  )
+  const [sfxFirst, { duration: firstDuration }] = useSound(SFX.PODIUM.FIRST, {
+    volume: 0.1,
+    onload: syncHowlerOnLoad,
+  })
+
+  const sfxRef = useRef({
+    sfxThree,
+    sfxSecond,
+    sfxRoll,
+    sfxRollStop,
+    sfxFirst,
+  })
 
   useEffect(() => {
-    const actions: Partial<Record<number, () => void>> = {
-      4: () => {
-        sfxRollStop()
-        sfxFirst()
-      },
-      3: sfxRoll,
-      2: sfxSecond,
-      1: sfxtThree,
+    sfxRef.current = { sfxThree, sfxSecond, sfxRoll, sfxRollStop, sfxFirst }
+  })
+
+  useEffect(
+    () => () => {
+      sfxRef.current.sfxRollStop()
+    },
+    [],
+  )
+
+  const playedStepRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (topLength === 0 || playedStepRef.current === apparition) {
+      return
     }
 
-    actions[apparition]?.()
-  }, [apparition, sfxFirst, sfxSecond, sfxtThree, sfxRoll, sfxRollStop])
-
-  useEffect(() => {
-    if (topLength < 3) {
-      setApparition(4)
+    if (apparition === 1 && threeDuration !== null) {
+      playedStepRef.current = 1
+      syncHowlerOnLoad()
+      sfxRef.current.sfxThree()
 
       return
     }
 
-    if (apparition >= 4) {
+    if (apparition === 2 && secondDuration !== null) {
+      playedStepRef.current = 2
+      syncHowlerOnLoad()
+      sfxRef.current.sfxSecond()
+
       return
+    }
+
+    if (apparition === 3 && rollDuration !== null) {
+      playedStepRef.current = 3
+      syncHowlerOnLoad()
+      sfxRef.current.sfxRoll()
+
+      return
+    }
+
+    if (apparition === 4 && firstDuration !== null) {
+      playedStepRef.current = 4
+      sfxRef.current.sfxRollStop()
+      syncHowlerOnLoad()
+      sfxRef.current.sfxFirst()
+    }
+  }, [
+    apparition,
+    topLength,
+    threeDuration,
+    secondDuration,
+    rollDuration,
+    firstDuration,
+  ])
+
+  useEffect(() => {
+    if (topLength < 3 || apparition >= 4) {
+      return undefined
     }
 
     const interval = setInterval(() => {
-      setApparition((value) => value + 1)
+      setStep((value) => (value >= 4 ? value : value + 1))
     }, 2000)
 
     return () => clearInterval(interval)
@@ -101,9 +169,23 @@ const ClassicPodium = ({
   subject,
   top,
 }: Pick<ManagerStatusDataMap["FINISHED"], "subject" | "top">) => {
+  const { t } = useTranslation()
   const apparition = usePodiumAnimation(top.length)
 
   const { width, height } = useScreenSize()
+
+  if (top.length === 0) {
+    return (
+      <section className="relative mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center gap-6 px-4 text-center">
+        <h2 className="anim-show text-3xl font-bold text-white drop-shadow-lg md:text-4xl lg:text-5xl">
+          {subject}
+        </h2>
+        <p className="rounded-2xl border border-white/15 bg-black/40 px-8 py-5 text-xl font-bold text-white/85 shadow-xl backdrop-blur-md">
+          {t("game:noPlayersFinished", "No players finished this game")}
+        </p>
+      </section>
+    )
+  }
 
   return (
     <>
@@ -137,12 +219,9 @@ const ClassicPodium = ({
               )}
             >
               <div
-                className={clsx(
-                  "flex flex-col items-center gap-1",
-                  {
-                    "anim-balanced": apparition >= 4,
-                  },
-                )}
+                className={clsx("flex flex-col items-center gap-1", {
+                  "anim-balanced": apparition >= 4,
+                })}
               >
                 <AvatarCharacter
                   avatar={top[1].avatar}
@@ -176,10 +255,9 @@ const ClassicPodium = ({
               )}
             >
               <div
-                className={clsx(
-                  "flex flex-col items-center gap-1 opacity-0",
-                  { "anim-balanced opacity-100": apparition >= 4 },
-                )}
+                className={clsx("flex flex-col items-center gap-1 opacity-0", {
+                  "anim-balanced opacity-100": apparition >= 4,
+                })}
               >
                 <AvatarCharacter
                   avatar={top[0].avatar}
@@ -210,12 +288,9 @@ const ClassicPodium = ({
               )}
             >
               <div
-                className={clsx(
-                  "flex flex-col items-center gap-1",
-                  {
-                    "anim-balanced": apparition >= 4,
-                  },
-                )}
+                className={clsx("flex flex-col items-center gap-1", {
+                  "anim-balanced": apparition >= 4,
+                })}
               >
                 <AvatarCharacter
                   avatar={top[2].avatar}

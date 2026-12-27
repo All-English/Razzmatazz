@@ -11,13 +11,28 @@ import { resultsSocketHandlers } from "@razzia/socket/handlers/results"
 import { sandboxSocketHandlers } from "@razzia/socket/handlers/sandbox"
 import type { SocketHandler } from "@razzia/socket/handlers/types"
 import { initConfig, purgeExpiredTrash } from "@razzia/socket/services/config"
-import { isConvexMode } from "@razzia/socket/services/convex"
+import { drainPendingSaves, isConvexMode } from "@razzia/socket/services/convex"
+import manager from "@razzia/socket/services/manager"
 import Registry from "@razzia/socket/services/registry"
 import SandboxService from "@razzia/socket/services/sandbox"
 import { isOriginAllowed, parseAllowedOrigins } from "@razzia/socket/utils/cors"
 import { validateSocketClientId } from "@razzia/socket/utils/game"
 import http from "http"
 import { Server as ServerIO } from "socket.io"
+
+const MANAGER_ROUTED_EVENTS = new Set<string>([
+  EVENTS.MINIGAME.HOST_ACTION,
+  EVENTS.MINIGAME.SKIP,
+  EVENTS.MINIGAME.CONTINUE,
+  EVENTS.MINIGAME.LAUNCH_NOW,
+  EVENTS.SPRINT.SKIP_TO_MINIGAME,
+])
+
+const isManagerRoutedEvent = (eventName: string): boolean =>
+  eventName.startsWith("manager:") ||
+  eventName.startsWith("sandbox:") ||
+  eventName.startsWith("results:") ||
+  MANAGER_ROUTED_EVENTS.has(eventName)
 
 const WS_PORT = Number(process.env.PORT) || 3001
 const convexMode = isConvexMode()
@@ -105,12 +120,19 @@ io.use((socket, next) => {
 
 io.on("connection", (socket) => {
   console.log(
-    `A user connected: socketId: ${socket.id}, clientId: ${socket.handshake.auth.clientId}`,
+    `A user connected: socketId: ${socket.id}, clientId: ${String(socket.handshake.auth.clientId)}`,
   )
 
   socket.use((packet, next) => {
     const [eventName] = packet
-    const payload: unknown = packet[1]
+    const lastItem: unknown =
+      packet.length > 1 ? packet[packet.length - 1] : undefined
+    const ack =
+      typeof lastItem === "function"
+        ? (lastItem as (_res: { ok: false; error: string }) => void)
+        : undefined
+    const hasPayload = packet.length > (ack ? 2 : 1)
+    const payload: unknown = hasPayload ? packet[1] : undefined
 
     if (
       typeof eventName !== "string" ||
@@ -125,10 +147,7 @@ io.on("connection", (socket) => {
     const result = validator.safeParse(payload)
 
     if (!result.success) {
-      if (
-        eventName.startsWith("manager:") ||
-        eventName.startsWith("sandbox:")
-      ) {
+      if (isManagerRoutedEvent(eventName)) {
         socket.emit(EVENTS.MANAGER.ERROR_MESSAGE, "errors:invalidRequest")
       } else if (eventName.startsWith("quizz:")) {
         socket.emit(EVENTS.QUIZZ.ERROR, "errors:invalidRequest")
@@ -136,10 +155,12 @@ io.on("connection", (socket) => {
         socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:invalidRequest")
       }
 
+      ack?.({ ok: false, error: "errors:invalidRequest" })
+
       return
     }
 
-    if (packet.length > 1) {
+    if (hasPayload) {
       packet[1] = result.data
     }
 
@@ -157,7 +178,7 @@ httpServer.listen(WS_PORT, "0.0.0.0", () => {
 
 let shuttingDown = false
 
-const shutdown = () => {
+const shutdown = (exitCode = 0) => {
   if (shuttingDown) {
     return
   }
@@ -169,27 +190,36 @@ const shutdown = () => {
     trashPurgeTimer = null
   }
 
+  manager.stopSweep()
   SandboxService.getInstance().destroyAll()
   Registry.getInstance().cleanup()
 
   const forceExitTimer = setTimeout(() => {
-    process.exit(0)
+    process.exit(exitCode)
   }, 5000)
   forceExitTimer.unref()
 
-  void io.close(() => {
-    clearTimeout(forceExitTimer)
-    process.exit(0)
+  void drainPendingSaves(4_000).finally(() => {
+    void io.close(() => {
+      clearTimeout(forceExitTimer)
+      process.exit(exitCode)
+    })
   })
 }
 
 process.on("uncaughtException", (error) => {
   console.error("Uncaught exception:", error)
+  shutdown(1)
 })
 
 process.on("unhandledRejection", (reason) => {
   console.error("Unhandled rejection:", reason)
 })
 
-process.on("SIGINT", shutdown)
-process.on("SIGTERM", shutdown)
+process.on("SIGINT", () => {
+  shutdown(0)
+})
+
+process.on("SIGTERM", () => {
+  shutdown(0)
+})

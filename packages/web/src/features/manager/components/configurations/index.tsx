@@ -24,6 +24,7 @@ import {
   Play,
 } from "lucide-react"
 import { useNavigate } from "@tanstack/react-router"
+import toast from "react-hot-toast"
 
 interface Props {
   data: ManagerConfig
@@ -44,6 +45,7 @@ const Configurations = ({ data }: Props) => {
 
   const [section, setSection] = useState<SectionType>(() => {
     const saved = localStorage.getItem("razzia_active_section") as SectionType
+
     return ["library", "reports", "settings"].includes(saved)
       ? saved
       : "library"
@@ -51,12 +53,15 @@ const Configurations = ({ data }: Props) => {
 
   const [selectedFolder, setSelectedFolder] = useState<FolderSelection>(() => {
     const saved = localStorage.getItem("razzia_selected_folder")
+
     if (saved === "all" || saved === "favorites" || saved === "trash") {
       return saved
     }
+
     if (saved && data.folders.includes(saved)) {
       return saved
     }
+
     return "all"
   })
 
@@ -77,8 +82,9 @@ const Configurations = ({ data }: Props) => {
 
   const [theme, setTheme] = useState<"system" | "light" | "dark">(() => {
     const saved = localStorage.getItem("razzia_manager_theme")
+
     return saved === "light" || saved === "dark" || saved === "system"
-      ? (saved as "system" | "light" | "dark")
+      ? saved
       : "system"
   })
 
@@ -125,6 +131,7 @@ const Configurations = ({ data }: Props) => {
   useEffect(() => {
     if (settings?.language && settings.language !== lastSyncedLangRef.current) {
       lastSyncedLangRef.current = settings.language
+
       if (i18n.language.slice(0, 2) !== settings.language) {
         void i18n.changeLanguage(settings.language)
       }
@@ -135,7 +142,11 @@ const Configurations = ({ data }: Props) => {
     lastSyncedThemeRef.current = newTheme
     setTheme(newTheme)
     localStorage.setItem("razzia_manager_theme", newTheme)
-    void updateSettings({ theme: newTheme })
+    void updateSettings({ theme: newTheme }).catch((err: unknown) => {
+      toast.error(
+        t(err instanceof Error ? err.message : "errors:invalidRequest"),
+      )
+    })
   }
 
   // Validate that the folder exists in data.folders (deferring while a newly created/renamed folder is pending)
@@ -146,6 +157,7 @@ const Configurations = ({ data }: Props) => {
       selectedFolder === "trash"
     ) {
       pendingFolderRef.current = null
+
       return
     }
 
@@ -153,6 +165,7 @@ const Configurations = ({ data }: Props) => {
       if (pendingFolderRef.current === selectedFolder) {
         pendingFolderRef.current = null
       }
+
       return
     }
 
@@ -164,12 +177,14 @@ const Configurations = ({ data }: Props) => {
     localStorage.setItem("razzia_selected_folder", "all")
   }, [data.folders, selectedFolder])
 
+  const { activeGameId } = data
+
   return (
     <ConfigProvider data={data}>
       <div
         className={`font-display flex h-svh w-screen flex-col overflow-hidden bg-white text-gray-900 dark:bg-zinc-950 dark:text-zinc-50 ${resolvedDark ? "dark" : ""}`}
       >
-        {data.activeGameId && (
+        {activeGameId && (
           <div className="bg-primary z-20 flex shrink-0 items-center justify-between gap-4 px-4 py-2.5 text-white shadow-md md:justify-center">
             <span className="hidden text-sm font-semibold sm:inline md:text-base">
               {t(
@@ -181,10 +196,11 @@ const Configurations = ({ data }: Props) => {
               {t("manager:activeGameBannerMobile", "Active game")}
             </span>
             <button
+              type="button"
               onClick={() =>
                 navigate({
                   to: "/party/manager/$gameId",
-                  params: { gameId: data.activeGameId! },
+                  params: { gameId: activeGameId },
                 })
               }
               className="text-primary flex items-center gap-2 rounded-full bg-white px-4 py-1.5 text-sm font-bold shadow transition-all hover:scale-105 active:scale-95"

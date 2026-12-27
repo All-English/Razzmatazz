@@ -17,7 +17,7 @@ import {
 } from "@razzia/web/features/game/utils/constants"
 import { useResultModal } from "@razzia/web/features/manager/contexts/result-modal-context"
 import clsx from "clsx"
-import { Check, Clock, ImageOff, Music, Video, X, Trophy } from "lucide-react"
+import { Check, Clock, ImageOff, Music, Trophy, Video, X } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 const MediaPreview = ({ media }: { media?: QuestionMedia }) => {
@@ -60,13 +60,20 @@ const ResultModalAnswers = () => {
     questionResult,
     roundResult,
     totalPlayers,
+    questionTotalPlayers,
     answeredCount,
     correctCount,
   } = useResultModal()
   const { t } = useTranslation()
 
   if (result.mode === "practice") {
-    const completedCount = roundResult?.playerResults.length ?? 0
+    if (!roundResult) {
+      return null
+    }
+
+    const completedCount = roundResult.playerResults.length
+    const roundTotalPlayers = Math.max(totalPlayers, completedCount)
+
     return (
       <div className="flex flex-col border-b border-gray-100 md:flex-row">
         <div className="flex shrink-0 flex-row items-center gap-4 border-b border-gray-100 bg-gray-50 p-4 md:w-66 md:flex-col md:justify-center md:border-r md:border-b-0">
@@ -77,12 +84,13 @@ const ResultModalAnswers = () => {
 
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-3 overflow-hidden px-4 py-3 md:px-5 md:py-4">
           <p className="text-xl font-bold text-gray-800">
-            {t("game:roundLabel", { round: roundResult?.round ?? 1 })}
+            {t("game:roundLabel", { round: roundResult.round })}
           </p>
           <div className="flex gap-4 text-sm text-gray-600">
             <span>
-              {t("manager:result.playerCount", { count: completedCount })}{" "}
-              {t("manager:result.paginationOf")} {totalPlayers}
+              {t("manager:result.playerCount", { count: completedCount })}
+              {t("manager:result.paginationOf")}
+              {roundTotalPlayers}
             </span>
           </div>
         </div>
@@ -94,8 +102,8 @@ const ResultModalAnswers = () => {
     return null
   }
 
-  const noAnswerCount = totalPlayers - answeredCount
-  const incorrectCount = answeredCount - correctCount
+  const noAnswerCount = Math.max(0, questionTotalPlayers - answeredCount)
+  const incorrectCount = Math.max(0, answeredCount - correctCount)
   const questionType = getQuestionType(questionResult)
   const choiceCounts = isChoiceQuestion(questionResult)
     ? countChoiceResponses(
@@ -112,7 +120,7 @@ const ResultModalAnswers = () => {
   return (
     <div className="flex flex-col border-b border-gray-100 md:flex-row">
       <div className="flex shrink-0 flex-row items-center gap-4 border-b border-gray-100 bg-gray-50 p-4 md:w-66 md:flex-col md:justify-center md:border-r md:border-b-0">
-        <MediaPreview media={questionResult?.media} />
+        <MediaPreview media={questionResult.media} />
         <div className="flex items-center gap-1.5 text-xs text-gray-500">
           <Clock className="size-3.5" />
           <span>
@@ -126,7 +134,7 @@ const ResultModalAnswers = () => {
       <div className="flex min-w-0 flex-1 flex-col gap-3 overflow-hidden px-4 py-3 md:px-5 md:py-4">
         {/* Prompt & Type Badge */}
         <div className="flex flex-wrap items-center gap-2">
-          <p className="text-md font-semibold text-gray-800">
+          <p className="text-base font-semibold text-gray-800">
             {questionResult.prompt}
           </p>
           {isChoiceQuestion(questionResult) && (

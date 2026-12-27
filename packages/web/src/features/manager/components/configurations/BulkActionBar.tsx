@@ -1,7 +1,7 @@
 import * as RadixAlertDialog from "@radix-ui/react-alert-dialog"
 import Button from "@razzia/web/components/Button"
 import { Copy, FolderInput, Merge, Star, Trash2, X } from "lucide-react"
-import { useState } from "react"
+import { type SyntheticEvent, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 interface Props {
@@ -27,9 +27,10 @@ const BulkActionBar = ({
   const [combineOpen, setCombineOpen] = useState(false)
   const [combineTitle, setCombineTitle] = useState("")
 
-  const handleCombineSubmit = (e: React.FormEvent) => {
+  const handleCombineSubmit = (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault()
     const title = combineTitle.trim()
+
     if (title) {
       onCombine(title)
       setCombineTitle("")
@@ -37,14 +38,17 @@ const BulkActionBar = ({
     }
   }
 
-  if (selectedCount === 0) return null
+  if (selectedCount === 0) {
+    return null
+  }
 
   return (
-    <div className="border-gray-150 bg-secondary animate-fade-in fixed bottom-6 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 flex-col items-center gap-3 rounded-2xl border px-4 py-3 text-white shadow-2xl select-none sm:w-auto sm:max-w-none sm:flex-row sm:gap-6 sm:rounded-full sm:px-6">
+    <div className="bg-secondary animate-fade-in fixed bottom-6 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 flex-col items-center gap-3 rounded-2xl border border-gray-200 px-4 py-3 text-white shadow-2xl select-none sm:w-auto sm:max-w-none sm:flex-row sm:gap-6 sm:rounded-full sm:px-6 dark:border-zinc-800">
       {/* Selected Count */}
       <div className="flex w-full items-center justify-between gap-2 border-b border-white/10 pb-2.5 sm:w-auto sm:justify-start sm:border-r sm:border-b-0 sm:pr-6 sm:pb-0">
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={onClear}
             className="rounded-full p-1 text-gray-400 transition-colors hover:bg-white/10 hover:text-white"
           >
@@ -60,6 +64,7 @@ const BulkActionBar = ({
       <div className="flex w-full flex-wrap items-center justify-center gap-2 sm:w-auto sm:flex-nowrap sm:gap-3">
         {/* Favorite */}
         <button
+          type="button"
           onClick={onFavorite}
           className="flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-gray-200 transition-colors hover:bg-white/10 hover:text-white sm:px-3.5 sm:py-2"
           title={t("manager:quizz.favorite")}
@@ -70,6 +75,7 @@ const BulkActionBar = ({
 
         {/* Move to folder */}
         <button
+          type="button"
           onClick={onMove}
           className="flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-gray-200 transition-colors hover:bg-white/10 hover:text-white sm:px-3.5 sm:py-2"
           title={t("manager:quizz.moveToFolder")}
@@ -80,6 +86,7 @@ const BulkActionBar = ({
 
         {/* Duplicate */}
         <button
+          type="button"
           onClick={onDuplicate}
           className="flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-gray-200 transition-colors hover:bg-white/10 hover:text-white sm:px-3.5 sm:py-2"
           title={t("manager:quizz.duplicate")}
@@ -92,6 +99,7 @@ const BulkActionBar = ({
         {selectedCount >= 2 && (
           <>
             <button
+              type="button"
               onClick={() => setCombineOpen(true)}
               className="flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-gray-200 transition-colors hover:bg-white/10 hover:text-white sm:px-3.5 sm:py-2"
               title={t("manager:quizz.combine")}
@@ -114,8 +122,9 @@ const BulkActionBar = ({
                       <span>{t("manager:quizz.combine")}</span>
                     </RadixAlertDialog.Title>
                     <RadixAlertDialog.Description className="mt-2 text-sm text-gray-500 dark:text-zinc-400">
-                      Combine the {selectedCount} selected quizzes into a new
-                      quiz.
+                      {t("manager:quizz.combineDescription", {
+                        count: selectedCount,
+                      })}
                     </RadixAlertDialog.Description>
 
                     <div className="my-4">
@@ -125,14 +134,14 @@ const BulkActionBar = ({
                       <input
                         type="text"
                         required
-                        placeholder={t("manager:quizz.combineTitle") + "..."}
+                        placeholder={`${t("manager:quizz.combineTitle")}...`}
                         value={combineTitle}
                         onChange={(e) => setCombineTitle(e.target.value)}
                         className="focus:border-primary focus:ring-primary w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:ring-1 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                       />
                     </div>
 
-                    <div className="border-gray-150 flex justify-end gap-2 border-t pt-3 dark:border-zinc-800">
+                    <div className="flex justify-end gap-2 border-t border-gray-200 pt-3 dark:border-zinc-800">
                       <RadixAlertDialog.Cancel asChild>
                         <Button
                           type="button"
@@ -158,6 +167,7 @@ const BulkActionBar = ({
 
         {/* Delete */}
         <button
+          type="button"
           onClick={onDelete}
           className="flex items-center gap-2 rounded-full bg-red-600/90 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap text-white shadow-sm transition-colors hover:bg-red-600 sm:px-4 sm:py-2"
           title={t("common:delete")}

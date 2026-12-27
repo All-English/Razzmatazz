@@ -2,34 +2,112 @@ import { EXAMPLE_QUIZZ, QUESTION_TYPES } from "@razzia/common/constants"
 import type {
   GameResult,
   GameResultMeta,
-  QuizzWithId,
   Question,
   QuizzMeta,
+  QuizzWithId,
   SentenceQuestion,
 } from "@razzia/common/types/game"
-import { quizzValidator } from "@razzia/common/validators/quizz"
 import {
   deriveCorrectChunks,
   isValidChunksOrder,
 } from "@razzia/common/utils/chunks"
 import { hasSentenceMismatch } from "@razzia/common/utils/questions"
+import { quizzValidator } from "@razzia/common/validators/quizz"
 import { normalizeFilename } from "@razzia/socket/utils/game"
+import crypto from "crypto"
 import fs from "fs"
-import { resolve } from "path"
+import { dirname, resolve } from "path"
 
 interface GameConfig {
   managerPassword: string
 }
 
-const inContainerPath = process.env.CONFIG_PATH
-
-const getPath = (path = "") =>
-  inContainerPath
-    ? resolve(inContainerPath, path)
-    : resolve(process.cwd(), "../../config", path)
-
+const MAX_NEW_FILE_ATTEMPTS = 10
 const SAFE_ID_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 const FORBIDDEN_IDS = new Set(["__proto__", "constructor", "prototype"])
+
+const getPath = (targetPath = "") => {
+  const inContainerPath = process.env.CONFIG_PATH
+
+  return inContainerPath
+    ? resolve(inContainerPath, targetPath)
+    : resolve(process.cwd(), "../../config", targetPath)
+}
+
+const atomicWriteFileSync = (
+  filePath: string,
+  content: string,
+  options?: { exclusive?: boolean },
+): void => {
+  const dir = dirname(filePath)
+
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true })
+  }
+
+  if (options?.exclusive) {
+    fs.writeFileSync(filePath, content, { flag: "wx", encoding: "utf-8" })
+
+    return
+  }
+
+  const tempPath = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`
+
+  try {
+    fs.writeFileSync(tempPath, content, "utf-8")
+    fs.renameSync(tempPath, filePath)
+  } catch (error) {
+    try {
+      if (fs.existsSync(tempPath)) {
+        fs.unlinkSync(tempPath)
+      }
+    } catch {
+      // Ignore temporary file cleanup error
+    }
+
+    throw error
+  }
+}
+
+const backupCorruptFile = (filePath: string): void => {
+  try {
+    if (fs.existsSync(filePath)) {
+      const backupPath = `${filePath}.corrupt.${Date.now()}`
+      fs.copyFileSync(filePath, backupPath)
+    }
+  } catch (backupError) {
+    console.error(`Failed to back up corrupt file "${filePath}":`, backupError)
+  }
+}
+
+const isNodeErrorWithCode = (error: unknown, code: string): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  (error as { code?: unknown }).code === code
+
+const writeNewQuizzFile = (subject: string, data: unknown): string => {
+  const serialized = JSON.stringify(data, null, 2)
+
+  for (let attempt = 0; attempt < MAX_NEW_FILE_ATTEMPTS; attempt += 1) {
+    const id = normalizeFilename(subject)
+    const filePath = getPath(`quizz/${id}.json`)
+
+    try {
+      atomicWriteFileSync(filePath, serialized, { exclusive: true })
+
+      return id
+    } catch (error) {
+      if (isNodeErrorWithCode(error, "EEXIST")) {
+        continue
+      }
+
+      throw error
+    }
+  }
+
+  throw new Error("Failed to allocate unique quiz filename")
+}
 
 export const assertSafeId = (id: string): void => {
   if (
@@ -41,30 +119,44 @@ export const assertSafeId = (id: string): void => {
   }
 }
 
-const createEmptyMetaStore = (): QuizzMetaStore =>
-  Object.create(null) as QuizzMetaStore
-
 export interface QuizzMetaEntry {
   folder?: string
   favorite?: boolean
   deletedAt?: string | null
 }
 
-export interface QuizzMetaStore {
-  [id: string]: QuizzMetaEntry
+export type QuizzMetaStore = Record<string, QuizzMetaEntry>
+
+const createEmptyMetaStore = (): QuizzMetaStore =>
+  Object.create(null) as QuizzMetaStore
+
+const normalizeFolderName = (name: string): string =>
+  name
+    .trim()
+    .replace(/^\/+|\/+$/gu, "")
+    .replace(/\/{2,}/gu, "/")
+
+const validateFolderPath = (name: string): string => {
+  const normalized = normalizeFolderName(name)
+
+  if (normalized.length === 0 || normalized.split("/").includes("..")) {
+    throw new Error("errors:invalidRequest")
+  }
+
+  return normalized
 }
 
 export const initConfig = () => {
   const isConfigFolderExists = fs.existsSync(getPath())
 
   if (!isConfigFolderExists) {
-    fs.mkdirSync(getPath())
+    fs.mkdirSync(getPath(), { recursive: true })
   }
 
   const isGameConfigExists = fs.existsSync(getPath("game.json"))
 
   if (!isGameConfigExists) {
-    fs.writeFileSync(
+    atomicWriteFileSync(
       getPath("game.json"),
       JSON.stringify(
         {
@@ -79,22 +171,24 @@ export const initConfig = () => {
   const isQuizzExists = fs.existsSync(getPath("quizz"))
 
   if (!isQuizzExists) {
-    fs.mkdirSync(getPath("quizz"))
+    fs.mkdirSync(getPath("quizz"), { recursive: true })
 
-    fs.writeFileSync(
+    atomicWriteFileSync(
       getPath("quizz/example.json"),
       JSON.stringify(EXAMPLE_QUIZZ, null, 2),
     )
   }
 
   const isQuizzMetaExists = fs.existsSync(getPath("quizz-meta.json"))
+
   if (!isQuizzMetaExists) {
-    fs.writeFileSync(getPath("quizz-meta.json"), JSON.stringify({}, null, 2))
+    atomicWriteFileSync(getPath("quizz-meta.json"), JSON.stringify({}, null, 2))
   }
 
   const isFoldersExists = fs.existsSync(getPath("folders.json"))
+
   if (!isFoldersExists) {
-    fs.writeFileSync(
+    atomicWriteFileSync(
       getPath("folders.json"),
       JSON.stringify({ folders: [] }, null, 2),
     )
@@ -105,6 +199,7 @@ export const getGameConfig = (): GameConfig => {
   const isExists = fs.existsSync(getPath("game.json"))
 
   let fileConfig: Partial<GameConfig> = {}
+
   if (isExists) {
     try {
       const config = fs.readFileSync(getPath("game.json"), "utf-8")
@@ -116,7 +211,7 @@ export const getGameConfig = (): GameConfig => {
   }
 
   const managerPassword =
-    process.env.MANAGER_PASSWORD || fileConfig.managerPassword || "PASSWORD"
+    process.env.MANAGER_PASSWORD ?? fileConfig.managerPassword ?? "PASSWORD"
 
   return {
     managerPassword,
@@ -125,43 +220,59 @@ export const getGameConfig = (): GameConfig => {
 
 export const getQuizzMetaStore = (): QuizzMetaStore => {
   const filePath = getPath("quizz-meta.json")
+
   if (!fs.existsSync(filePath)) {
     return createEmptyMetaStore()
   }
+
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(filePath, "utf-8"))
+
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      backupCorruptFile(filePath)
+
       return createEmptyMetaStore()
     }
+
     const store = Object.assign(
       createEmptyMetaStore(),
       parsed as QuizzMetaStore,
     )
+
     for (const forbidden of FORBIDDEN_IDS) {
-      delete store[forbidden]
+      Reflect.deleteProperty(store, forbidden)
     }
+
     return store
   } catch (error) {
     console.error("Failed to parse quizz-meta.json:", error)
+    backupCorruptFile(filePath)
+
     return createEmptyMetaStore()
   }
 }
 
-export const saveQuizzMetaStore = (store: QuizzMetaStore) => {
+export const saveQuizzMetaStore = (store: QuizzMetaStore): void => {
   try {
-    fs.writeFileSync(getPath("quizz-meta.json"), JSON.stringify(store, null, 2))
+    atomicWriteFileSync(
+      getPath("quizz-meta.json"),
+      JSON.stringify(store, null, 2),
+    )
   } catch (error) {
     console.error("Failed to save quizz-meta.json:", error)
+    throw error
   }
 }
 
 export const getQuizzMeta = () => {
   const store = getQuizzMetaStore()
+
   return getQuizz(false).map(({ id, subject, questions }) => {
     const hasMismatch = questions.some(hasSentenceMismatch)
 
     const filePath = getPath(`quizz/${id}.json`)
     let lastModified = ""
+
     try {
       lastModified = fs.statSync(filePath).mtime.toISOString()
     } catch {
@@ -191,6 +302,7 @@ const healQuizz = (
   const questionsBefore = parsed.questions
     ? JSON.stringify(parsed.questions)
     : ""
+
   if (parsed.questions && Array.isArray(parsed.questions)) {
     parsed.questions = parsed.questions.map((q) => {
       if (q.type && q.type !== QUESTION_TYPES.SENTENCE) {
@@ -214,10 +326,12 @@ const healQuizz = (
           sentenceQuestion.correctSentence,
           sentenceQuestion.scrambledChunks,
         )
+
         if (healed.length > 0) {
           return { ...sentenceQuestion, correctChunks: healed }
         }
       }
+
       return q
     })
   }
@@ -227,11 +341,12 @@ const healQuizz = (
     : false
 
   if (modified) {
-    fs.writeFileSync(filePath, JSON.stringify(parsed, null, 2))
+    atomicWriteFileSync(filePath, JSON.stringify(parsed, null, 2))
     console.info(
       `Auto-healed invalid correctChunks in quizz config "${identifier}"`,
     )
   }
+
   return modified
 }
 
@@ -272,12 +387,12 @@ export const getQuizz = (includeDeleted = false) => {
     const metaStore = getQuizzMetaStore()
 
     const quizz: QuizzWithId[] = files.flatMap((file) => {
-      const id = file.replace(/\.json$/, "")
+      const id = file.slice(0, -5)
 
       if (
         !includeDeleted &&
         Object.hasOwn(metaStore, id) &&
-        metaStore[id]?.deletedAt
+        Boolean(metaStore[id].deletedAt)
       ) {
         return []
       }
@@ -347,7 +462,7 @@ export const updateQuizz = (id: string, data: unknown): { id: string } => {
     throw new Error(`Quizz "${id}" not found`)
   }
 
-  fs.writeFileSync(oldPath, JSON.stringify(result.data, null, 2))
+  atomicWriteFileSync(oldPath, JSON.stringify(result.data, null, 2))
 
   return { id }
 }
@@ -361,6 +476,13 @@ export const deleteQuizz = (id: string): void => {
   }
 
   fs.unlinkSync(filePath)
+
+  const store = getQuizzMetaStore()
+
+  if (Object.hasOwn(store, id)) {
+    Reflect.deleteProperty(store, id)
+    saveQuizzMetaStore(store)
+  }
 }
 
 export const saveResult = (data: GameResult): void => {
@@ -369,10 +491,10 @@ export const saveResult = (data: GameResult): void => {
     const resultsPath = getPath("results")
 
     if (!fs.existsSync(resultsPath)) {
-      fs.mkdirSync(resultsPath)
+      fs.mkdirSync(resultsPath, { recursive: true })
     }
 
-    fs.writeFileSync(
+    atomicWriteFileSync(
       getPath(`results/${data.id}.json`),
       JSON.stringify(data, null, 2),
     )
@@ -460,20 +582,18 @@ export const saveQuizz = (data: unknown): { id: string } => {
     throw new Error("errors:quizz.duplicateTitle")
   }
 
-  const id = normalizeFilename(result.data.subject)
-  const filePath = getPath(`quizz/${id}.json`)
-
-  fs.writeFileSync(filePath, JSON.stringify(result.data, null, 2))
+  const id = writeNewQuizzFile(result.data.subject, result.data)
 
   // Extract folder from raw data if present
   let folder = ""
+
   if (
     data &&
     typeof data === "object" &&
     "folder" in data &&
     typeof data.folder === "string"
   ) {
-    folder = data.folder
+    ;({ folder } = data)
   }
 
   // Initialize metadata in store
@@ -486,24 +606,34 @@ export const saveQuizz = (data: unknown): { id: string } => {
 
 export const getTrashMeta = (): QuizzMeta[] => {
   const store = getQuizzMetaStore()
-  const deletedIds = Object.keys(store).filter((id) => store[id]?.deletedAt)
+  const deletedIds = Object.keys(store).filter((id) =>
+    Boolean(store[id].deletedAt),
+  )
 
   return deletedIds
     .map((id): QuizzMeta | null => {
       try {
         assertSafeId(id)
         const filePath = getPath(`quizz/${id}.json`)
-        if (!fs.existsSync(filePath)) return null
+
+        if (!fs.existsSync(filePath)) {
+          return null
+        }
+
         const data = fs.readFileSync(filePath, "utf-8")
-        const parsed = JSON.parse(data)
+        const parsed = JSON.parse(data) as {
+          subject?: string
+          questions?: unknown[]
+        }
         const entry = Object.hasOwn(store, id) ? store[id] : undefined
+
         return {
           id,
-          subject: parsed.subject || "Untitled",
-          questionCount: parsed.questions?.length || 0,
-          deletedAt: entry?.deletedAt || undefined,
-          folder: entry?.folder || "",
-          favorite: entry?.favorite || false,
+          subject: parsed.subject ?? "Untitled",
+          questionCount: parsed.questions?.length ?? 0,
+          deletedAt: entry?.deletedAt ?? undefined,
+          folder: entry?.folder ?? "",
+          favorite: entry?.favorite ?? false,
         }
       } catch {
         return null
@@ -514,82 +644,125 @@ export const getTrashMeta = (): QuizzMeta[] => {
 
 export const getFolders = (): string[] => {
   const filePath = getPath("folders.json")
+
   if (!fs.existsSync(filePath)) {
     return []
   }
+
   try {
-    const data = JSON.parse(fs.readFileSync(filePath, "utf-8"))
-    return data.folders || []
+    const parsed: unknown = JSON.parse(fs.readFileSync(filePath, "utf-8"))
+
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      !("folders" in parsed) ||
+      !Array.isArray((parsed as { folders?: unknown }).folders)
+    ) {
+      backupCorruptFile(filePath)
+
+      return []
+    }
+
+    return (parsed as { folders: unknown[] }).folders.filter(
+      (entry): entry is string => typeof entry === "string",
+    )
   } catch (error) {
     console.error("Failed to parse folders.json:", error)
+    backupCorruptFile(filePath)
+
     return []
   }
 }
 
 export const saveFolders = (folders: string[]): void => {
   try {
-    fs.writeFileSync(
+    atomicWriteFileSync(
       getPath("folders.json"),
       JSON.stringify({ folders }, null, 2),
     )
   } catch (error) {
     console.error("Failed to save folders.json:", error)
+    throw error
   }
 }
 
 export const createFolder = (name: string): void => {
+  const normalized = validateFolderPath(name)
   const folders = getFolders()
-  if (!folders.includes(name)) {
-    folders.push(name)
+
+  if (!folders.includes(normalized)) {
+    folders.push(normalized)
     saveFolders(folders)
   }
 }
 
 export const deleteFolder = (name: string): void => {
   const folders = getFolders()
-  const updated = folders.filter((f) => f !== name && !f.startsWith(name + "/"))
+  const updated = folders.filter((f) => f !== name && !f.startsWith(`${name}/`))
   saveFolders(updated)
 
   const store = getQuizzMetaStore()
   const now = new Date().toISOString()
   let modified = false
+
   for (const [, entry] of Object.entries(store)) {
     if (
       entry.folder === name ||
-      (entry.folder && entry.folder.startsWith(name + "/"))
+      Boolean(entry.folder?.startsWith(`${name}/`))
     ) {
-      entry.deletedAt = now
+      entry.deletedAt ??= now
       entry.folder = ""
       modified = true
     }
   }
+
   if (modified) {
     saveQuizzMetaStore(store)
   }
 }
 
 export const renameFolder = (oldName: string, newName: string): void => {
+  const normalizedOld = validateFolderPath(oldName)
+  const normalizedNew = validateFolderPath(newName)
+
+  if (
+    normalizedOld === normalizedNew ||
+    normalizedNew.startsWith(`${normalizedOld}/`)
+  ) {
+    throw new Error("errors:invalidRequest")
+  }
+
   const folders = getFolders()
-  const updatedFolders = folders.map((f) => {
-    if (f === oldName) return newName
-    if (f.startsWith(oldName + "/")) {
-      return newName + f.slice(oldName.length)
-    }
-    return f
-  })
+  const updatedFolders = Array.from(
+    new Set(
+      folders.map((f) => {
+        if (f === normalizedOld) {
+          return normalizedNew
+        }
+
+        if (f.startsWith(`${normalizedOld}/`)) {
+          return normalizedNew + f.slice(normalizedOld.length)
+        }
+
+        return f
+      }),
+    ),
+  )
   saveFolders(updatedFolders)
 
   const store = getQuizzMetaStore()
   let modified = false
+
   for (const [, entry] of Object.entries(store)) {
-    if (entry.folder === oldName) {
-      entry.folder = newName
+    if (entry.folder === normalizedOld) {
+      entry.folder = normalizedNew
       modified = true
-    } else if (entry.folder && entry.folder.startsWith(oldName + "/")) {
-      entry.folder = newName + entry.folder.slice(oldName.length)
+    } else if (entry.folder?.startsWith(`${normalizedOld}/`)) {
+      entry.folder = normalizedNew + entry.folder.slice(normalizedOld.length)
       modified = true
     }
   }
+
   if (modified) {
     saveQuizzMetaStore(store)
   }
@@ -598,24 +771,30 @@ export const renameFolder = (oldName: string, newName: string): void => {
 export const moveQuizz = (ids: string[], folder: string): void => {
   ids.forEach(assertSafeId)
   const store = getQuizzMetaStore()
+
   for (const id of ids) {
     if (!Object.hasOwn(store, id)) {
       store[id] = {}
     }
+
     store[id].folder = folder
   }
+
   saveQuizzMetaStore(store)
 }
 
 export const toggleFavorite = (ids: string[]): void => {
   ids.forEach(assertSafeId)
   const store = getQuizzMetaStore()
+
   for (const id of ids) {
     if (!Object.hasOwn(store, id)) {
       store[id] = {}
     }
+
     store[id].favorite = !store[id].favorite
   }
+
   saveQuizzMetaStore(store)
 }
 
@@ -623,73 +802,87 @@ export const softDeleteQuizz = (ids: string[]): void => {
   ids.forEach(assertSafeId)
   const store = getQuizzMetaStore()
   const now = new Date().toISOString()
+
   for (const id of ids) {
     if (!Object.hasOwn(store, id)) {
       store[id] = {}
     }
-    store[id].deletedAt = now
+
+    store[id].deletedAt ??= now
   }
+
   saveQuizzMetaStore(store)
 }
 
 export const restoreQuizz = (ids: string[]): void => {
   ids.forEach(assertSafeId)
   const store = getQuizzMetaStore()
+
   for (const id of ids) {
     if (Object.hasOwn(store, id)) {
       store[id].deletedAt = null
     }
   }
+
   saveQuizzMetaStore(store)
 }
 
 export const permanentDeleteQuizz = (ids: string[]): void => {
   ids.forEach(assertSafeId)
   const store = getQuizzMetaStore()
+
   for (const id of ids) {
     const filePath = getPath(`quizz/${id}.json`)
+
     if (fs.existsSync(filePath)) {
       fs.unlinkSync(filePath)
     }
-    delete store[id]
+
+    Reflect.deleteProperty(store, id)
   }
+
   saveQuizzMetaStore(store)
 }
 
 export const duplicateQuizz = (id: string): { id: string } => {
   assertSafeId(id)
   const filePath = getPath(`quizz/${id}.json`)
+
   if (!fs.existsSync(filePath)) {
     throw new Error(`Quizz "${id}" not found`)
   }
-  const data = fs.readFileSync(filePath, "utf-8")
-  const parsed = JSON.parse(data)
 
-  const baseSubject = parsed.subject || "Untitled"
+  const data = fs.readFileSync(filePath, "utf-8")
+  const parsed = JSON.parse(data) as {
+    subject?: string
+    questions?: unknown[]
+  }
+
+  const baseSubject = parsed.subject ?? "Untitled"
   let newSubject = `Copy of ${baseSubject}`
 
-  const existing = getQuizz(true) // check all including soft deleted to avoid duplicate filename/id issues
+  // Check all including soft deleted to avoid duplicate filename/id issues
+  const existing = getQuizz(true)
   let count = 1
+
   while (
     existing.some(
       (q) => q.subject.toLowerCase().trim() === newSubject.toLowerCase().trim(),
     )
   ) {
     newSubject = `Copy of ${baseSubject} (${count})`
-    count++
+    count += 1
   }
 
   parsed.subject = newSubject
 
-  const newId = normalizeFilename(newSubject)
-  const newFilePath = getPath(`quizz/${newId}.json`)
-  fs.writeFileSync(newFilePath, JSON.stringify(parsed, null, 2))
+  const newId = writeNewQuizzFile(newSubject, parsed)
 
   const store = getQuizzMetaStore()
   const oldEntry = Object.hasOwn(store, id) ? store[id] : {}
   store[newId] = {
-    folder: oldEntry.folder || "",
-    favorite: oldEntry.favorite || false,
+    folder: oldEntry.folder ?? "",
+    favorite: oldEntry.favorite ?? false,
     deletedAt: null,
   }
   saveQuizzMetaStore(store)
@@ -707,45 +900,49 @@ export const combineQuizzes = (
   const isDuplicate = existing.some(
     (q) => q.subject.toLowerCase().trim() === subject.toLowerCase().trim(),
   )
+
   if (isDuplicate) {
     throw new Error("errors:quizz.duplicateTitle")
   }
 
   const questions: Question[] = []
+
   for (const id of ids) {
     try {
       const q = getQuizzById(id)
-      if (q && q.questions) {
-        questions.push(...q.questions)
-      }
+      questions.push(...q.questions)
     } catch (err) {
       console.error(`Failed to load quiz ${id} for combining:`, err)
     }
   }
 
-  const combinedData = {
+  const validation = quizzValidator.safeParse({
     subject,
     questions,
+  })
+
+  if (!validation.success) {
+    throw new Error(validation.error.issues[0].message)
   }
 
-  const newId = normalizeFilename(subject)
-  const filePath = getPath(`quizz/${newId}.json`)
-  fs.writeFileSync(filePath, JSON.stringify(combinedData, null, 2))
+  const newId = writeNewQuizzFile(validation.data.subject, validation.data)
 
   const store = getQuizzMetaStore()
 
-  // Determine if a folder is explicitly provided, or if all source quizzes are in the same folder
-  let targetFolder = folder || ""
-  if (!targetFolder && ids.length > 0) {
-    const firstId = ids[0]
+  // Determine if a folder is explicitly provided (including ""), or if all source quizzes share one folder
+  let targetFolder = folder ?? ""
+
+  if (folder === undefined && ids.length > 0) {
+    const [firstId] = ids
     const firstFolder = Object.hasOwn(store, firstId)
-      ? store[firstId]?.folder || ""
+      ? (store[firstId].folder ?? "")
       : ""
     const allSameFolder = ids.every(
       (id) =>
-        (Object.hasOwn(store, id) ? store[id]?.folder || "" : "") ===
+        (Object.hasOwn(store, id) ? (store[id].folder ?? "") : "") ===
         firstFolder,
     )
+
     if (allSameFolder) {
       targetFolder = firstFolder
     }
@@ -764,9 +961,15 @@ export const purgeExpiredTrash = (): void => {
 
   for (const [id, entry] of Object.entries(store)) {
     if (entry.deletedAt) {
-      const deletedDate = new Date(entry.deletedAt)
-      const diffTime = Math.abs(now.getTime() - deletedDate.getTime())
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
+      const deletedMs = new Date(entry.deletedAt).getTime()
+
+      if (Number.isNaN(deletedMs)) {
+        continue
+      }
+
+      const diffTime = now.getTime() - deletedMs
+      const diffDays = diffTime / (1000 * 60 * 60 * 24)
+
       if (diffDays > 30) {
         expiredIds.push(id)
       }

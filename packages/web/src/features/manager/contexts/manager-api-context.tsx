@@ -14,6 +14,7 @@ import type {
   Question,
   QuizzWithId,
 } from "@razzia/common/types/game"
+import type { SocketAckCallback } from "@razzia/common/types/game/socket"
 import {
   hasSentenceMismatch,
   isSentenceQuestion,
@@ -28,10 +29,12 @@ import {
   type SharedSyncCredentials,
 } from "@razzia/web/features/auth/shared-sync-cookie"
 import {
+  socketClient,
   useEvent,
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
+import i18n from "@razzia/web/i18n"
 import {
   getConvexClient,
   IS_CONVEX_MODE,
@@ -41,6 +44,7 @@ import {
 import { ConvexProvider, useMutation, useQuery } from "convex/react"
 import { ConvexError } from "convex/values"
 import {
+  Component,
   createContext,
   useCallback,
   useContext,
@@ -48,11 +52,15 @@ import {
   useMemo,
   useRef,
   useState,
+  type ErrorInfo,
   type ReactNode,
 } from "react"
+import toast from "react-hot-toast"
 
 export type ManagerBackendMode = "local" | "convex"
+
 export type ManagerAuthStatus = "loading" | "authenticated" | "unauthenticated"
+
 export type ManagerSettingsPatch = ConvexUpdateSettingsArgs
 
 export type WorkspaceSignInResult =
@@ -65,6 +73,7 @@ export interface ManagerApiContextValue {
   config: ManagerConfig | null
   settings: RazzmatazzSettings | null
   socketAuthenticated: boolean
+  socketAuthFailed: boolean
   signInWithPassword: (_password: string) => void
   signInWithWorkspace: (
     _syncCode: string,
@@ -113,63 +122,121 @@ const mapAuthErrorCode = (code: WorkspaceAuthErrorCode): string => {
   switch (code) {
     case "INVALID_PIN":
       return "errors:manager.invalidWorkspacePin"
+
     case "NOT_FOUND":
       return "errors:manager.workspaceNotFound"
+
     case "FORBIDDEN_ORIGIN":
       return "errors:manager.forbiddenOrigin"
+
     case "INVALID_CODE":
       return "errors:manager.invalidSyncCode"
+
+    case "INVALID_CREDENTIALS":
+      return "errors:auth.invalidCredentials"
+
+    case "RATE_LIMITED":
+      return "errors:auth.rateLimited"
   }
 }
 
 const mapCreateErrorCode = (code: CreateWorkspaceErrorCode): string => {
-  switch (code) {
-    case "ALREADY_TAKEN":
-    case "ALREADY_EXISTS":
-      return "errors:manager.workspaceAlreadyTaken"
-    default:
-      return mapAuthErrorCode(code)
+  if (code === "ALREADY_TAKEN" || code === "ALREADY_EXISTS") {
+    return "errors:manager.workspaceAlreadyTaken"
   }
+
+  return mapAuthErrorCode(code)
 }
 
 const PIN_PATTERN = /^\d{4}$/
 
+const AUTH_RECOVERY_CODES = new Set<WorkspaceAuthErrorCode>([
+  "INVALID_PIN",
+  "NOT_FOUND",
+  "FORBIDDEN_ORIGIN",
+  "INVALID_CREDENTIALS",
+  "INVALID_CODE",
+])
+
+const extractConvexAuthErrorCode = (
+  err: unknown,
+): WorkspaceAuthErrorCode | null => {
+  if (!(err instanceof ConvexError)) {
+    return null
+  }
+
+  const data: unknown = err.data
+  const code =
+    typeof data === "object" &&
+    data !== null &&
+    "code" in data &&
+    typeof (data as { code?: unknown }).code === "string"
+      ? ((data as { code: string }).code as WorkspaceAuthErrorCode)
+      : null
+
+  return code && AUTH_RECOVERY_CODES.has(code) ? code : null
+}
+
 const shouldClearStoredCredentials = (code: WorkspaceAuthErrorCode): boolean =>
-  code === "INVALID_PIN" || code === "NOT_FOUND" || code === "INVALID_CODE"
+  code === "INVALID_PIN" ||
+  code === "NOT_FOUND" ||
+  code === "INVALID_CODE" ||
+  code === "INVALID_CREDENTIALS"
 
 const mapConvexErrorToKey = (
   err: unknown,
   fallbackKey: string,
 ): { errorKey: string; message?: string } => {
   if (err instanceof ConvexError) {
-    const data = err.data as { code?: unknown; message?: unknown } | string
-    const code =
-      typeof data === "object" && data !== null && typeof data.code === "string"
-        ? data.code
-        : undefined
-    const message =
-      typeof data === "string"
-        ? data
-        : typeof data === "object" &&
-            data !== null &&
-            typeof data.message === "string"
-          ? data.message
-          : undefined
+    const data: unknown = err.data
+    let code: string | undefined = undefined
+    let message: string | undefined = undefined
+
+    if (typeof data === "string") {
+      message = data
+    } else if (typeof data === "object" && data !== null) {
+      const { code: rawCode, message: rawMessage } = data as {
+        code?: unknown
+        message?: unknown
+      }
+
+      if (typeof rawCode === "string") {
+        code = rawCode
+      }
+
+      if (typeof rawMessage === "string") {
+        message = rawMessage
+      }
+    }
 
     switch (code) {
       case "DUPLICATE_TITLE":
         return { errorKey: "errors:quizz.duplicateTitle", message }
+
       case "ALREADY_TAKEN":
+        return { errorKey: "errors:manager.workspaceAlreadyTaken", message }
+
       case "ALREADY_EXISTS":
         return { errorKey: "errors:manager.workspaceAlreadyTaken", message }
+
       case "INVALID_PIN":
         return { errorKey: "errors:manager.invalidWorkspacePin", message }
+
       case "NOT_FOUND":
         return { errorKey: "errors:manager.workspaceNotFound", message }
+
       case "FORBIDDEN_ORIGIN":
         return { errorKey: "errors:manager.forbiddenOrigin", message }
+
       case "INVALID_CODE":
         return { errorKey: "errors:manager.invalidSyncCode", message }
+
+      case "INVALID_CREDENTIALS":
+        return { errorKey: "errors:auth.invalidCredentials", message }
+
+      case "RATE_LIMITED":
+        return { errorKey: "errors:auth.rateLimited", message }
+
       default:
         break
     }
@@ -312,6 +379,7 @@ const toManagerConfig = (
   folders: dashboard.folders,
   results: dashboard.results.map((r) => ({
     id: r.id,
+    quizId: r.quizId,
     subject: r.subject,
     date: r.date,
     playerCount: r.playerCount,
@@ -334,6 +402,64 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
 
     return next
   }, [])
+
+  const withSocketAck = useCallback(
+    <TData = unknown,>(
+      emitFn: (_ack: SocketAckCallback<TData>) => void,
+      fallbackError: string,
+    ): Promise<TData | undefined> =>
+      new Promise((resolve, reject) => {
+        if (!socket.connected) {
+          reject(new Error("errors:manager.hostOffline"))
+
+          return
+        }
+
+        let settled = false
+
+        const cleanup = () => {
+          window.clearTimeout(timer)
+          socket.off("disconnect", handleDisconnect)
+        }
+
+        const handleDisconnect = () => {
+          if (settled) {
+            return
+          }
+
+          settled = true
+          cleanup()
+          reject(new Error("errors:manager.hostOffline"))
+        }
+
+        const timer = window.setTimeout(() => {
+          if (settled) {
+            return
+          }
+
+          settled = true
+          cleanup()
+          reject(new Error(fallbackError))
+        }, REQUEST_TIMEOUT_MS)
+
+        socket.on("disconnect", handleDisconnect)
+        emitFn((res) => {
+          if (settled) {
+            return
+          }
+
+          settled = true
+          cleanup()
+
+          if (res.ok) {
+            resolve(res.data)
+          } else {
+            reject(new Error(res.error || fallbackError))
+          }
+        })
+      }),
+    [socket],
+  )
 
   useEvent(EVENTS.MANAGER.CONFIG, (data) => {
     setConfig(data)
@@ -376,12 +502,19 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
       enqueueQuizOp(
         () =>
           new Promise((resolve, reject) => {
+            if (!socket.connected) {
+              reject(new Error("errors:manager.hostOffline"))
+
+              return
+            }
+
             let settled = false
 
             const cleanup = () => {
               window.clearTimeout(timer)
               socket.off(EVENTS.QUIZZ.DATA, handleData)
               socket.off(EVENTS.QUIZZ.ERROR, handleError)
+              socket.off("disconnect", handleDisconnect)
             }
 
             const handleData = (data: QuizzWithId) => {
@@ -404,6 +537,16 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
               reject(new Error(message))
             }
 
+            const handleDisconnect = () => {
+              if (settled) {
+                return
+              }
+
+              settled = true
+              cleanup()
+              reject(new Error("errors:manager.hostOffline"))
+            }
+
             const timer = window.setTimeout(() => {
               if (settled) {
                 return
@@ -416,6 +559,7 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
 
             socket.on(EVENTS.QUIZZ.DATA, handleData)
             socket.on(EVENTS.QUIZZ.ERROR, handleError)
+            socket.on("disconnect", handleDisconnect)
             socket.emit(EVENTS.QUIZZ.GET, id)
           }),
       ),
@@ -431,12 +575,19 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
       enqueueQuizOp(
         () =>
           new Promise((resolve, reject) => {
+            if (!socket.connected) {
+              reject(new Error("errors:manager.hostOffline"))
+
+              return
+            }
+
             let settled = false
 
             const cleanup = () => {
               window.clearTimeout(timer)
               socket.off(EVENTS.QUIZZ.SAVE_SUCCESS, handleSuccess)
               socket.off(EVENTS.QUIZZ.ERROR, handleError)
+              socket.off("disconnect", handleDisconnect)
             }
 
             const handleSuccess = (res: { id: string }) => {
@@ -459,6 +610,16 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
               reject(new Error(message))
             }
 
+            const handleDisconnect = () => {
+              if (settled) {
+                return
+              }
+
+              settled = true
+              cleanup()
+              reject(new Error("errors:manager.hostOffline"))
+            }
+
             const timer = window.setTimeout(() => {
               if (settled) {
                 return
@@ -471,6 +632,7 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
 
             socket.on(EVENTS.QUIZZ.SAVE_SUCCESS, handleSuccess)
             socket.on(EVENTS.QUIZZ.ERROR, handleError)
+            socket.on("disconnect", handleDisconnect)
             socket.emit(EVENTS.QUIZZ.SAVE, {
               subject: data.subject,
               questions: sanitizeQuestions(data.questions),
@@ -490,12 +652,19 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
       enqueueQuizOp(
         () =>
           new Promise((resolve, reject) => {
+            if (!socket.connected) {
+              reject(new Error("errors:manager.hostOffline"))
+
+              return
+            }
+
             let settled = false
 
             const cleanup = () => {
               window.clearTimeout(timer)
               socket.off(EVENTS.QUIZZ.UPDATE_SUCCESS, handleSuccess)
               socket.off(EVENTS.QUIZZ.ERROR, handleError)
+              socket.off("disconnect", handleDisconnect)
             }
 
             const handleSuccess = (res: { id: string }) => {
@@ -518,6 +687,16 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
               reject(new Error(message))
             }
 
+            const handleDisconnect = () => {
+              if (settled) {
+                return
+              }
+
+              settled = true
+              cleanup()
+              reject(new Error("errors:manager.hostOffline"))
+            }
+
             const timer = window.setTimeout(() => {
               if (settled) {
                 return
@@ -530,6 +709,7 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
 
             socket.on(EVENTS.QUIZZ.UPDATE_SUCCESS, handleSuccess)
             socket.on(EVENTS.QUIZZ.ERROR, handleError)
+            socket.on("disconnect", handleDisconnect)
             socket.emit(EVENTS.QUIZZ.UPDATE, {
               id: data.id,
               subject: data.subject,
@@ -541,57 +721,57 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
   )
 
   const moveQuizzes = useCallback(
-    (ids: string[], folder: string): Promise<void> => {
-      socket.emit(EVENTS.QUIZZ.MOVE, { ids, folder })
-
-      return Promise.resolve()
-    },
-    [socket],
+    (ids: string[], folder: string): Promise<void> =>
+      withSocketAck(
+        (ack) => socket.emit(EVENTS.QUIZZ.MOVE, { ids, folder }, ack),
+        "errors:quizz.failedToMove",
+      ).then(() => undefined),
+    [socket, withSocketAck],
   )
 
   const toggleFavorite = useCallback(
-    (ids: string[]): Promise<void> => {
-      socket.emit(EVENTS.QUIZZ.TOGGLE_FAVORITE, ids)
-
-      return Promise.resolve()
-    },
-    [socket],
+    (ids: string[]): Promise<void> =>
+      withSocketAck(
+        (ack) => socket.emit(EVENTS.QUIZZ.TOGGLE_FAVORITE, ids, ack),
+        "errors:quizz.failedToFavorite",
+      ).then(() => undefined),
+    [socket, withSocketAck],
   )
 
   const softDeleteQuizzes = useCallback(
-    (ids: string[]): Promise<void> => {
-      socket.emit(EVENTS.QUIZZ.SOFT_DELETE, ids)
-
-      return Promise.resolve()
-    },
-    [socket],
+    (ids: string[]): Promise<void> =>
+      withSocketAck(
+        (ack) => socket.emit(EVENTS.QUIZZ.SOFT_DELETE, ids, ack),
+        "errors:quizz.failedToDelete",
+      ).then(() => undefined),
+    [socket, withSocketAck],
   )
 
   const restoreQuizzes = useCallback(
-    (ids: string[]): Promise<void> => {
-      socket.emit(EVENTS.QUIZZ.RESTORE, ids)
-
-      return Promise.resolve()
-    },
-    [socket],
+    (ids: string[]): Promise<void> =>
+      withSocketAck(
+        (ack) => socket.emit(EVENTS.QUIZZ.RESTORE, ids, ack),
+        "errors:quizz.failedToRestore",
+      ).then(() => undefined),
+    [socket, withSocketAck],
   )
 
   const permanentDeleteQuizzes = useCallback(
-    (ids: string[]): Promise<void> => {
-      socket.emit(EVENTS.QUIZZ.PERMANENT_DELETE, ids)
-
-      return Promise.resolve()
-    },
-    [socket],
+    (ids: string[]): Promise<void> =>
+      withSocketAck(
+        (ack) => socket.emit(EVENTS.QUIZZ.PERMANENT_DELETE, ids, ack),
+        "errors:quizz.failedToDelete",
+      ).then(() => undefined),
+    [socket, withSocketAck],
   )
 
   const duplicateQuiz = useCallback(
-    (id: string): Promise<void> => {
-      socket.emit(EVENTS.QUIZZ.DUPLICATE, id)
-
-      return Promise.resolve()
-    },
-    [socket],
+    (id: string): Promise<void> =>
+      withSocketAck<{ id: string }>(
+        (ack) => socket.emit(EVENTS.QUIZZ.DUPLICATE, id, ack),
+        "errors:quizz.failedToDuplicate",
+      ).then(() => undefined),
+    [socket, withSocketAck],
   )
 
   const combineQuizzes = useCallback(
@@ -599,84 +779,65 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
       ids: string[]
       subject: string
       folder?: string
-    }): Promise<void> => {
-      socket.emit(EVENTS.QUIZZ.COMBINE, data)
-
-      return Promise.resolve()
-    },
-    [socket],
+    }): Promise<void> =>
+      withSocketAck<{ id: string }>(
+        (ack) => socket.emit(EVENTS.QUIZZ.COMBINE, data, ack),
+        "errors:quizz.failedToCombine",
+      ).then(() => undefined),
+    [socket, withSocketAck],
   )
 
   const createFolder = useCallback(
-    (name: string): Promise<void> => {
-      socket.emit(EVENTS.MANAGER.CREATE_FOLDER, name)
-
-      return Promise.resolve()
-    },
-    [socket],
+    (name: string): Promise<void> =>
+      withSocketAck(
+        (ack) => socket.emit(EVENTS.MANAGER.CREATE_FOLDER, name, ack),
+        "errors:manager.failedToCreateFolder",
+      ).then(() => undefined),
+    [socket, withSocketAck],
   )
 
   const renameFolder = useCallback(
-    (oldName: string, newName: string): Promise<void> => {
-      socket.emit(EVENTS.MANAGER.RENAME_FOLDER, { oldName, newName })
-
-      return Promise.resolve()
-    },
-    [socket],
+    (oldName: string, newName: string): Promise<void> =>
+      withSocketAck(
+        (ack) =>
+          socket.emit(EVENTS.MANAGER.RENAME_FOLDER, { oldName, newName }, ack),
+        "errors:manager.failedToRenameFolder",
+      ).then(() => undefined),
+    [socket, withSocketAck],
   )
 
   const deleteFolder = useCallback(
-    (name: string): Promise<void> => {
-      socket.emit(EVENTS.MANAGER.DELETE_FOLDER, name)
-
-      return Promise.resolve()
-    },
-    [socket],
+    (name: string): Promise<void> =>
+      withSocketAck(
+        (ack) => socket.emit(EVENTS.MANAGER.DELETE_FOLDER, name, ack),
+        "errors:manager.failedToDeleteFolder",
+      ).then(() => undefined),
+    [socket, withSocketAck],
   )
 
   const getResult = useCallback(
-    (id: string): Promise<GameResult> =>
-      new Promise((resolve, reject) => {
-        let settled = false
+    async (id: string): Promise<GameResult> => {
+      const data = await withSocketAck<GameResult>(
+        (ack) => socket.emit(EVENTS.RESULTS.GET, id, ack),
+        "errors:results.notFound",
+      )
 
-        const cleanup = () => {
-          window.clearTimeout(timer)
-          socket.off(EVENTS.RESULTS.DATA, handleData)
-        }
+      if (!data) {
+        throw new Error("errors:results.notFound")
+      }
 
-        const handleData = (data: GameResult) => {
-          if (data.id !== id || settled) {
-            return
-          }
-
-          settled = true
-          cleanup()
-          resolve(data)
-        }
-
-        const timer = window.setTimeout(() => {
-          if (settled) {
-            return
-          }
-
-          settled = true
-          cleanup()
-          reject(new Error("errors:game.notFound"))
-        }, REQUEST_TIMEOUT_MS)
-
-        socket.on(EVENTS.RESULTS.DATA, handleData)
-        socket.emit(EVENTS.RESULTS.GET, id)
-      }),
-    [socket],
+      return data
+    },
+    [socket, withSocketAck],
   )
 
   const deleteResult = useCallback(
-    (id: string): Promise<void> => {
-      socket.emit(EVENTS.RESULTS.DELETE, id)
-
-      return Promise.resolve()
-    },
-    [socket],
+    (id: string): Promise<void> =>
+      withSocketAck(
+        (ack) => socket.emit(EVENTS.RESULTS.DELETE, id, ack),
+        "errors:invalidRequest",
+      ).then(() => undefined),
+    [socket, withSocketAck],
   )
 
   const updateSettings = useCallback(
@@ -692,6 +853,7 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
       config,
       settings: null,
       socketAuthenticated: isConnected && config !== null,
+      socketAuthFailed: false,
       signInWithPassword,
       signInWithWorkspace,
       createWorkspace,
@@ -757,8 +919,10 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
   )
   const [activeGameId, setActiveGameId] = useState<string | null>(null)
   const [socketAuthenticated, setSocketAuthenticated] = useState(false)
+  const [socketAuthFailed, setSocketAuthFailed] = useState(false)
 
   const createWorkspaceMutation = useMutation(syncApi.createWorkspace)
+  const verifyWorkspaceAuthMutation = useMutation(syncApi.verifyWorkspaceAuth)
   const createQuizMutation = useMutation(razzmatazzApi.createQuiz)
   const updateQuizMutation = useMutation(razzmatazzApi.updateQuiz)
   const moveQuizzesMutation = useMutation(razzmatazzApi.moveQuizzes)
@@ -861,9 +1025,20 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
   }, [dashboard, activeGameId])
 
   useEffect(() => {
-    if (!isConnected) {
+    const handleDisconnect = () => {
       setSocketAuthenticated(false)
+      setSocketAuthFailed(false)
+    }
 
+    socket.on("disconnect", handleDisconnect)
+
+    return () => {
+      socket.off("disconnect", handleDisconnect)
+    }
+  }, [socket])
+
+  useEffect(() => {
+    if (!isConnected) {
       return
     }
 
@@ -879,6 +1054,7 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
 
   useEvent(EVENTS.MANAGER.AUTH_SUCCESS, ({ activeGameId: liveGameId }) => {
     setSocketAuthenticated(true)
+    setSocketAuthFailed(false)
     setActiveGameId(liveGameId ?? null)
   })
 
@@ -888,7 +1064,15 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
 
   useEvent(EVENTS.MANAGER.UNAUTHORIZED, () => {
     setSocketAuthenticated(false)
+    setSocketAuthFailed(true)
     setActiveGameId(null)
+  })
+
+  useEvent(EVENTS.MANAGER.ERROR_MESSAGE, (message) => {
+    if (!socketAuthenticated) {
+      setSocketAuthFailed(true)
+      toast.error(i18n.t(message))
+    }
   })
 
   const requireAuthArgs = useCallback((): WorkspaceAuthArgs => {
@@ -913,7 +1097,7 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
       }
 
       try {
-        const res = await convexClient.query(razzmatazzApi.verifyWorkspace, {
+        const res = await verifyWorkspaceAuthMutation({
           syncCode: cleanCode,
           ...(cleanPin ? { pin: cleanPin } : {}),
           origin: window.location.origin,
@@ -937,6 +1121,8 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
         })
 
         setSocketAuthenticated(false)
+        setSocketAuthFailed(false)
+        setActiveGameId(null)
         setCredentials(
           cleanPin
             ? { syncCode: res.normalizedCode, pin: cleanPin }
@@ -958,7 +1144,7 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
         }
       }
     },
-    [convexClient],
+    [verifyWorkspaceAuthMutation],
   )
 
   const createWorkspace = useCallback(
@@ -989,10 +1175,14 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
           }
         }
 
-        const normalizedCode =
-          ("snapshot" in res && res.snapshot?.syncCode) ||
-          ("normalizedCode" in res && res.normalizedCode) ||
-          cleanCode
+        let normalizedCode = cleanCode
+
+        if ("snapshot" in res && res.snapshot?.syncCode) {
+          normalizedCode = res.snapshot.syncCode
+        } else if ("normalizedCode" in res && res.normalizedCode) {
+          const { normalizedCode: returnedCode } = res
+          normalizedCode = returnedCode
+        }
 
         writeSharedSyncCredentials({
           syncCode: normalizedCode,
@@ -1004,6 +1194,8 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
         })
 
         setSocketAuthenticated(false)
+        setSocketAuthFailed(false)
+        setActiveGameId(null)
         setCredentials(
           cleanPin
             ? { syncCode: normalizedCode, pin: cleanPin }
@@ -1038,6 +1230,7 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
     setCredentials(null)
     setAuthStatus("unauthenticated")
     setSocketAuthenticated(false)
+    setSocketAuthFailed(false)
     setActiveGameId(null)
     socket.emit(EVENTS.MANAGER.LOGOUT)
     reset()
@@ -1323,7 +1516,8 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
       workspaceCode: credentials?.syncCode ?? null,
       config,
       settings: dashboard?.settings ?? null,
-      socketAuthenticated,
+      socketAuthenticated: isConnected && socketAuthenticated,
+      socketAuthFailed: isConnected && socketAuthFailed && !socketAuthenticated,
       signInWithPassword,
       signInWithWorkspace,
       createWorkspace,
@@ -1350,7 +1544,9 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
       credentials,
       config,
       dashboard,
+      isConnected,
       socketAuthenticated,
+      socketAuthFailed,
       signInWithPassword,
       signInWithWorkspace,
       createWorkspace,
@@ -1381,12 +1577,82 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
   )
 }
 
+interface AuthBoundaryState {
+  authErrorCode: WorkspaceAuthErrorCode | null
+  nonAuthError: Error | null
+  resetKey: number
+}
+
+class ConvexAuthErrorBoundary extends Component<
+  { children: ReactNode },
+  AuthBoundaryState
+> {
+  state: AuthBoundaryState = {
+    authErrorCode: null,
+    nonAuthError: null,
+    resetKey: 0,
+  }
+
+  static getDerivedStateFromError(error: unknown): Partial<AuthBoundaryState> {
+    const authErrorCode = extractConvexAuthErrorCode(error)
+
+    if (authErrorCode) {
+      return { authErrorCode, nonAuthError: null }
+    }
+
+    return {
+      authErrorCode: null,
+      nonAuthError: error instanceof Error ? error : new Error(String(error)),
+    }
+  }
+
+  componentDidCatch(error: unknown, _info: ErrorInfo) {
+    const authErrorCode = extractConvexAuthErrorCode(error)
+
+    if (!authErrorCode) {
+      return
+    }
+
+    clearSharedSyncCredentials({
+      cookieName: SYNC_COOKIE_NAME,
+      cookieDomain: SYNC_COOKIE_DOMAIN,
+      hostname: window.location.hostname,
+      isHttps: window.location.protocol === "https:",
+    })
+    useManagerStore.getState().reset()
+    socketClient.emit(EVENTS.MANAGER.LOGOUT)
+    toast.error(i18n.t(mapAuthErrorCode(authErrorCode)))
+
+    this.setState((prev) => ({
+      authErrorCode: null,
+      nonAuthError: null,
+      resetKey: prev.resetKey + 1,
+    }))
+  }
+
+  render() {
+    if (this.state.nonAuthError) {
+      throw this.state.nonAuthError
+    }
+
+    if (this.state.authErrorCode) {
+      return null
+    }
+
+    return (
+      <ConvexManagerInnerProvider key={this.state.resetKey}>
+        {this.props.children}
+      </ConvexManagerInnerProvider>
+    )
+  }
+}
+
 const ConvexManagerProvider = ({ children }: { children: ReactNode }) => {
   const client = useMemo(() => getConvexClient(), [])
 
   return (
     <ConvexProvider client={client}>
-      <ConvexManagerInnerProvider>{children}</ConvexManagerInnerProvider>
+      <ConvexAuthErrorBoundary>{children}</ConvexAuthErrorBoundary>
     </ConvexProvider>
   )
 }

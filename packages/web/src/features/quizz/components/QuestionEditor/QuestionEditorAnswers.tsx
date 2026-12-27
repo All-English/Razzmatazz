@@ -114,6 +114,7 @@ const QuestionEditorAnswers = () => {
 
   const handleReshuffleChunks = () => {
     const chunks = currentQuestion.scrambledChunks
+
     if (chunks.length < 2 || new Set(chunks).size < 2) {
       return
     }
@@ -123,11 +124,14 @@ const QuestionEditorAnswers = () => {
 
     for (let attempt = 0; attempt < 20; attempt += 1) {
       const shuffled = shuffleOnce(chunks)
+
       if (!isSameAsCorrectOrder(shuffled, correctSentence, correctChunks)) {
         if (!arraysEqual(shuffled, chunks)) {
           updateQuestion(currentIndex, { scrambledChunks: shuffled })
+
           return
         }
+
         fallbackCandidate ??= shuffled
       }
     }
@@ -138,14 +142,18 @@ const QuestionEditorAnswers = () => {
           if (chunks[i] === chunks[j]) {
             continue
           }
+
           const swapped = [...chunks]
           swapped[i] = chunks[j]
           swapped[j] = chunks[i]
+
           if (!isSameAsCorrectOrder(swapped, correctSentence, correctChunks)) {
             fallbackCandidate = swapped
+
             break
           }
         }
+
         if (fallbackCandidate) {
           break
         }
@@ -169,6 +177,26 @@ const QuestionEditorAnswers = () => {
   const canReshuffle =
     currentQuestion.scrambledChunks.length >= 2 &&
     new Set(currentQuestion.scrambledChunks).size >= 2
+
+  const previewChunks = (() => {
+    const usedIndices = new Set<number>()
+
+    return currentQuestion.correctChunks
+      .filter((c) => c.trim())
+      .map((chunk, i) => {
+        const matchIdx = currentQuestion.scrambledChunks.findIndex(
+          (sc, idx) => sc === chunk && !usedIndices.has(idx),
+        )
+
+        if (matchIdx !== -1) {
+          usedIndices.add(matchIdx)
+        }
+
+        const colorIndex = matchIdx !== -1 ? matchIdx : i
+
+        return { chunk, colorIndex }
+      })
+  })()
 
   return (
     <div className="z-10 flex flex-col gap-4">
@@ -282,22 +310,14 @@ const QuestionEditorAnswers = () => {
                 {t("quizz:previewMismatchPlaceholder")}
               </span>
             ) : (
-              currentQuestion.correctChunks
-                .filter((c) => c.trim())
-                .map((chunk, i) => {
-                  const originalIndex =
-                    currentQuestion.scrambledChunks.indexOf(chunk)
-                  const colorIndex = originalIndex !== -1 ? originalIndex : i
-
-                  return (
-                    <span
-                      key={i}
-                      className={`rounded-lg px-3 py-1 text-sm font-bold text-white transition-all duration-200 ${CHUNK_COLORS[colorIndex % CHUNK_COLORS.length]}`}
-                    >
-                      {chunk}
-                    </span>
-                  )
-                })
+              previewChunks.map(({ chunk, colorIndex }, i) => (
+                <span
+                  key={i}
+                  className={`rounded-lg px-3 py-1 text-sm font-bold text-white transition-all duration-200 ${CHUNK_COLORS[colorIndex % CHUNK_COLORS.length]}`}
+                >
+                  {chunk}
+                </span>
+              ))
             )}
           </div>
         </div>

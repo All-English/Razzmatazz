@@ -19,10 +19,10 @@ import Wait from "@razzia/web/features/game/components/states/Wait"
 import { STATUS } from "@razzia/common/types/game/status"
 
 export const ANSWERS_COLORS = [
-  "bg-[#E69F00] text-white",
-  "bg-[#56B4E9] text-white",
-  "bg-[#3DBFA0] text-white",
-  "bg-[#CC79A7] text-white",
+  "bg-[#B45309] text-white",
+  "bg-[#0369A1] text-white",
+  "bg-[#0F766E] text-white",
+  "bg-[#BE185D] text-white",
 ]
 
 export const ANSWERS_LABELS = ["A", "B", "C", "D"]
@@ -112,5 +112,5 @@ export const MANAGER_SKIP_BTN = {
   [STATUS.SPRINT_PROGRESS]: null,
   [STATUS.MINIGAME_INTRO]: "common:skip",
   [STATUS.MINIGAME_ACTIVE]: "common:skip",
-  [STATUS.MINIGAME_SUMMARY]: "common:next",
+  [STATUS.MINIGAME_SUMMARY]: null,
 }

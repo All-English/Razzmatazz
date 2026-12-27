@@ -34,8 +34,10 @@ import {
   type MinigameEventPacket,
   type MinigameStartResult,
 } from "@razzia/socket/services/game/minigame-manager"
-import Registry from "@razzia/socket/services/registry"
-import { createInviteCode } from "@razzia/socket/utils/game"
+import {
+  allocateInviteCode,
+  registerInviteCodeChecker,
+} from "@razzia/socket/services/invite-codes"
 import { nanoid } from "nanoid"
 import { v7 as uuid } from "uuid"
 
@@ -212,7 +214,7 @@ const buildLivePlayerStatus = (
   }
 
   if (session.phase === "awards" && session.awards) {
-    const currentPlayers = session.minigameManager.getCurrentPlayers()
+    const currentPlayers = session.minigameManager.peekCurrentPlayers()
 
     return {
       name: STATUS.FINISHED,
@@ -255,7 +257,11 @@ const emitRoomPlayerCount = (
 }
 
 const toSandboxState = (session: SandboxSessionInternal): SandboxState => {
-  const currentPlayers = session.minigameManager.getCurrentPlayers()
+  // Never mutate seenPlayers during idle snapshots
+  const currentPlayers =
+    session.phase === "idle"
+      ? session.minigameManager.peekCurrentPlayers()
+      : session.minigameManager.getCurrentPlayers()
   const botIds = new Set(session.bots.map((bot) => bot.clientId))
   const bots = currentPlayers.filter((player) => botIds.has(player.clientId))
 
@@ -289,6 +295,10 @@ class SandboxService {
   >()
   private io: Server | null = null
 
+  constructor() {
+    registerInviteCodeChecker((code) => this.sessionsByInviteCode.has(code))
+  }
+
   static getInstance(): SandboxService {
     SandboxService.instance ??= new SandboxService()
 
@@ -317,6 +327,18 @@ class SandboxService {
     return undefined
   }
 
+  getAllByManagerSocketId(socketId: string): SandboxSessionInternal[] {
+    const matches: SandboxSessionInternal[] = []
+
+    for (const session of this.sessionsById.values()) {
+      if (session.managerSocketId === socketId) {
+        matches.push(session)
+      }
+    }
+
+    return matches
+  }
+
   getByManagerClientId(clientId: string): SandboxSessionInternal | undefined {
     return this.sessionsByManagerClient.get(clientId)
   }
@@ -329,6 +351,18 @@ class SandboxService {
     }
 
     return undefined
+  }
+
+  getAllByPlayerSocketId(socketId: string): SandboxSessionInternal[] {
+    const matches: SandboxSessionInternal[] = []
+
+    for (const session of this.sessionsById.values()) {
+      if (session.livePlayers.some((player) => player.id === socketId)) {
+        matches.push(session)
+      }
+    }
+
+    return matches
   }
 
   getPlayerSandbox(
@@ -376,7 +410,7 @@ class SandboxService {
     const existing = this.sessionsByManagerClient.get(clientId)
 
     if (existing) {
-      this.destroySession(existing.sandboxId, io)
+      this.destroySession(existing.sandboxId, io, { notifyManager: false })
     }
 
     const sandboxId = uuid()
@@ -531,7 +565,11 @@ class SandboxService {
     return state
   }
 
-  destroySession(sandboxId: string, ioArg?: Server): boolean {
+  destroySession(
+    sandboxId: string,
+    ioArg?: Server,
+    options?: { notifyManager?: boolean },
+  ): boolean {
     const io = ioArg ?? this.io
     const session = this.sessionsById.get(sandboxId)
 
@@ -552,7 +590,14 @@ class SandboxService {
     session.minigameManager.destroy()
 
     if (io) {
-      io.to(session.sandboxId).emit(EVENTS.GAME.RESET, "errors:game.ended")
+      if (options?.notifyManager === false) {
+        for (const player of session.livePlayers) {
+          io.to(player.id).emit(EVENTS.GAME.RESET, "errors:game.ended")
+        }
+      } else {
+        io.to(session.sandboxId).emit(EVENTS.GAME.RESET, "errors:game.ended")
+      }
+
       io.in(session.sandboxId).socketsLeave(session.sandboxId)
     }
 
@@ -593,9 +638,11 @@ class SandboxService {
 
     if (session.managerSocketId !== socket.id) {
       const io = ioArg ?? this.io
+
       if (io && session.managerSocketId) {
         io.in(session.managerSocketId).socketsLeave(session.sandboxId)
       }
+
       session.managerSocketId = socket.id
       socket.join(session.sandboxId)
     }
@@ -920,7 +967,7 @@ class SandboxService {
     }
 
     const minigameAwards = session.minigameManager.getSessionAwardsSnapshot()
-    const currentPlayers = session.minigameManager.getCurrentPlayers()
+    const currentPlayers = session.minigameManager.peekCurrentPlayers()
     const quizAward = buildSampleQuizAward(currentPlayers)
 
     session.awards = [...minigameAwards, quizAward]
@@ -931,40 +978,35 @@ class SandboxService {
 
   handlePlayerAction(
     session: SandboxSessionInternal,
-    clientId: string,
+    socketId: string,
     action: MinigameAction,
-    ioArg?: Server,
   ): void {
     if (!this.sessionsById.has(session.sandboxId)) {
       return
     }
 
-    const isMember =
-      session.livePlayers.some((p) => p.clientId === clientId) ||
-      session.bots.some((b) => b.clientId === clientId)
+    const actingPlayer = session.livePlayers.find((p) => p.id === socketId)
 
-    if (!isMember) {
+    if (!actingPlayer) {
       return
     }
 
     pushEventLog(session, {
       dir: "c2s",
       event: `playerAction:${action.type}`,
-      payload: { clientId, payload: action.payload },
+      payload: { clientId: actingPlayer.clientId, payload: action.payload },
     })
 
-    session.minigameManager.handlePlayerAction(clientId, action)
+    session.minigameManager.handlePlayerAction(actingPlayer.clientId, action)
 
-    const io = ioArg ?? this.io
-    if (io) {
-      this.emitState(io, session)
+    if (this.io) {
+      this.emitState(this.io, session)
     }
   }
 
   handleHostAction(
     session: SandboxSessionInternal,
     action: MinigameAction,
-    ioArg?: Server,
   ): void {
     if (!this.sessionsById.has(session.sandboxId)) {
       return
@@ -978,9 +1020,8 @@ class SandboxService {
 
     session.minigameManager.handleHostAction(action)
 
-    const io = ioArg ?? this.io
-    if (io) {
-      this.emitState(io, session)
+    if (this.io) {
+      this.emitState(this.io, session)
     }
   }
 
@@ -1166,17 +1207,7 @@ class SandboxService {
   }
 
   private generateUniqueInviteCode(): string {
-    const registry = Registry.getInstance()
-    let code = ""
-
-    do {
-      code = createInviteCode(4)
-    } while (
-      registry.getGameByInviteCode(code) ||
-      this.sessionsByInviteCode.has(code)
-    )
-
-    return code
+    return allocateInviteCode((code) => this.sessionsByInviteCode.has(code))
   }
 }
 

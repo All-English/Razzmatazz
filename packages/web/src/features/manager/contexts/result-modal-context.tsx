@@ -1,8 +1,8 @@
 import type {
   GameResult,
   PlayerAnswerRecord,
-  QuestionResult,
   PracticeRoundResult,
+  QuestionResult,
 } from "@razzia/common/types/game"
 import {
   evaluateQuestionAnswer,
@@ -18,11 +18,18 @@ import {
 export const isPlayerAnswerPresent = (
   question: QuestionResult,
   pa: PlayerAnswerRecord,
-): boolean =>
-  isSentenceQuestion(question)
-    ? pa.submittedSentence !== null
-    : (pa.answerIds != null && pa.answerIds.length > 0) ||
-      pa.submittedSentence !== null
+): boolean => {
+  if (isSentenceQuestion(question)) {
+    return Boolean(pa.submittedSentence?.trim())
+  }
+
+  return (
+    (pa.answerIds !== null &&
+      pa.answerIds !== undefined &&
+      pa.answerIds.length > 0) ||
+    Boolean(pa.submittedSentence?.trim())
+  )
+}
 
 export const isPlayerAnswerCorrect = (
   question: QuestionResult,
@@ -49,10 +56,11 @@ interface ResultModalContextType {
   questionIndex: number
   total: number
   totalPlayers: number
+  questionTotalPlayers: number
   answeredCount: number
   correctCount: number
   correctPct: number
-  getPlayerPoints: (name: string) => number
+  getPlayerPoints: (_name: string) => number
   goNext: () => void
   goPrev: () => void
   onClose: () => void
@@ -66,18 +74,23 @@ type Props = PropsWithChildren<{
 }>
 
 export const ResultModalProvider = ({ children, result, onClose }: Props) => {
-  const [questionIndex, setQuestionIndex] = useState(0)
+  const [indexState, setIndexState] = useState<{
+    resultId: string
+    index: number
+  }>({ resultId: result.id, index: 0 })
 
   const isPractice = result.mode === "practice"
   const total = isPractice
     ? (result.rounds?.length ?? 0)
     : result.questions.length
+  const rawIndex = indexState.resultId === result.id ? indexState.index : 0
+  const questionIndex = total > 0 ? Math.min(rawIndex, total - 1) : 0
   const totalPlayers = result.players.length
 
   const questionResult = !isPractice
-    ? result.questions[questionIndex]
+    ? result.questions.at(questionIndex)
     : undefined
-  const roundResult = isPractice ? result.rounds?.[questionIndex] : undefined
+  const roundResult = isPractice ? result.rounds?.at(questionIndex) : undefined
 
   const answeredCount = questionResult
     ? questionResult.playerAnswers.filter((pa) =>
@@ -91,15 +104,34 @@ export const ResultModalProvider = ({ children, result, onClose }: Props) => {
       ).length
     : 0
 
+  const questionTotalPlayers = questionResult
+    ? questionResult.playerAnswers.length || totalPlayers
+    : totalPlayers
+
   const correctPct =
-    totalPlayers > 0 ? Math.round((correctCount / totalPlayers) * 100) : 0
+    questionTotalPlayers > 0
+      ? Math.min(100, Math.round((correctCount / questionTotalPlayers) * 100))
+      : 0
 
   const getPlayerPoints = (name: string) =>
     result.players.find((p) => p.username === name)?.points ?? 0
 
-  const goNext = () => setQuestionIndex((i) => Math.min(i + 1, total - 1))
+  const goNext = () => {
+    setIndexState((prev) => {
+      const current = prev.resultId === result.id ? prev.index : 0
+      const nextIndex = total > 0 ? Math.min(current + 1, total - 1) : 0
 
-  const goPrev = () => setQuestionIndex((i) => Math.max(i - 1, 0))
+      return { resultId: result.id, index: nextIndex }
+    })
+  }
+
+  const goPrev = () => {
+    setIndexState((prev) => {
+      const current = prev.resultId === result.id ? prev.index : 0
+
+      return { resultId: result.id, index: Math.max(current - 1, 0) }
+    })
+  }
 
   return (
     <ResultModalContext.Provider
@@ -110,6 +142,7 @@ export const ResultModalProvider = ({ children, result, onClose }: Props) => {
         questionIndex,
         total,
         totalPlayers,
+        questionTotalPlayers,
         answeredCount,
         correctCount,
         correctPct,

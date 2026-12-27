@@ -59,6 +59,16 @@ const WorkspaceSignIn = () => {
     }
   }
 
+  let submitLabel = t("manager:workspace.signIn")
+
+  if (isCreate) {
+    submitLabel = isPending
+      ? t("manager:workspace.creating")
+      : t("manager:workspace.createAction")
+  } else if (isPending) {
+    submitLabel = t("manager:workspace.signingIn")
+  }
+
   return (
     <div className="flex w-full max-w-80 flex-col items-center">
       <Card>
@@ -140,13 +150,7 @@ const WorkspaceSignIn = () => {
           disabled={isPending}
           onClick={() => void handleSubmit()}
         >
-          {isCreate
-            ? isPending
-              ? t("manager:workspace.creating")
-              : t("manager:workspace.createAction")
-            : isPending
-              ? t("manager:workspace.signingIn")
-              : t("manager:workspace.signIn")}
+          {submitLabel}
         </Button>
       </Card>
 

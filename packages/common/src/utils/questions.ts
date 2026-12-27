@@ -1,4 +1,8 @@
-import { QUESTION_TYPES, SCORING_MODES } from "@razzia/common/constants"
+import {
+  MAX_ANSWERS,
+  QUESTION_TYPES,
+  SCORING_MODES,
+} from "@razzia/common/constants"
 import type {
   Answer,
   AnswerSubmission,
@@ -9,7 +13,10 @@ import type {
   SentenceQuestion,
   SingleChoiceQuestion,
 } from "@razzia/common/types/game"
-import { isDerivationSuccessful } from "@razzia/common/utils/chunks"
+import {
+  isDerivationSuccessful,
+  isValidChunksOrder,
+} from "@razzia/common/utils/chunks"
 
 export interface QuestionEvaluationResult {
   correct: boolean
@@ -72,25 +79,64 @@ function getUniqueValidAnswerIds(
   )
 }
 
+function isMultisetPermutation(
+  submitted: string[],
+  expected: string[],
+): boolean {
+  if (submitted.length !== expected.length) {
+    return false
+  }
+
+  const counts = new Map<string, number>()
+
+  for (const chunk of expected) {
+    counts.set(chunk, (counts.get(chunk) ?? 0) + 1)
+  }
+
+  for (const chunk of submitted) {
+    const remaining = counts.get(chunk) ?? 0
+
+    if (remaining === 0) {
+      return false
+    }
+
+    counts.set(chunk, remaining - 1)
+  }
+
+  return true
+}
+
 export function evaluateQuestionAnswer(
   question: Question,
   submission: AnswerSubmission,
 ): QuestionEvaluationResult {
   if (isSentenceQuestion(question)) {
+    const expectedSentence = cleanAnswerText(question.correctSentence)
+
+    if (expectedSentence.length === 0) {
+      return { correct: false, scoreMultiplier: 0 }
+    }
+
     const chunks = submission.submittedChunks
 
     if (chunks && chunks.length > 0) {
-      const matched =
+      const exactMatch =
+        question.correctChunks.length > 0 &&
         chunks.length === question.correctChunks.length &&
         chunks.every((chunk, idx) => chunk === question.correctChunks[idx])
+
+      const validPermutationMatch =
+        isMultisetPermutation(chunks, question.scrambledChunks) &&
+        isValidChunksOrder(question.correctSentence, chunks)
+
+      const matched = exactMatch || validPermutationMatch
 
       return { correct: matched, scoreMultiplier: matched ? 1 : 0 }
     }
 
     if (typeof submission.submittedSentence === "string") {
       const matched =
-        cleanAnswerText(submission.submittedSentence) ===
-        cleanAnswerText(question.correctSentence)
+        cleanAnswerText(submission.submittedSentence) === expectedSentence
 
       return { correct: matched, scoreMultiplier: matched ? 1 : 0 }
     }
@@ -162,6 +208,7 @@ export function evaluateQuestionAnswer(
 
 export function countChoiceResponses(
   answers: Answer[],
+  answerCount = MAX_ANSWERS,
 ): Record<number, number> {
   const counts: Record<number, number> = {}
   const seenByPlayer = new Map<string, Set<number>>()
@@ -179,7 +226,12 @@ export function countChoiceResponses(
     }
 
     for (const id of answer.answerIds) {
-      if (!Number.isInteger(id) || id < 0 || playerSeen.has(id)) {
+      if (
+        !Number.isInteger(id) ||
+        id < 0 ||
+        id >= answerCount ||
+        playerSeen.has(id)
+      ) {
         continue
       }
 

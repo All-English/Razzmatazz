@@ -1,12 +1,7 @@
 export type AvatarCategory = "alien" | "odd" | "classic"
 
 export type AvatarPose =
-  | "idle"
-  | "run"
-  | "jump"
-  | "duck"
-  | "stumble"
-  | "celebrate"
+  "idle" | "run" | "jump" | "duck" | "stumble" | "celebrate"
 
 export interface AvatarAnchorPoint {
   x: number
@@ -499,6 +494,11 @@ const ACCESSORY_MAP = new Map<string, AccessoryDefinition>(
   BUILTIN_ACCESSORIES.map((item) => [item.id, item]),
 )
 
+const DEFAULT_AVATAR = AVATAR_MAP.get(DEFAULT_AVATAR_ID) ?? BUILTIN_AVATARS[0]
+
+const DEFAULT_ACCESSORY =
+  ACCESSORY_MAP.get(DEFAULT_ACCESSORY_ID) ?? BUILTIN_ACCESSORIES[0]
+
 export const isValidAvatarId = (id: unknown): id is string =>
   typeof id === "string" && AVATAR_MAP.has(id)
 
@@ -514,7 +514,7 @@ export const getAvatarById = (id?: string | null): AvatarDefinition => {
     }
   }
 
-  return BUILTIN_AVATARS[0]
+  return DEFAULT_AVATAR
 }
 
 export const getAccessoryById = (id?: string | null): AccessoryDefinition => {
@@ -526,7 +526,7 @@ export const getAccessoryById = (id?: string | null): AccessoryDefinition => {
     }
   }
 
-  return BUILTIN_ACCESSORIES[0]
+  return DEFAULT_ACCESSORY
 }
 
 export const pickRandomAvatarId = (excludeIds?: Iterable<string>): string => {

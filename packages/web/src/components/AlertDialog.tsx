@@ -35,7 +35,7 @@ const AlertDialog = ({
 
         <RadixAlertDialog.Content
           onClick={(e) => e.stopPropagation()}
-          className="fixed top-1/2 left-1/2 z-50 w-full max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-xl bg-white p-6 shadow-xl"
+          className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-xl bg-white p-6 shadow-xl"
         >
           <RadixAlertDialog.Title className="text-lg font-semibold text-gray-900">
             {title}

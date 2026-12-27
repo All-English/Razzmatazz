@@ -8,7 +8,13 @@ import { useAudioStore } from "@razzia/web/features/game/stores/audio"
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
 import { SFX } from "@razzia/web/features/game/utils/constants"
 import clsx from "clsx"
-import { CheckCircle2, RotateCcw, SkipForward, Sparkles, Timer } from "lucide-react"
+import {
+  CheckCircle2,
+  RotateCcw,
+  SkipForward,
+  Sparkles,
+  Timer,
+} from "lucide-react"
 import { AnimatePresence, motion } from "motion/react"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
@@ -26,6 +32,10 @@ const SprintProgress = ({ data }: Props) => {
     base: Props["data"]
     value: Props["data"]
   } | null>(null)
+  const [skipState, setSkipState] = useState<{
+    round: number
+    skipping: boolean
+  }>({ round: data.roundNumber, skipping: false })
 
   useEvent(EVENTS.SPRINT.PROGRESS, (updated) => {
     setLive({ base: data, value: updated })
@@ -43,6 +53,13 @@ const SprintProgress = ({ data }: Props) => {
     recentSolver,
   } = progress
 
+  const isSkipping =
+    skipState.round === roundNumber ? skipState.skipping : false
+
+  useEvent(EVENTS.GAME.ERROR_MESSAGE, () => {
+    setSkipState({ round: roundNumber, skipping: false })
+  })
+
   const safeGoal = Math.max(1, goal)
   const pct = Math.min(100, Math.round((current / safeGoal) * 100))
   const isActive = status === "active"
@@ -50,15 +67,23 @@ const SprintProgress = ({ data }: Props) => {
   const isUnlocked = status === "unlocked"
   const isFailed = status === "failed"
 
-  const [sfxPop] = useSound(SFX.ANSWERS.SOUND, { volume: 0.1 })
-  const [sfxUnlocked] = useSound(SFX.RESULTS_SOUND, { volume: 0.25 })
+  const syncHowlerOnLoad = () => {
+    useAudioStore.getState().syncHowler()
+  }
+
+  const [sfxPop] = useSound(SFX.ANSWERS.SOUND, {
+    volume: 0.1,
+    onload: syncHowlerOnLoad,
+  })
+  const [sfxUnlocked] = useSound(SFX.RESULTS_SOUND, {
+    volume: 0.25,
+    onload: syncHowlerOnLoad,
+  })
   const [playMusic, { stop: stopMusic }] = useSound(SFX.ANSWERS.MUSIC, {
     volume: 0.2,
     interrupt: true,
     loop: true,
-    onload: () => {
-      useAudioStore.getState().syncHowler()
-    },
+    onload: syncHowlerOnLoad,
   })
 
   const stopMusicRef = useRef(stopMusic)
@@ -113,10 +138,11 @@ const SprintProgress = ({ data }: Props) => {
         })
 
   const handleSkipToMinigame = () => {
-    if (!gameId) {
+    if (!gameId || !isActive || isSkipping) {
       return
     }
 
+    setSkipState({ round: roundNumber, skipping: true })
     socket.emit(EVENTS.SPRINT.SKIP_TO_MINIGAME, { gameId })
   }
 
@@ -150,7 +176,10 @@ const SprintProgress = ({ data }: Props) => {
               "text-7xl leading-none font-black tabular-nums drop-shadow-lg transition-colors md:text-9xl",
               isUnlocked && "text-emerald-300",
               isFailed && "text-rose-400",
-              !isUnlocked && !isFailed && isUrgent && "animate-pulse text-amber-300",
+              !isUnlocked &&
+                !isFailed &&
+                isUrgent &&
+                "animate-pulse text-amber-300",
               !isUnlocked && !isFailed && !isUrgent && "text-white",
             )}
           >
@@ -180,7 +209,7 @@ const SprintProgress = ({ data }: Props) => {
                 isFailed && "bg-gradient-to-r from-rose-500 to-orange-400",
                 !isUnlocked &&
                   !isFailed &&
-                  "bg-gradient-to-r from-amber-400 via-orange-400 to-primary",
+                  "to-primary bg-gradient-to-r from-amber-400 via-orange-400",
               )}
               initial={false}
               animate={{ width: `${pct}%` }}
@@ -264,8 +293,9 @@ const SprintProgress = ({ data }: Props) => {
         <div className="pt-2">
           <button
             type="button"
+            disabled={!isActive || isSkipping}
             onClick={handleSkipToMinigame}
-            className="flex cursor-pointer items-center gap-2 rounded-xl border border-white/20 bg-white/15 px-6 py-3 text-sm font-black text-white shadow-lg transition-all hover:bg-white/25 active:scale-95 md:text-base"
+            className="flex cursor-pointer items-center gap-2 rounded-xl border border-white/20 bg-white/15 px-6 py-3 text-sm font-black text-white shadow-lg transition-all hover:bg-white/25 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 md:text-base"
           >
             <SkipForward className="size-4" />
             {t("game:sprint.skipToMinigame", "Skip to Mini-Game")}

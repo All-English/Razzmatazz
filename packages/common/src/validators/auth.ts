@@ -9,7 +9,9 @@ export const usernameValidator = z
     (value) => /[\p{L}\p{N}\p{S}\p{P}]/u.test(value),
     "errors:auth.usernameTooShort",
   )
+  .refine((value) => !/[\p{Cc}\p{Cf}]/u.test(value), "errors:invalidRequest")
 
 export const inviteCodeValidator = z
   .string()
-  .length(4, "errors:auth.invalidInviteCode")
+  .trim()
+  .regex(/^\d{4}$/, "errors:auth.invalidInviteCode")

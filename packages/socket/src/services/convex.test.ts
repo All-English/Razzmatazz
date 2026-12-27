@@ -1,10 +1,12 @@
 import type { GameResult, SentenceQuestion } from "@razzia/common/types/game"
 import {
+  drainPendingSaves,
   fetchQuizForGame,
   isConvexMode,
   resetConvexClientForTests,
   saveGameResult,
   verifyWorkspace,
+  verifyWorkspaceAuth,
 } from "@razzia/socket/services/convex"
 import { ConvexError } from "convex/values"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -91,8 +93,13 @@ describe("convex service", () => {
     const quiz = await fetchQuizForGame({ syncCode: "DEMO" }, "quiz-1")
 
     expect(quiz).not.toBeNull()
-    expect(quiz?.id).toBe("quiz-1")
-    expect((quiz?.questions[0] as SentenceQuestion)?.correctChunks).toEqual([
+
+    if (!quiz) {
+      throw new Error("Expected quiz to be loaded")
+    }
+
+    expect(quiz.id).toBe("quiz-1")
+    expect((quiz.questions[0] as SentenceQuestion).correctChunks).toEqual([
       "Hi",
       "there",
     ])
@@ -223,5 +230,80 @@ describe("convex service", () => {
 
     await saveGameResult({ syncCode: "DEMO" }, sampleResult)
     expect(mockMutation).toHaveBeenCalledTimes(1)
+  })
+
+  it("verifies workspace auth via mutation, supports exponential backoff with fresh creds, failure callback, and drainPendingSaves", async () => {
+    vi.useFakeTimers()
+
+    mockMutation.mockResolvedValueOnce({ ok: true, normalizedCode: "AUTH1" })
+    const authRes = await verifyWorkspaceAuth({
+      syncCode: "auth1",
+      pin: "1234",
+    })
+    expect(authRes).toEqual({ ok: true, normalizedCode: "AUTH1" })
+
+    // Falls back to legacy verifyWorkspace query only when mutation is missing
+    mockMutation.mockRejectedValueOnce(
+      new Error(
+        "Could not find public function for 'sync:verifyWorkspaceAuth'",
+      ),
+    )
+    mockQuery.mockResolvedValueOnce({ ok: true, normalizedCode: "LEGACY" })
+    const fallbackRes = await verifyWorkspaceAuth({ syncCode: "legacy" })
+    expect(fallbackRes).toEqual({ ok: true, normalizedCode: "LEGACY" })
+
+    // Exponential backoff (3 retries: 500ms, 1000ms, 2000ms) + fresh creds provider + onFailure
+    mockMutation.mockReset()
+    let currentPin = "1111"
+    const onFailure = vi.fn()
+
+    mockMutation
+      .mockRejectedValueOnce(new Error("transient 1"))
+      .mockRejectedValueOnce(new Error("transient 2"))
+      .mockRejectedValueOnce(new Error("transient 3"))
+      .mockRejectedValueOnce(new Error("transient 4"))
+
+    const failPromise = saveGameResult(
+      () => ({ syncCode: "DEMO", pin: currentPin }),
+      sampleResult,
+      { quizId: "q-exp", onFailure },
+    )
+
+    currentPin = "2222"
+    await vi.advanceTimersByTimeAsync(500)
+    await vi.advanceTimersByTimeAsync(1_000)
+    await vi.advanceTimersByTimeAsync(2_000)
+    await failPromise
+
+    expect(mockMutation).toHaveBeenCalledTimes(4)
+    expect(mockMutation).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ pin: "2222", quizId: "q-exp" }),
+    )
+    expect(onFailure).toHaveBeenCalledTimes(1)
+
+    // DrainPendingSaves waits for active in-flight saves to settle
+    mockMutation.mockReset()
+    let resolveSave: ((_val: { id: string }) => void) | null = null
+    mockMutation.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSave = resolve
+        }),
+    )
+
+    void saveGameResult({ syncCode: "DEMO" }, sampleResult)
+    let drained = false
+    const drainPromise = drainPendingSaves(5_000).then(() => {
+      drained = true
+    })
+
+    await Promise.resolve()
+    expect(drained).toBe(false)
+    ;(resolveSave as ((_val: { id: string }) => void) | null)?.({
+      id: "result-1",
+    })
+    await drainPromise
+    expect(drained).toBe(true)
   })
 })

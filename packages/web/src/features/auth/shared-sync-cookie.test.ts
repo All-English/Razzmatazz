@@ -127,12 +127,14 @@ describe("shared-sync-cookie", () => {
       cookieIO,
     })
 
-    expect(cookieIO.writes).toHaveLength(1)
-    expect(cookieIO.writes[0]).toContain("path=/")
-    expect(cookieIO.writes[0]).toContain("SameSite=Lax")
-    expect(cookieIO.writes[0]).toContain("max-age=31536000")
-    expect(cookieIO.writes[0]).toContain("domain=example.com")
-    expect(cookieIO.writes[0]).toContain("Secure")
+    expect(cookieIO.writes).toHaveLength(2)
+    expect(cookieIO.writes[0]).toContain("max-age=0")
+    expect(cookieIO.writes[0]).not.toContain("domain=")
+    expect(cookieIO.writes[1]).toContain("path=/")
+    expect(cookieIO.writes[1]).toContain("SameSite=Lax")
+    expect(cookieIO.writes[1]).toContain("max-age=31536000")
+    expect(cookieIO.writes[1]).toContain("domain=example.com")
+    expect(cookieIO.writes[1]).toContain("Secure")
 
     const stored = JSON.parse(storage.getItem(cookieName) ?? "{}") as Record<
       string,
@@ -198,5 +200,40 @@ describe("shared-sync-cookie", () => {
     expect(cookieIO.writes[1]).toContain("domain=example.com")
     expect(storage.getItem(cookieName)).toBeNull()
     expect(readSharedSyncCredentials(cookieName, storage, cookieIO)).toBeNull()
+  })
+
+  it("iterates duplicate same-named cookies until valid credentials parse", () => {
+    const cookieName = "razzmatazz_sync"
+    const validPayload = JSON.stringify({ sCode: "VALID-DOMAIN", sPin: "4567" })
+    const cookieIO = createMemoryCookieIO(
+      [
+        `${cookieName}=corrupt-json`,
+        `${cookieName}=${encodeURIComponent(JSON.stringify({ theme: "dark" }))}`,
+        `${cookieName}=${encodeURIComponent(validPayload)}`,
+      ].join("; "),
+    )
+    const storage = createMemoryStorage()
+
+    expect(readSharedSyncCredentials(cookieName, storage, cookieIO)).toEqual({
+      syncCode: "VALID-DOMAIN",
+      pin: "4567",
+    })
+  })
+
+  it("does not resurrect localStorage credentials after cross-subdomain sign-out", () => {
+    const cookieName = "razzmatazz_sync"
+    const cookieIO = createMemoryCookieIO("")
+    const storage = createMemoryStorage({
+      [cookieName]: JSON.stringify({ sCode: "STALE-LOCAL", sPin: "1111" }),
+    })
+
+    const result = readSharedSyncCredentials(cookieName, storage, {
+      cookieIO,
+      cookieDomain: "example.com",
+      hostname: "quiz.example.com",
+    })
+
+    expect(result).toBeNull()
+    expect(storage.getItem(cookieName)).toBeNull()
   })
 })

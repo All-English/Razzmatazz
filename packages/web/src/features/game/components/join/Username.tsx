@@ -8,6 +8,11 @@ import {
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
+import {
+  RECONNECT_TOKEN_STORAGE_KEY,
+  safeLocalStorageRemove,
+  safeLocalStorageSet,
+} from "@razzia/web/lib/storage"
 
 import { useNavigate } from "@tanstack/react-router"
 import { ArrowLeft } from "lucide-react"
@@ -59,7 +64,17 @@ const Username = () => {
     setIsSubmitting(false)
   })
 
-  useEvent(EVENTS.GAME.SUCCESS_JOIN, (joinedGameId) => {
+  useEvent(EVENTS.GAME.SUCCESS_JOIN, (payload) => {
+    const joinedGameId = typeof payload === "string" ? payload : payload.gameId
+    const reconnectToken =
+      typeof payload === "string" ? undefined : payload.reconnectToken
+
+    if (reconnectToken) {
+      safeLocalStorageSet(RECONNECT_TOKEN_STORAGE_KEY, reconnectToken)
+    } else {
+      safeLocalStorageRemove(RECONNECT_TOKEN_STORAGE_KEY)
+    }
+
     setIsSubmitting(false)
     setStatus(STATUS.WAIT, { text: "game:waitingForPlayers" })
     login(submittedUsernameRef.current || username.trim())

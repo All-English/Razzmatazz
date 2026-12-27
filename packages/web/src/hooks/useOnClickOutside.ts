@@ -1,4 +1,4 @@
-import { type RefObject, useEffect } from "react"
+import { type RefObject, useEffect, useRef } from "react"
 
 type EventType =
   "mousedown" | "mouseup" | "touchstart" | "touchend" | "focusin" | "focusout"
@@ -10,28 +10,43 @@ interface Options {
   eventListenerOptions?: AddEventListenerOptions
 }
 
+const DEFAULT_LISTENER_OPTIONS: AddEventListenerOptions = {}
+
 export const useOnClickOutside = <T extends HTMLElement = HTMLElement>({
   ref,
   handler,
   eventType = "mousedown",
-  eventListenerOptions = {},
+  eventListenerOptions = DEFAULT_LISTENER_OPTIONS,
 }: Options & { ref: RefObject<T | null> | Array<RefObject<T | null>> }) => {
+  const handlerRef = useRef(handler)
+
+  useEffect(() => {
+    handlerRef.current = handler
+  })
+
   useEffect(() => {
     const listener = (event: MouseEvent | TouchEvent | FocusEvent) => {
-      const target = event.target as Node
+      const target = event.target as Node | null
 
-      if (!target.isConnected) {
+      if (!target?.isConnected) {
         return
       }
 
-      const isOutside = Array.isArray(ref)
-        ? ref
-            .filter((r) => Boolean(r.current))
-            .every((r) => r.current && !r.current.contains(target))
-        : ref.current && !ref.current.contains(target)
+      const refs = Array.isArray(ref) ? ref : [ref]
+      const activeElements = refs
+        .map((candidate) => candidate.current)
+        .filter((element): element is T => element !== null)
+
+      if (activeElements.length === 0) {
+        return
+      }
+
+      const isOutside = activeElements.every(
+        (element) => !element.contains(target),
+      )
 
       if (isOutside) {
-        handler(event)
+        handlerRef.current(event)
       }
     }
 
@@ -48,5 +63,5 @@ export const useOnClickOutside = <T extends HTMLElement = HTMLElement>({
         eventListenerOptions,
       )
     }
-  }, [ref, handler, eventType, eventListenerOptions])
+  }, [ref, eventType, eventListenerOptions])
 }

@@ -11,6 +11,11 @@ import React, {
   useState,
 } from "react"
 import { SOCKET_URL } from "@razzia/web/lib/backend-mode"
+import {
+  CLIENT_ID_STORAGE_KEY,
+  safeLocalStorageGet,
+  safeLocalStorageSet,
+} from "@razzia/web/lib/storage"
 import { io, Socket } from "socket.io-client"
 import { v7 as uuid } from "uuid"
 
@@ -27,20 +32,16 @@ interface SocketContextValue {
 }
 
 const getClientId = (): string => {
-  try {
-    const stored = localStorage.getItem("client_id")
+  const stored = safeLocalStorageGet(CLIENT_ID_STORAGE_KEY)
 
-    if (stored) {
-      return stored
-    }
-
-    const newId = uuid()
-    localStorage.setItem("client_id", newId)
-
-    return newId
-  } catch {
-    return uuid()
+  if (stored) {
+    return stored
   }
+
+  const newId = uuid()
+  safeLocalStorageSet(CLIENT_ID_STORAGE_KEY, newId)
+
+  return newId
 }
 
 const clientId = getClientId()
@@ -142,6 +143,11 @@ export const SocketProvider = ({ children }: { children: React.ReactNode }) => {
 
 export const useSocket = () => useContext(SocketContext)
 
+interface GenericEventEmitter {
+  on: (event: string, listener: (...args: unknown[]) => void) => void
+  off: (event: string, listener: (...args: unknown[]) => void) => void
+}
+
 export const useEvent = <E extends keyof ServerToClientEvents>(
   event: E,
   callback: ServerToClientEvents[E],
@@ -154,12 +160,15 @@ export const useEvent = <E extends keyof ServerToClientEvents>(
   })
 
   useEffect(() => {
-    // oxlint-disable-next-line no-explicit-any, no-unsafe-argument
-    const handler = ((...args: any[]) => (callbackRef.current as any)(...args)) as any
-    socket.on(event, handler)
+    const emitter = socket as unknown as GenericEventEmitter
+    const handler = (...args: unknown[]) => {
+      ;(callbackRef.current as (...params: unknown[]) => void)(...args)
+    }
+
+    emitter.on(event, handler)
 
     return () => {
-      socket.off(event, handler)
+      emitter.off(event, handler)
     }
   }, [socket, event])
 }

@@ -7,6 +7,10 @@ import {
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
+import {
+  GAME_PIN_STORAGE_KEY,
+  safeLocalStorageSet,
+} from "@razzia/web/lib/storage"
 import { useSearch, useNavigate } from "@tanstack/react-router"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
@@ -16,33 +20,47 @@ const Room = () => {
   const { join, setInviteCode } = usePlayerStore()
   const navigate = useNavigate()
   const [invitation, setInvitation] = useState("")
+  const [isJoining, setIsJoining] = useState(false)
   const { pin } = useSearch({ from: "/(auth)/" })
   const normalizedUrlPin = pin?.replace(/\s/gu, "") ?? ""
   const lastAutoJoinedPinRef = useRef<string | null>(null)
   const { t } = useTranslation()
 
-  const handleJoin = () => {
-    const cleanedInvitation = invitation.replace(/\s/gu, "")
+  const cleanedInvitation = invitation.replace(/\s/gu, "")
 
-    if (
-      normalizedUrlPin &&
-      cleanedInvitation &&
-      cleanedInvitation !== normalizedUrlPin
-    ) {
+  const handleJoin = () => {
+    if (!cleanedInvitation || isJoining) {
+      return
+    }
+
+    if (normalizedUrlPin && cleanedInvitation !== normalizedUrlPin) {
       navigate({ to: "/", search: { pin: undefined }, replace: true })
     }
 
+    setIsJoining(true)
     socket.emit(EVENTS.PLAYER.JOIN, cleanedInvitation)
   }
 
+  useEvent(EVENTS.GAME.ERROR_MESSAGE, () => {
+    setIsJoining(false)
+
+    if (normalizedUrlPin && !invitation) {
+      setInvitation(normalizedUrlPin)
+    }
+  })
+
+  useEvent(EVENTS.GAME.RESET, () => {
+    setIsJoining(false)
+  })
+
   useEvent(EVENTS.GAME.SUCCESS_ROOM, (data) => {
+    setIsJoining(false)
     const gameId = typeof data === "string" ? data : data.gameId
     const isRegistered = typeof data === "string" ? false : data.isRegistered
-    const cleanedInvitation = invitation.replace(/\s/gu, "")
     const pinToSave = cleanedInvitation || normalizedUrlPin
 
     if (pinToSave) {
-      localStorage.setItem("game_pin", pinToSave)
+      safeLocalStorageSet(GAME_PIN_STORAGE_KEY, pinToSave)
     }
 
     if (normalizedUrlPin && pinToSave && pinToSave !== normalizedUrlPin) {
@@ -79,7 +97,11 @@ const Room = () => {
         onChange={setInvitation}
         onEnter={handleJoin}
       />
-      <Button className="mt-4" onClick={handleJoin}>
+      <Button
+        className="mt-4"
+        disabled={!cleanedInvitation || isJoining}
+        onClick={handleJoin}
+      >
         {t("common:submit")}
       </Button>
     </Card>

@@ -63,6 +63,13 @@ export interface MinigameManagerOptions {
 
 type ActiveMode = "idle" | "versus" | "practice"
 
+const FORBIDDEN_STAT_KEYS = new Set(["__proto__", "constructor", "prototype"])
+
+const createNullProtoStatsMap = (): Record<
+  string,
+  Record<string, string | number>
+> => Object.create(null) as Record<string, Record<string, string | number>>
+
 const mergePlayerStats = (
   target: Record<string, Record<string, string | number>>,
   incoming?: Record<string, Record<string, string | number>>,
@@ -72,10 +79,28 @@ const mergePlayerStats = (
   }
 
   for (const [clientId, stats] of Object.entries(incoming)) {
-    target[clientId] = {
-      ...target[clientId],
-      ...stats,
+    if (FORBIDDEN_STAT_KEYS.has(clientId)) {
+      continue
     }
+
+    const existing = Object.hasOwn(target, clientId) ? target[clientId] : null
+    const merged = Object.create(null) as Record<string, string | number>
+
+    if (existing) {
+      for (const [key, value] of Object.entries(existing)) {
+        if (!FORBIDDEN_STAT_KEYS.has(key)) {
+          merged[key] = value
+        }
+      }
+    }
+
+    for (const [key, value] of Object.entries(stats)) {
+      if (!FORBIDDEN_STAT_KEYS.has(key)) {
+        merged[key] = value
+      }
+    }
+
+    target[clientId] = merged
   }
 }
 
@@ -113,7 +138,7 @@ export class MinigameManager {
   private accumulatedPlayerStats: Record<
     string,
     Record<string, string | number>
-  > = {}
+  > = createNullProtoStatsMap()
   private activePlugin: MinigameServerPlugin<unknown> | null = null
   private activeContext: MinigameServerContext<unknown> | null = null
   private activeMode: ActiveMode = "idle"
@@ -187,8 +212,9 @@ export class MinigameManager {
       return null
     }
 
+    const includeDevOnly = this.opts.includeDevOnly ?? false
+
     if (selection === "random") {
-      const includeDevOnly = this.opts.includeDevOnly ?? false
       const allPlayers = this.opts.getPlayers()
       const connectedCount = allPlayers.filter((p) => p.connected).length
       const playerCount =
@@ -242,18 +268,34 @@ export class MinigameManager {
       return null
     }
 
+    if (plugin.manifest.devOnly && !includeDevOnly) {
+      this.opts.onError?.(`Mini-game "${selection}" is not available`)
+
+      return null
+    }
+
+    if (!plugin.manifest.supportsVersus) {
+      this.opts.onError?.(`Mini-game "${selection}" does not support versus`)
+
+      return null
+    }
+
     return plugin.manifest.id
   }
 
+  peekCurrentPlayers(): MinigamePlayer[] {
+    return this.opts
+      .getPlayers()
+      .map((player) => this.enrichPlayerWithTeam(player))
+  }
+
   getCurrentPlayers(): MinigamePlayer[] {
-    const livePlayers = this.opts.getPlayers().map((player) => {
+    return this.opts.getPlayers().map((player) => {
       const enriched = this.enrichPlayerWithTeam(player)
       this.seenPlayers.set(enriched.clientId, enriched)
 
       return enriched
     })
-
-    return livePlayers
   }
 
   startRound(
@@ -273,7 +315,20 @@ export class MinigameManager {
       return null
     }
 
-    let sessionState: unknown
+    if (plugin.manifest.devOnly && !(this.opts.includeDevOnly ?? false)) {
+      this.opts.onError?.(`Mini-game "${minigameId}" is not available`)
+
+      return null
+    }
+
+    if (!plugin.manifest.supportsVersus) {
+      this.opts.onError?.(`Mini-game "${minigameId}" does not support versus`)
+
+      return null
+    }
+
+    let sessionState: unknown = undefined
+
     try {
       sessionState = this.ensureSessionState(plugin)
     } catch (error) {
@@ -355,13 +410,20 @@ export class MinigameManager {
       return null
     }
 
+    if (plugin.manifest.devOnly && !(this.opts.includeDevOnly ?? false)) {
+      this.opts.onError?.(`Mini-game "${minigameId}" is not available`)
+
+      return null
+    }
+
     if (!plugin.manifest.supportsPractice && !plugin.onPracticeStart) {
       this.opts.onError?.(`Mini-game "${minigameId}" does not support practice`)
 
       return null
     }
 
-    let sessionState: unknown
+    let sessionState: unknown = undefined
+
     try {
       sessionState = this.ensureSessionState(plugin)
     } catch (error) {
@@ -579,6 +641,7 @@ export class MinigameManager {
           `Mini-game "${plugin.manifest.id}" getSessionAwards failed:`,
           error,
         )
+
         continue
       }
 
@@ -622,7 +685,7 @@ export class MinigameManager {
     this.usedRandomIds.clear()
     this.awardsByKey.clear()
     this.gameSettingsByGameId.clear()
-    this.accumulatedPlayerStats = {}
+    this.accumulatedPlayerStats = createNullProtoStatsMap()
     this.roundNumber = 0
     this.practiceRoundNumber = 0
     this.roundEnded = false
@@ -827,6 +890,7 @@ export class MinigameManager {
         const now = Date.now()
         const dtSec = Math.max(0, (now - lastTs) / 1000)
         lastTs = now
+
         try {
           onTick(dtSec)
         } catch (error) {
@@ -887,7 +951,8 @@ export class MinigameManager {
         return () => undefined
       }
 
-      let remaining = Math.max(0, Math.ceil(seconds))
+      const safeSeconds = Number.isFinite(seconds) ? seconds : 0
+      let remaining = Math.max(0, Math.ceil(safeSeconds))
       let stopped = false
 
       if (remaining <= 0) {
@@ -918,6 +983,7 @@ export class MinigameManager {
           stopped = true
           clearInterval(interval)
           this.activeIntervals.delete(interval)
+
           try {
             onTick?.(0)
             onComplete()
@@ -1013,6 +1079,7 @@ export class MinigameManager {
         } finally {
           this.clearTimers()
         }
+
         this.runSeq += 1
 
         this.recordAwards(plugin.manifest, result.awards)

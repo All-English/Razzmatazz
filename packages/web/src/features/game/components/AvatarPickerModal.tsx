@@ -115,14 +115,19 @@ const AvatarPickerModal = ({
           </div>
 
           {/* Primary Tabs */}
-          <div className="flex items-center gap-2 border-b border-white/10 px-5 py-3">
+          <div
+            role="tablist"
+            className="flex items-center gap-2 border-b border-white/10 px-5 py-3"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "characters"}
               onClick={() => setTab("characters")}
               className={clsx(
                 "flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all",
                 tab === "characters"
-                  ? "bg-primary text-white shadow-md"
+                  ? "bg-primary text-slate-950 shadow-md"
                   : "bg-white/5 text-white/70 hover:bg-white/10 hover:text-white",
               )}
             >
@@ -131,11 +136,13 @@ const AvatarPickerModal = ({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "accessories"}
               onClick={() => setTab("accessories")}
               className={clsx(
                 "flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all",
                 tab === "accessories"
-                  ? "bg-primary text-white shadow-md"
+                  ? "bg-primary text-slate-950 shadow-md"
                   : "bg-white/5 text-white/70 hover:bg-white/10 hover:text-white",
               )}
             >
@@ -173,6 +180,7 @@ const AvatarPickerModal = ({
                       <button
                         key={cat.id}
                         type="button"
+                        aria-pressed={category === cat.id}
                         onClick={() => setCategory(cat.id)}
                         className={clsx(
                           "rounded-full border px-3 py-1 text-xs font-bold transition-colors",
@@ -195,6 +203,7 @@ const AvatarPickerModal = ({
                       <button
                         key={item.id}
                         type="button"
+                        aria-pressed={selected}
                         onClick={() => applySelection({ avatar: item.id })}
                         className={clsx(
                           "flex flex-col items-center gap-1 rounded-2xl border p-2.5 transition-all active:scale-95",
@@ -226,6 +235,7 @@ const AvatarPickerModal = ({
                     <button
                       key={item.id}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => applySelection({ accessory: item.id })}
                       className={clsx(
                         "flex flex-col items-center gap-1 rounded-2xl border p-2.5 transition-all active:scale-95",

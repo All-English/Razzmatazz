@@ -1,18 +1,45 @@
 /**
  * Explicit dispatcher snippet for `POST /api/sync` in `convex/http.ts`.
  *
- * Inside your `httpAction` handler after parsing `{ fn, args }` from the JSON
- * body and extracting `const origin = request.headers.get("origin") ?? undefined`:
+ * Security guidance for your `httpAction` wrapper:
+ * - CORS: validate `request.headers.get("origin")` against your explicit
+ *   `ALLOWED_ORIGINS` allowlist before setting `Access-Control-Allow-Origin`
+ *   (never reflect arbitrary `Origin` headers with `Access-Control-Allow-Credentials`).
+ * - Payload validation: ensure `args` is a plain JSON object before merging
+ *   `origin`, e.g.:
  *
  * ```ts
  * import { api } from "./_generated/api"
- * const callArgs = { ...args, origin }
+ *
+ * const body = await request.json()
+ * if (
+ *   !body ||
+ *   typeof body !== "object" ||
+ *   Array.isArray(body) ||
+ *   typeof body.fn !== "string" ||
+ *   !body.args ||
+ *   typeof body.args !== "object" ||
+ *   Array.isArray(body.args)
+ * ) {
+ *   return new Response(JSON.stringify({ error: "Invalid request payload" }), {
+ *     status: 400,
+ *     headers: { "Content-Type": "application/json" },
+ *   })
+ * }
+ *
+ * const origin = request.headers.get("origin") ?? undefined
+ * const callArgs = { ...body.args, origin }
+ * const fn = body.fn
  * ```
  *
  * Then paste the explicit `if / else if` chain below so Convex validates and
- * routes every public `razzmatazz:*` function without dynamic indexing.
+ * routes every public `sync:*` and `razzmatazz:*` function without dynamic indexing.
  */
-if (fn === "razzmatazz:verifyWorkspace") {
+if (fn === "sync:createWorkspace") {
+  result = await ctx.runMutation(api.sync.createWorkspace, callArgs)
+} else if (fn === "sync:verifyWorkspaceAuth") {
+  result = await ctx.runMutation(api.sync.verifyWorkspaceAuth, callArgs)
+} else if (fn === "razzmatazz:verifyWorkspace") {
   result = await ctx.runQuery(api.razzmatazz.verifyWorkspace, callArgs)
 } else if (fn === "razzmatazz:getDashboard") {
   result = await ctx.runQuery(api.razzmatazz.getDashboard, callArgs)

@@ -25,7 +25,7 @@ const AnswerButton = ({
   return (
     <button
       type={type}
-      aria-pressed={selected !== undefined ? selected : undefined}
+      aria-pressed={selected}
       className={clsx(
         "relative flex items-center gap-3 rounded-2xl border-b-4 border-black/20 text-left transition-all duration-150",
         large

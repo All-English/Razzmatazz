@@ -4,6 +4,11 @@
     "builtin": true,
     "node": true
   },
+  "globals": {
+    "__APP_VERSION__": "readonly",
+    "__BUILD_ID__": "readonly"
+  },
+  "ignorePatterns": ["convex-backend/**", "packages/web/scripts/**"],
   "jsPlugins": ["@stylistic/eslint-plugin"],
   "options": {
     "typeAware": true,
@@ -16,6 +21,12 @@
       "plugins": ["react"],
       "rules": {
         "react/jsx-key": "off"
+      }
+    },
+    {
+      "files": ["**/*.d.ts"],
+      "rules": {
+        "no-redeclare": "off"
       }
     }
   ],
@@ -61,7 +72,7 @@
           "try",
           "while"
         ]
-      },
+      }
     ],
     "@stylistic/quotes": [
       "error",

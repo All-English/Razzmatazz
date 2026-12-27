@@ -124,6 +124,7 @@ export const EVENTS = {
 } as const
 
 export const NO_TIME_LIMIT = -1
+
 export const PRACTICE_MODE_TIME = 9999
 
 export const QUESTION_TYPES = {

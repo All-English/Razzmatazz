@@ -1,6 +1,7 @@
 import type { QuizPlayerStat, SessionAward } from "@razzia/common/types/game"
 import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import AwardBadgeIcon from "@razzia/web/components/AwardBadgeIcon"
+import { useAudioStore } from "@razzia/web/features/game/stores/audio"
 import { SFX } from "@razzia/web/features/game/utils/constants"
 import useScreenSize from "@razzia/web/hooks/useScreenSize"
 import clsx from "clsx"
@@ -32,7 +33,14 @@ const getAccuracyPct = (stat: QuizPlayerStat) => {
   return total > 0 ? Math.round((stat.correctCount / total) * 100) : 0
 }
 
-const isEditableElement = (target: EventTarget | null) => {
+const isInteractiveOrModalTarget = (target: EventTarget | null) => {
+  if (
+    typeof document !== "undefined" &&
+    document.querySelector('[role="dialog"], [role="alertdialog"]')
+  ) {
+    return true
+  }
+
   if (!(target instanceof HTMLElement)) {
     return false
   }
@@ -43,8 +51,17 @@ const isEditableElement = (target: EventTarget | null) => {
     tag === "INPUT" ||
     tag === "TEXTAREA" ||
     tag === "SELECT" ||
-    target.isContentEditable
+    tag === "BUTTON" ||
+    tag === "A" ||
+    target.isContentEditable ||
+    target.closest(
+      'button, a, input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"]',
+    ) !== null
   )
+}
+
+const syncHowlerOnLoad = () => {
+  useAudioStore.getState().syncHowler()
 }
 
 const AwardCeremony = ({
@@ -64,26 +81,50 @@ const AwardCeremony = ({
   const [ceremonyState, setCeremonyState] = useState<{
     awardsRef: SessionAward[]
     step: number
-  }>({ awardsRef: awards, step: 0 })
+    replayCount: number
+  }>({ awardsRef: awards, step: 0, replayCount: 0 })
   const completedForRef = useRef<SessionAward[] | null>(null)
   const onCompleteRef = useRef(onComplete)
 
   const step = ceremonyState.awardsRef === awards ? ceremonyState.step : 0
+  const replayCount =
+    ceremonyState.awardsRef === awards ? ceremonyState.replayCount : 0
 
   useEffect(() => {
     onCompleteRef.current = onComplete
   })
 
-  const [sfxRoll, { stop: stopRoll }] = useSound(SFX.PODIUM.SNARE_ROLL, {
-    volume: 0.1,
+  const [sfxRoll, { stop: stopRoll, duration: rollDuration }] = useSound(
+    SFX.PODIUM.SNARE_ROLL,
+    {
+      volume: 0.1,
+      onload: syncHowlerOnLoad,
+    },
+  )
+  const [sfxSecond, { duration: secondDuration }] = useSound(
+    SFX.PODIUM.SECOND,
+    {
+      volume: 0.12,
+      onload: syncHowlerOnLoad,
+    },
+  )
+  const [sfxFirst, { duration: firstDuration }] = useSound(SFX.PODIUM.FIRST, {
+    volume: 0.14,
+    onload: syncHowlerOnLoad,
   })
-  const [sfxSecond] = useSound(SFX.PODIUM.SECOND, { volume: 0.12 })
-  const [sfxFirst] = useSound(SFX.PODIUM.FIRST, { volume: 0.14 })
 
-  const stopRollRef = useRef(stopRoll)
+  const sfxRef = useRef({ sfxRoll, stopRoll, sfxSecond, sfxFirst })
+
   useEffect(() => {
-    stopRollRef.current = stopRoll
-  }, [stopRoll])
+    sfxRef.current = { sfxRoll, stopRoll, sfxSecond, sfxFirst }
+  })
+
+  useEffect(
+    () => () => {
+      sfxRef.current.stopRoll()
+    },
+    [],
+  )
 
   useEffect(() => {
     if (!embedded) {
@@ -113,17 +154,24 @@ const AwardCeremony = ({
 
   const isSummary = awards.length === 0 || step >= awards.length
   const currentAward = !isSummary ? awards[step] : undefined
+  const playedStepKeyRef = useRef<string | null>(null)
+  const soundStepKey = `${replayCount}:${awards.length}:${isSummary ? "summary" : step}`
 
-  // Play reveal sound effects when transitioning between ceremony steps
+  // Play reveal sound effects once per ceremony step as soon as its audio loads
   useEffect(() => {
-    stopRollRef.current()
-
-    if (awards.length === 0) {
+    if (awards.length === 0 || playedStepKeyRef.current === soundStepKey) {
       return undefined
     }
 
     if (isSummary) {
-      sfxFirst()
+      if (firstDuration === null) {
+        return undefined
+      }
+
+      playedStepKeyRef.current = soundStepKey
+      sfxRef.current.stopRoll()
+      syncHowlerOnLoad()
+      sfxRef.current.sfxFirst()
 
       return undefined
     }
@@ -131,24 +179,46 @@ const AwardCeremony = ({
     const award = awards[step]
 
     if (award.source === "quiz") {
-      sfxRoll()
+      if (rollDuration === null || firstDuration === null) {
+        return undefined
+      }
+
+      playedStepKeyRef.current = soundStepKey
+      sfxRef.current.stopRoll()
+      syncHowlerOnLoad()
+      sfxRef.current.sfxRoll()
+
       const timer = setTimeout(() => {
-        stopRollRef.current()
-        sfxFirst()
+        sfxRef.current.stopRoll()
+        syncHowlerOnLoad()
+        sfxRef.current.sfxFirst()
       }, 450)
 
       return () => {
         clearTimeout(timer)
-        stopRollRef.current()
+        sfxRef.current.stopRoll()
       }
     }
 
-    sfxSecond()
-
-    return () => {
-      stopRollRef.current()
+    if (secondDuration === null) {
+      return undefined
     }
-  }, [step, isSummary, awards, sfxFirst, sfxSecond, sfxRoll])
+
+    playedStepKeyRef.current = soundStepKey
+    sfxRef.current.stopRoll()
+    syncHowlerOnLoad()
+    sfxRef.current.sfxSecond()
+
+    return undefined
+  }, [
+    step,
+    isSummary,
+    awards,
+    soundStepKey,
+    rollDuration,
+    secondDuration,
+    firstDuration,
+  ])
 
   useEffect(() => {
     if (isSummary && completedForRef.current !== awards) {
@@ -160,18 +230,32 @@ const AwardCeremony = ({
   const handleAdvance = useCallback(() => {
     setCeremonyState((prev) => {
       const currentStep = prev.awardsRef === awards ? prev.step : 0
+      const currentReplay = prev.awardsRef === awards ? prev.replayCount : 0
 
       if (currentStep >= awards.length) {
-        return { awardsRef: awards, step: currentStep }
+        return {
+          awardsRef: awards,
+          step: currentStep,
+          replayCount: currentReplay,
+        }
       }
 
-      return { awardsRef: awards, step: currentStep + 1 }
+      return {
+        awardsRef: awards,
+        step: currentStep + 1,
+        replayCount: currentReplay,
+      }
     })
   }, [awards])
 
   const handleReplay = () => {
     completedForRef.current = null
-    setCeremonyState({ awardsRef: awards, step: 0 })
+    playedStepKeyRef.current = null
+    setCeremonyState((prev) => ({
+      awardsRef: awards,
+      step: 0,
+      replayCount: (prev.awardsRef === awards ? prev.replayCount : 0) + 1,
+    }))
   }
 
   // Global keyboard advance only when full-screen and still revealing awards
@@ -181,11 +265,15 @@ const AwardCeremony = ({
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        return
+      }
+
       if (event.code !== "Space" && event.code !== "ArrowRight") {
         return
       }
 
-      if (isEditableElement(event.target)) {
+      if (isInteractiveOrModalTarget(event.target)) {
         return
       }
 
@@ -203,11 +291,15 @@ const AwardCeremony = ({
       return
     }
 
+    if (event.metaKey || event.ctrlKey || event.altKey) {
+      return
+    }
+
     if (event.code !== "Space" && event.code !== "ArrowRight") {
       return
     }
 
-    if (isEditableElement(event.target)) {
+    if (isInteractiveOrModalTarget(event.target)) {
       return
     }
 

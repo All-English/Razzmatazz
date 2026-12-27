@@ -21,6 +21,26 @@ const resources = Object.entries(modules).reduce<Resource>(
   {},
 )
 
+const syncDocumentLang = (lang: string | undefined) => {
+  if (typeof document === "undefined") {
+    return
+  }
+
+  const normalized = (lang ?? "en").slice(0, 2).toLowerCase()
+
+  if (normalized) {
+    document.documentElement.lang = normalized
+  }
+}
+
+i18n.on("initialized", () => {
+  syncDocumentLang(i18n.resolvedLanguage ?? i18n.language)
+})
+
+i18n.on("languageChanged", (lng) => {
+  syncDocumentLang(i18n.resolvedLanguage ?? lng)
+})
+
 i18n
   .use(LanguageDetector)
   .use(initReactI18next)
@@ -34,5 +54,7 @@ i18n
     },
     interpolation: { escapeValue: false },
   })
+
+syncDocumentLang(i18n.resolvedLanguage ?? i18n.language)
 
 export default i18n

@@ -15,6 +15,7 @@ export const questionMediaValidator = z.object({
   url: z.url("errors:quizz.invalidMediaUrl").refine((value) => {
     try {
       const parsed = new URL(value)
+
       return parsed.protocol === "http:" || parsed.protocol === "https:"
     } catch {
       return false
@@ -23,24 +24,32 @@ export const questionMediaValidator = z.object({
 })
 
 const baseQuestionFields = {
-  prompt: z.string().min(1, "errors:quizz.promptEmpty"),
+  prompt: z.string().trim().min(1, "errors:quizz.promptEmpty").max(1000),
   media: questionMediaValidator.optional(),
-  cooldown: z.number().int().min(3),
-  time: z.union([z.literal(NO_TIME_LIMIT), z.number().int().min(1)]),
+  cooldown: z.number().int().min(3).max(120),
+  time: z.union([z.literal(NO_TIME_LIMIT), z.number().int().min(1).max(3600)]),
 }
 
 export const sentenceQuestionValidator = z.object({
   type: z.literal(QUESTION_TYPES.SENTENCE),
   ...baseQuestionFields,
   scrambledChunks: z
-    .array(z.string().min(1, "errors:quizz.chunkEmpty"))
-    .min(2, "errors:quizz.tooFewChunks"),
-  correctChunks: z.array(z.string().min(1, "errors:quizz.chunkEmpty")),
-  correctSentence: z.string().min(1, "errors:quizz.sentenceEmpty"),
+    .array(z.string().trim().min(1, "errors:quizz.chunkEmpty").max(500))
+    .min(2, "errors:quizz.tooFewChunks")
+    .max(100),
+  correctChunks: z
+    .array(z.string().trim().min(1, "errors:quizz.chunkEmpty").max(500))
+    .min(2, "errors:quizz.tooFewChunks")
+    .max(100),
+  correctSentence: z
+    .string()
+    .trim()
+    .min(1, "errors:quizz.sentenceEmpty")
+    .max(2000),
 })
 
 const choiceAnswersValidator = z
-  .array(z.string().min(1, "errors:quizz.answerEmpty"))
+  .array(z.string().trim().min(1, "errors:quizz.answerEmpty").max(500))
   .min(MIN_ANSWERS, "errors:quizz.tooFewAnswers")
   .max(MAX_ANSWERS, "errors:quizz.tooManyAnswers")
 
@@ -122,8 +131,11 @@ export const questionValidator = z.preprocess((value) => {
 }, typedQuestionValidator)
 
 export const quizzValidator = z.object({
-  subject: z.string().min(1, "errors:quizz.subjectEmpty"),
-  questions: z.array(questionValidator).min(1, "errors:quizz.noQuestions"),
+  subject: z.string().trim().min(1, "errors:quizz.subjectEmpty").max(200),
+  questions: z
+    .array(questionValidator)
+    .min(1, "errors:quizz.noQuestions")
+    .max(200),
 })
 
 export type QuizzValidated = z.infer<typeof quizzValidator>

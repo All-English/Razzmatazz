@@ -7,12 +7,15 @@ import type {
 import type { CommonStatusDataMap } from "@razzia/common/types/game/status"
 import { getClientMinigame } from "@razzia/minigames/client-registry"
 import AwardBadgeIcon from "@razzia/web/components/AwardBadgeIcon"
-import { useSocket } from "@razzia/web/features/game/contexts/socket-context"
+import {
+  useEvent,
+  useSocket,
+} from "@razzia/web/features/game/contexts/socket-context"
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
 import clsx from "clsx"
 import { motion } from "motion/react"
-import { useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 const TOP_LEADERBOARD_COUNT = 5
@@ -69,6 +72,13 @@ const MinigameSummary = ({
   const { gameId } = useManagerStore()
   const { player } = usePlayerStore()
   const [showAllLeaderboard, setShowAllLeaderboard] = useState(false)
+  const summaryKey = `${minigameId}:${roundNumber}`
+  const [continueState, setContinueState] = useState<{
+    key: string
+    continuing: boolean
+  }>({ key: summaryKey, continuing: false })
+  const isContinuing =
+    continueState.key === summaryKey ? continueState.continuing : false
   const plugin = getClientMinigame(minigameId)
   const leaderboard = result.leaderboard ?? []
   const { awards } = result
@@ -85,13 +95,59 @@ const MinigameSummary = ({
     ? leaderboard.find((entry) => isMatchingEntry(entry, clientId, myUsername))
     : undefined
 
-  const handleContinue = () => {
-    if (!gameId) {
+  useEvent(EVENTS.GAME.ERROR_MESSAGE, () => {
+    setContinueState({ key: summaryKey, continuing: false })
+  })
+
+  const handleContinue = useCallback(() => {
+    if (!gameId || isContinuing) {
       return
     }
 
+    setContinueState({ key: summaryKey, continuing: true })
     socket.emit(EVENTS.MINIGAME.CONTINUE, { gameId })
-  }
+  }, [gameId, isContinuing, summaryKey, socket])
+
+  useEffect(() => {
+    if (!manager || isContinuing) {
+      return undefined
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        return
+      }
+
+      if (
+        event.code !== "Space" &&
+        event.code !== "ArrowRight" &&
+        event.code !== "ArrowDown"
+      ) {
+        return
+      }
+
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        return
+      }
+
+      const target = event.target as HTMLElement | null
+
+      if (
+        target?.closest(
+          'button, a, input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"]',
+        )
+      ) {
+        return
+      }
+
+      event.preventDefault()
+      handleContinue()
+    }
+
+    window.addEventListener("keydown", handleKeyDown)
+
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [manager, isContinuing, handleContinue])
 
   if (isPlayerView) {
     return (
@@ -173,6 +229,12 @@ const MinigameSummary = ({
                 })}
               </div>
             </div>
+          )}
+
+          {!myEntry && myAwards.length === 0 && (
+            <p className="animate-pulse text-center text-base font-semibold text-white/75">
+              {t("game:waitingForHost")}
+            </p>
           )}
         </motion.div>
       </section>
@@ -332,8 +394,9 @@ const MinigameSummary = ({
         <div className="flex justify-center pt-2">
           <button
             type="button"
+            disabled={isContinuing}
             onClick={handleContinue}
-            className="flex cursor-pointer items-center gap-2 rounded-2xl bg-white px-10 py-4 text-xl font-black text-slate-950 shadow-xl transition-all hover:bg-slate-100 active:scale-95"
+            className="flex cursor-pointer items-center gap-2 rounded-2xl bg-white px-10 py-4 text-xl font-black text-slate-950 shadow-xl transition-all hover:bg-slate-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <span>{t("game:minigameContinue", "Continue")}</span>
           </button>

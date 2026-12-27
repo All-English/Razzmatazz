@@ -629,4 +629,61 @@ describe("SprintManager", () => {
       points: 1000,
     })
   })
+
+  it("bases goal on connected players, returns WAIT on reconnect during unlocked/failed, cancels per-player timeout, and invokes onEmptyQuiz", () => {
+    const alice = makePlayer("a", "Alice")
+    const bob = makePlayer("b", "Bob")
+    const carol = makePlayer("c", "Carol")
+    const dave = makePlayer("d", "Dave")
+    dave.connected = false
+    const players = [alice, bob, carol, dave]
+
+    const { sprint, sentStatuses } = createSprintHarness(players)
+    sprint.configure({ durationSec: 5 })
+    sprint.startNextRound()
+
+    // 3 connected players -> goal = max(5, 3 * 2) = 6 (not 8)
+    expect(sprint.getProgress().goal).toBe(6)
+
+    // Solve one question -> schedules 1s next-question timeout; reconnect cancels it
+    const beforeStatuses = sentStatuses.length
+    sprint.submit("sock-a", {
+      questionIndex: 0,
+      submittedSentence: "I go",
+      submittedChunks: ["I", "go"],
+    })
+    const reconnectActive = sprint.getReconnectStatusForPlayer(alice)
+    expect(reconnectActive?.status.name).toBe(STATUS.BUILD_SENTENCE)
+
+    // Advancing 1s does NOT emit a duplicate scheduled BUILD_SENTENCE
+    const afterReconnectStatuses = sentStatuses.length
+    vi.advanceTimersByTime(1000)
+    expect(sentStatuses.length).toBe(afterReconnectStatuses)
+    expect(afterReconnectStatuses).toBeGreaterThan(beforeStatuses)
+
+    // Timeout -> failed state -> reconnect returns STATUS.WAIT
+    vi.advanceTimersByTime(4000)
+    expect(sprint.getProgress().status).toBe("failed")
+    const reconnectFailed = sprint.getReconnectStatusForPlayer(alice)
+    expect(reconnectFailed?.status.name).toBe(STATUS.WAIT)
+
+    // Empty quiz invokes onEmptyQuiz cleanly
+    const onEmptyQuiz = vi.fn()
+    const emptySprint = new SprintManager({
+      getQuestions: () => [],
+      getPlayers: () => [alice],
+      getPlayerById: () => alice,
+      sendStatus: vi.fn(),
+      emitProgress: vi.fn(),
+      emitWrong: vi.fn(),
+      emitUpdateQuestion: vi.fn(),
+      onQuizAttempt: vi.fn(),
+      onSprintUnlocked: vi.fn(),
+      onEmptyQuiz,
+    })
+    emptySprint.configure({})
+    emptySprint.startNextRound()
+    expect(onEmptyQuiz).toHaveBeenCalledTimes(1)
+    expect(emptySprint.isActive()).toBe(false)
+  })
 })

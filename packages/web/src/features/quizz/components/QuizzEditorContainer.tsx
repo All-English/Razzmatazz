@@ -30,10 +30,10 @@ const QuizzEditorContainer = () => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (isDirty && !hasSaved) {
         e.preventDefault()
-        e.returnValue = "" // Modern browsers will display their native confirmation dialog
       }
     }
     window.addEventListener("beforeunload", handleBeforeUnload)
+
     return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload)
     }
@@ -47,9 +47,11 @@ const QuizzEditorContainer = () => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
         e.preventDefault()
+
         if (!isModalOpen()) {
           triggerSave()
         }
+
         return
       }
 
@@ -65,6 +67,7 @@ const QuizzEditorContainer = () => {
         }
 
         e.preventDefault()
+
         if (e.key === "ArrowUp") {
           focusQuestion(Math.max(0, currentIndex - 1))
         } else {
@@ -74,6 +77,7 @@ const QuizzEditorContainer = () => {
     }
 
     window.addEventListener("keydown", handleKeyDown)
+
     return () => {
       window.removeEventListener("keydown", handleKeyDown)
     }

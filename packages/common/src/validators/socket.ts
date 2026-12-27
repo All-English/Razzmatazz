@@ -3,7 +3,7 @@ import type { ClientToServerEvents } from "@razzia/common/types/game/socket"
 import { z } from "zod"
 
 const nonEmptyString = z.string().min(1)
-const stringIdArray = z.array(nonEmptyString)
+const stringIdArray = z.array(nonEmptyString).min(1).max(500)
 const gameIdObject = z.object({ gameId: nonEmptyString })
 const optionalGameIdObject = z.object({ gameId: z.string().optional() })
 const sandboxIdObject = z.object({ sandboxId: nonEmptyString })
@@ -13,14 +13,16 @@ const minigameSettingsValuesSchema = z.record(
   z.string(),
   z.union([z.string(), z.number(), z.boolean()]),
 )
+const submissionSentenceSchema = z.string().max(2000)
+const submissionChunksSchema = z.array(z.string().max(500)).max(200)
 
 const minigameSessionOptionsSchema = z.object({
   selection: z.string(),
   trigger: z.enum(["every-n-questions", "class-sprint"]),
-  everyNQuestions: z.number().int().optional(),
-  sprintDurationSec: z.number().int().optional(),
-  sprintGoal: z.number().int().optional(),
-  totalRounds: z.number().int().optional(),
+  everyNQuestions: z.number().int().min(1).max(100).optional(),
+  sprintDurationSec: z.number().int().min(5).max(3600).optional(),
+  sprintGoal: z.number().int().min(1).max(10_000).optional(),
+  totalRounds: z.number().int().min(0).max(100).optional(),
   practiceMinigameId: z.string().optional(),
   gameSettings: minigameSettingsValuesSchema.optional(),
 })
@@ -57,8 +59,8 @@ const answerSubmissionMessageSchema = z.object({
   gameId: z.string().optional(),
   data: z
     .object({
-      submittedSentence: z.string().optional(),
-      submittedChunks: z.array(z.string()).optional(),
+      submittedSentence: submissionSentenceSchema.optional(),
+      submittedChunks: submissionChunksSchema.optional(),
       answerIds: answerIdsSchema.optional(),
     })
     .refine(hasSubmissionPayload, {
@@ -71,8 +73,8 @@ const indexedSubmissionMessageSchema = z.object({
   data: z
     .object({
       questionIndex: z.number().int().min(0),
-      submittedSentence: z.string().optional(),
-      submittedChunks: z.array(z.string()).optional(),
+      submittedSentence: submissionSentenceSchema.optional(),
+      submittedChunks: submissionChunksSchema.optional(),
       answerIds: answerIdsSchema.optional(),
     })
     .refine(hasSubmissionPayload, {
@@ -108,13 +110,20 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
     mode: gameModeSchema.optional(),
     options: z
       .object({
-        startIndex: z.number().int().optional(),
-        endIndex: z.number().int().optional(),
+        startIndex: z.number().int().min(0).optional(),
+        endIndex: z.number().int().min(0).optional(),
         shuffle: z.boolean().optional(),
         easyMode: z.boolean().optional(),
         timeLimitSec: z.number().int().positive().max(86_400).optional(),
         minigame: minigameSessionOptionsSchema.optional(),
       })
+      .refine(
+        (opts) =>
+          opts.startIndex === undefined ||
+          opts.endIndex === undefined ||
+          opts.endIndex >= opts.startIndex,
+        { message: "endIndex must be greater than or equal to startIndex" },
+      )
       .optional(),
   }),
   [EVENTS.MANAGER.ABORT_QUIZ]: optionalGameIdObject,
@@ -139,16 +148,21 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
     gameId: z.string().optional(),
     data: z.object({
       kind: z.enum(["mode", "minigame"]),
-      title: z.string(),
+      title: z.string().trim().min(1).max(200),
       options: z
         .array(
           z.object({
-            id: nonEmptyString,
-            label: nonEmptyString,
+            id: z.string().trim().min(1).max(100),
+            label: z.string().trim().min(1).max(200),
           }),
         )
         .min(2)
-        .max(12),
+        .max(12)
+        .refine(
+          (options) =>
+            new Set(options.map((option) => option.id)).size === options.length,
+          { message: "Poll option IDs must be unique" },
+        ),
     }),
   }),
   [EVENTS.MANAGER.CLOSE_POLL]: optionalGameIdObject,
@@ -177,8 +191,8 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
   [EVENTS.QUIZZ.DUPLICATE]: nonEmptyString,
   [EVENTS.QUIZZ.COMBINE]: z.object({
     ids: stringIdArray,
-    subject: z.string(),
-    folder: z.string().optional(),
+    subject: z.string().trim().min(1).max(200),
+    folder: z.string().max(200).optional(),
   }),
 
   // Results actions
@@ -194,13 +208,16 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
       username: z.string(),
     }),
   }),
-  [EVENTS.PLAYER.RECONNECT]: gameIdObject,
+  [EVENTS.PLAYER.RECONNECT]: z.object({
+    gameId: nonEmptyString,
+    reconnectToken: z.string().min(1).max(256).optional(),
+  }),
   [EVENTS.PLAYER.LEAVE]: gameIdObject,
   [EVENTS.PLAYER.SUBMIT_SENTENCE]: z.object({
     gameId: z.string().optional(),
     data: z.object({
-      submittedSentence: z.string(),
-      submittedChunks: z.array(z.string()),
+      submittedSentence: submissionSentenceSchema,
+      submittedChunks: submissionChunksSchema,
     }),
   }),
   [EVENTS.PLAYER.SUBMIT_ANSWER]: answerSubmissionMessageSchema,

@@ -65,13 +65,12 @@ interface Props {
 const TIME_LIMIT_PRESETS: Array<number | null> = [null, 3, 5, 7, 10]
 
 const copyTextToClipboard = async (text: string): Promise<boolean> => {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text)
-      return true
-    } catch {
-      // Fall through to legacy textarea copy (e.g., non-HTTPS LAN sessions)
-    }
+  try {
+    await navigator.clipboard.writeText(text)
+
+    return true
+  } catch {
+    // Fall through to legacy textarea copy (e.g., non-HTTPS LAN sessions)
   }
 
   const previousFocus = document.activeElement as HTMLElement | null
@@ -85,12 +84,18 @@ const copyTextToClipboard = async (text: string): Promise<boolean> => {
   field.select()
 
   try {
-    return document.execCommand("copy")
+    const legacyCopy = Reflect.get(document, "execCommand") as unknown
+
+    if (typeof legacyCopy === "function") {
+      return Boolean(Reflect.apply(legacyCopy, document, ["copy"]))
+    }
+
+    return false
   } catch {
     return false
   } finally {
     field.remove()
-    previousFocus?.focus?.({ preventScroll: true })
+    previousFocus?.focus({ preventScroll: true })
   }
 }
 
@@ -111,8 +116,17 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
     (window.location.hostname === "localhost" ||
       window.location.hostname === "127.0.0.1" ||
       window.location.hostname === "[::1]")
-  const [playerList, setPlayerList] = useState<Player[]>(players)
-  const [totalPlayers, setTotalPlayers] = useState(players.length)
+  const [livePlayers, setLivePlayers] = useState<{
+    base: Player[]
+    value: Player[]
+  } | null>(null)
+  const [liveTotalPlayers, setLiveTotalPlayers] = useState<{
+    base: Player[]
+    value: number
+  } | null>(null)
+  const playerList = livePlayers?.base === players ? livePlayers.value : players
+  const totalPlayers =
+    liveTotalPlayers?.base === players ? liveTotalPlayers.value : players.length
   const [qrOpen, setQrOpen] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -183,8 +197,32 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
   const [practiceMinigameId, setPracticeMinigameId] = useState(
     savedMinigameOptions?.practiceMinigameId ?? "",
   )
-  const [startIndexDraft, setStartIndexDraft] = useState<string | null>(null)
-  const [endIndexDraft, setEndIndexDraft] = useState<string | null>(null)
+  const [startIndexDraftState, setStartIndexDraftState] = useState<{
+    quizId: string | null
+    value: string
+  } | null>(null)
+  const [endIndexDraftState, setEndIndexDraftState] = useState<{
+    quizId: string | null
+    value: string
+  } | null>(null)
+  const startIndexDraft =
+    startIndexDraftState?.quizId === activeQuizzId
+      ? startIndexDraftState.value
+      : null
+  const endIndexDraft =
+    endIndexDraftState?.quizId === activeQuizzId
+      ? endIndexDraftState.value
+      : null
+  const setStartIndexDraft = (value: string | null) => {
+    setStartIndexDraftState(
+      value === null ? null : { quizId: activeQuizzId, value },
+    )
+  }
+  const setEndIndexDraft = (value: string | null) => {
+    setEndIndexDraftState(
+      value === null ? null : { quizId: activeQuizzId, value },
+    )
+  }
   const selectedVersusManifest =
     minigameSelection !== "none" && minigameSelection !== "random"
       ? versusGames.find((g) => g.id === minigameSelection)
@@ -198,11 +236,6 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
     minigameTrigger === "class-sprint"
   const qrContentRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(["game", "manager", "common", "errors"])
-
-  useEffect(() => {
-    setPlayerList(players)
-    setTotalPlayers(players.length)
-  }, [players])
 
   useEffect(() => {
     if (typeof initialLocked === "boolean") {
@@ -226,24 +259,31 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
   const [searchQuery, setSearchQuery] = useState("")
   const [playerToRemove, setPlayerToRemove] = useState<Player | null>(null)
   const [pollModalOpen, setPollModalOpen] = useState(false)
+  const [isStarting, setIsStarting] = useState(false)
   const modalRef = useRef<HTMLDivElement>(null)
 
   const readyCount = playerList.filter((p) => Boolean(p.ready)).length
   const allReady = playerList.length > 0 && readyCount === playerList.length
 
-  useEffect(() => {
-    if (!changeQuizOpen) {
+  const handleChangeQuizOpenChange = (open: boolean) => {
+    setChangeQuizOpen(open)
+
+    if (!open) {
       setSearchQuery("")
       setSelectedFolder("all")
     }
-  }, [changeQuizOpen])
+  }
 
   const filteredQuizzes = [...quizzList]
     .filter((q) => {
       if (selectedFolder === "favorites") {
-        if (!q.favorite) return false
+        if (!q.favorite) {
+          return false
+        }
       } else if (selectedFolder !== "all") {
-        if (q.folder !== selectedFolder) return false
+        if (q.folder !== selectedFolder) {
+          return false
+        }
       }
 
       if (searchQuery.trim()) {
@@ -270,8 +310,6 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
 
     if (rangeQuizId !== activeQuizzId) {
       resetRangeForQuiz(activeQuizzId, activeQuizQuestionCount || 1)
-      setStartIndexDraft(null)
-      setEndIndexDraft(null)
 
       return
     }
@@ -314,6 +352,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
 
   const renderFolderButton = (node: FolderNode, depth: number) => {
     const isSelected = selectedFolder === node.path
+
     return (
       <div key={node.path}>
         <button
@@ -357,16 +396,33 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
     stopMusicRef.current = stopMusic
   }, [stopMusic])
 
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       stopMusicRef.current()
-    }
-  }, [])
+    },
+    [],
+  )
 
   useOnClickOutside({ ref: qrContentRef, handler: () => setQrOpen(false) })
+  useOnClickOutside({
+    ref: modalRef,
+    handler: () => handleChangeQuizOpenChange(false),
+  })
+
+  useEvent(EVENTS.GAME.ERROR_MESSAGE, () => {
+    setIsStarting(false)
+  })
+
+  const updatePlayerList = (updater: (prev: Player[]) => Player[]) => {
+    setLivePlayers((prev) => {
+      const current = prev?.base === players ? prev.value : players
+
+      return { base: players, value: updater(current) }
+    })
+  }
 
   useEvent(EVENTS.MANAGER.NEW_PLAYER, (player) => {
-    setPlayerList((prev) =>
+    updatePlayerList((prev) =>
       prev.some((p) => p.clientId === player.clientId)
         ? prev
         : [...prev, player],
@@ -374,21 +430,21 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
   })
 
   useEvent(EVENTS.MANAGER.UPDATE_PLAYER, (updated) => {
-    setPlayerList((prev) =>
+    updatePlayerList((prev) =>
       prev.map((p) => (p.clientId === updated.clientId ? updated : p)),
     )
   })
 
   useEvent(EVENTS.MANAGER.REMOVE_PLAYER, (playerId) => {
-    setPlayerList((prev) => prev.filter((p) => p.id !== playerId))
+    updatePlayerList((prev) => prev.filter((p) => p.id !== playerId))
   })
 
   useEvent(EVENTS.MANAGER.PLAYER_KICKED, (playerId) => {
-    setPlayerList((prev) => prev.filter((p) => p.id !== playerId))
+    updatePlayerList((prev) => prev.filter((p) => p.id !== playerId))
   })
 
   useEvent(EVENTS.GAME.TOTAL_PLAYERS, (total) => {
-    setTotalPlayers(total)
+    setLiveTotalPlayers({ base: players, value: total })
   })
 
   const handleRemoveClick = (player: Player) => () => {
@@ -495,11 +551,15 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
   }
 
   const handleQuizChange = (quizId: string) => {
-    if (!gameId) return
+    if (!gameId) {
+      return
+    }
 
     const selectedQuizz = quizzList.find((q) => q.id === quizId)
+
     if (selectedQuizz?.hasMismatch) {
       toast.error(t("manager:quizz.hasMismatchError"))
+
       return
     }
 
@@ -512,19 +572,23 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
     setStartIndexDraft(null)
     setEndIndexDraft(null)
 
-    setChangeQuizOpen(false)
+    handleChangeQuizOpenChange(false)
   }
 
   const handleStartGame = () => {
-    if (!gameId) return
+    if (!gameId || isStarting) {
+      return
+    }
 
     if (activeQuiz?.hasMismatch) {
       toast.error(t("manager:quizz.hasMismatchError"))
+
       return
     }
 
     if (isRangeInvalid) {
       toast.error(t("errors:game.invalidRange"))
+
       return
     }
 
@@ -618,6 +682,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
       ...(nextMinigame ? { minigame: nextMinigame } : {}),
     }
 
+    setIsStarting(true)
     socket.emit(EVENTS.MANAGER.START_GAME, {
       gameId,
       mode: gameMode,
@@ -641,10 +706,12 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                   {webUrl}
                 </p>
                 {isLocalhost && (
-                  <p className="mt-1.5 max-w-xs text-[10px] leading-snug font-medium text-amber-600">
-                    ⚠️ <strong>LAN Play:</strong> Open the lobby using your
-                    local IP address instead of <em>localhost</em> so players
-                    can join.
+                  <p className="mt-1.5 max-w-xs text-[10px] leading-snug font-medium text-amber-700">
+                    ⚠️{" "}
+                    {t(
+                      "game:lobby.lanPlayWarning",
+                      "LAN Play: Open the lobby using your local IP address instead of localhost so players can join.",
+                    )}
                   </p>
                 )}
               </div>
@@ -655,7 +722,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                 <p className="text-xs font-semibold tracking-wider text-gray-500 uppercase">
                   {t("game:gamePinLabel")}
                 </p>
-                <p className="text-primary mt-1 text-6xl font-black tracking-widest drop-shadow-sm md:text-7xl">
+                <p className="text-primary mt-1 text-6xl font-black tracking-widest drop-shadow-sm select-text md:text-7xl">
                   {inviteCode}
                 </p>
                 {inviteCode && (
@@ -695,7 +762,11 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
 
             <AlertDialog.Root open={qrOpen} onOpenChange={setQrOpen}>
               <AlertDialog.Trigger asChild>
-                <div className="group relative flex aspect-square shrink-0 cursor-pointer items-center justify-center rounded-2xl bg-white/95 p-3.5 shadow-xl backdrop-blur-md transition-all hover:scale-105">
+                <button
+                  type="button"
+                  aria-label={t("game:lobby.enlargeQr", "Enlarge QR code")}
+                  className="group relative flex aspect-square shrink-0 cursor-pointer items-center justify-center rounded-2xl bg-white/95 p-3.5 shadow-xl backdrop-blur-md transition-all hover:scale-105"
+                >
                   <QRCodeSVG
                     className="h-full w-full"
                     value={`${webUrl}?pin=${inviteCode}`}
@@ -705,7 +776,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                       <Maximize2 className="size-5 text-white" />
                     </div>
                   </div>
-                </div>
+                </button>
               </AlertDialog.Trigger>
 
               <AlertDialog.Portal>
@@ -714,7 +785,18 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                   ref={qrContentRef}
                   className="animate-scale-in fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-white p-8 shadow-2xl"
                 >
+                  <AlertDialog.Title className="sr-only">
+                    {t("game:lobby.qrCodeTitle", "Game Join QR Code")}
+                  </AlertDialog.Title>
+                  <AlertDialog.Description className="sr-only">
+                    {t(
+                      "game:lobby.qrCodeDescription",
+                      "Scan this QR code to join the game.",
+                    )}
+                  </AlertDialog.Description>
                   <button
+                    type="button"
+                    aria-label={t("common:close", "Close")}
                     onClick={handleCloseQrCode}
                     className="absolute -top-3 -right-3 rounded-full bg-white p-2 shadow-lg transition-colors hover:bg-gray-100"
                   >
@@ -813,18 +895,19 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
             )}
 
             {/* Players Grid with Scrollbar */}
-            <div className="flex max-h-[540px] min-h-[280px] w-full flex-1 scrollbar-thin flex-wrap content-start items-start justify-center gap-3.5 overflow-y-auto rounded-xl border border-white/10 bg-black/15 p-5 lg:max-h-[58vh]">
+            <div className="flex max-h-[540px] min-h-[280px] w-full flex-1 flex-wrap content-start items-start justify-center gap-3.5 overflow-y-auto rounded-xl border border-white/10 bg-black/15 p-5 lg:max-h-[58vh]">
               {playerList.map((player) => {
-                const isAway = player.connected === false
+                const isAway = !player.connected
 
                 return (
-                  <div
+                  <button
                     key={player.id}
+                    type="button"
                     className={clsx(
-                      "group relative flex max-w-full cursor-pointer items-center gap-3 rounded-2xl py-2.5 pr-6 pl-3.5 font-bold text-white shadow-lg transition-all hover:scale-95 hover:bg-rose-500",
+                      "group relative flex max-w-full cursor-pointer items-center gap-3 rounded-2xl py-2.5 pr-6 pl-3.5 font-bold shadow-lg transition-all hover:scale-95 hover:bg-rose-600 hover:text-white",
                       isAway
-                        ? "border-2 border-dashed border-white/45 bg-slate-700/75 opacity-65 saturate-50"
-                        : "bg-primary",
+                        ? "border-2 border-dashed border-white/45 bg-slate-700/75 text-white opacity-65 saturate-50"
+                        : "bg-primary text-slate-950",
                       player.ready && !isAway && "ring-2 ring-emerald-400/90",
                     )}
                     onClick={handleRemoveClick(player)}
@@ -850,10 +933,10 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                       size={56}
                       pose="idle"
                     />
-                    <span className="text-2xl font-extrabold tracking-tight break-words drop-shadow-sm group-hover:line-through group-hover:decoration-2 sm:text-3xl md:text-4xl">
+                    <span className="text-2xl font-extrabold tracking-tight break-words group-hover:line-through group-hover:decoration-2 sm:text-3xl md:text-4xl">
                       {player.username}
                     </span>
-                  </div>
+                  </button>
                 )
               })}
               {playerList.length === 0 && (
@@ -1033,11 +1116,14 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                         setIsLimitEnabled(e.target.checked)
                         setStartIndexDraft(null)
                         setEndIndexDraft(null)
+
                         if (e.target.checked) {
                           const max = activeQuizQuestionCount || 1
+
                           if (startIndex < 1 || startIndex > max) {
                             setStartIndex(1)
                           }
+
                           if (endIndex < 1 || endIndex > max) {
                             setEndIndex(max)
                           }
@@ -1056,16 +1142,13 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                     <span>{t("manager:quizz.fromQuestion")}</span>
                     <input
                       type="number"
-                      value={
-                        startIndexDraft !== null
-                          ? startIndexDraft
-                          : String(startIndex)
-                      }
+                      value={startIndexDraft ?? String(startIndex)}
                       onFocus={() => setStartIndexDraft(String(startIndex))}
                       onChange={(e) => {
                         const val = e.target.value
                         setStartIndexDraft(val)
                         const num = parseInt(val, 10)
+
                         if (Number.isFinite(num) && num >= 1) {
                           setStartIndex(num)
                         }
@@ -1076,9 +1159,11 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                         let start = Number.isFinite(parsed)
                           ? Math.max(1, Math.min(parsed, max))
                           : 1
+
                         if (start > endIndex && endIndex > 0) {
                           start = endIndex
                         }
+
                         setStartIndex(start)
                         setStartIndexDraft(null)
                       }}
@@ -1089,16 +1174,13 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                     <span>{t("manager:quizz.toQuestion")}</span>
                     <input
                       type="number"
-                      value={
-                        endIndexDraft !== null
-                          ? endIndexDraft
-                          : String(endIndex)
-                      }
+                      value={endIndexDraft ?? String(endIndex)}
                       onFocus={() => setEndIndexDraft(String(endIndex))}
                       onChange={(e) => {
                         const val = e.target.value
                         setEndIndexDraft(val)
                         const num = parseInt(val, 10)
+
                         if (Number.isFinite(num) && num >= 1) {
                           setEndIndex(num)
                         }
@@ -1109,9 +1191,11 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                         let end = Number.isFinite(parsed)
                           ? Math.max(1, Math.min(parsed, max))
                           : max
+
                         if (end < startIndex) {
                           end = startIndex
                         }
+
                         setEndIndex(end)
                         setEndIndexDraft(null)
                       }}
@@ -1238,9 +1322,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                             type="number"
                             min={1}
                             value={
-                              everyNQuestionsDraft !== null
-                                ? everyNQuestionsDraft
-                                : String(everyNQuestions)
+                              everyNQuestionsDraft ?? String(everyNQuestions)
                             }
                             onFocus={() =>
                               setEveryNQuestionsDraft(String(everyNQuestions))
@@ -1249,6 +1331,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                               const raw = e.target.value
                               setEveryNQuestionsDraft(raw)
                               const parsed = parseInt(raw, 10)
+
                               if (Number.isFinite(parsed) && parsed >= 1) {
                                 setEveryNQuestions(parsed)
                               }
@@ -1278,9 +1361,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                               type="number"
                               min={10}
                               value={
-                                sprintDurationDraft !== null
-                                  ? sprintDurationDraft
-                                  : String(sprintDurationSec)
+                                sprintDurationDraft ?? String(sprintDurationSec)
                               }
                               onFocus={() =>
                                 setSprintDurationDraft(
@@ -1291,6 +1372,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                                 const raw = e.target.value
                                 setSprintDurationDraft(raw)
                                 const parsed = parseInt(raw, 10)
+
                                 if (Number.isFinite(parsed) && parsed >= 10) {
                                   setSprintDurationSec(parsed)
                                 }
@@ -1354,11 +1436,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                               <input
                                 type="number"
                                 min={0}
-                                value={
-                                  totalRoundsDraft !== null
-                                    ? totalRoundsDraft
-                                    : String(totalRounds)
-                                }
+                                value={totalRoundsDraft ?? String(totalRounds)}
                                 onFocus={() =>
                                   setTotalRoundsDraft(String(totalRounds))
                                 }
@@ -1366,6 +1444,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                                   const raw = e.target.value
                                   setTotalRoundsDraft(raw)
                                   const parsed = parseInt(raw, 10)
+
                                   if (Number.isFinite(parsed) && parsed >= 0) {
                                     setTotalRounds(parsed)
                                   }
@@ -1502,13 +1581,17 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                       : "bg-white/10 text-white hover:bg-white/20",
                   )}
                 >
-                  {isMuted ? (
-                    <VolumeX className="size-5" />
-                  ) : effectiveVolume < 0.5 ? (
-                    <Volume1 className="size-5" />
-                  ) : (
-                    <Volume2 className="size-5" />
-                  )}
+                  {(() => {
+                    if (isMuted) {
+                      return <VolumeX className="size-5" />
+                    }
+
+                    if (effectiveVolume < 0.5) {
+                      return <Volume1 className="size-5" />
+                    }
+
+                    return <Volume2 className="size-5" />
+                  })()}
                 </button>
                 <input
                   type="range"
@@ -1526,15 +1609,21 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
             {/* Start Game Action */}
             <div className="flex flex-col items-center border-t border-white/10 pt-4">
               <button
+                type="button"
                 onClick={handleStartGame}
-                disabled={isRangeInvalid}
+                disabled={isRangeInvalid || isStarting}
                 className={clsx(
-                  "flex w-full items-center justify-center gap-1.5 rounded-xl py-3.5 text-lg font-extrabold text-white shadow-lg transition-all duration-300 hover:scale-[1.01] active:scale-95",
-                  isRangeInvalid
-                    ? "cursor-not-allowed bg-white/10 text-white/30 shadow-none"
-                    : gameMode === "practice"
-                      ? "bg-emerald-500 shadow-emerald-500/20 hover:bg-emerald-600"
-                      : "bg-primary shadow-primary/20 hover:brightness-110",
+                  "flex w-full items-center justify-center gap-1.5 rounded-xl py-3.5 text-lg font-extrabold shadow-lg transition-all duration-300 hover:scale-[1.01] active:scale-95",
+                  (isRangeInvalid || isStarting) &&
+                    "cursor-not-allowed bg-white/10 text-white/30 shadow-none",
+                  !isRangeInvalid &&
+                    !isStarting &&
+                    gameMode === "practice" &&
+                    "bg-emerald-600 text-white shadow-emerald-600/20 hover:bg-emerald-500",
+                  !isRangeInvalid &&
+                    !isStarting &&
+                    gameMode !== "practice" &&
+                    "bg-primary shadow-primary/20 text-slate-950 hover:brightness-110",
                 )}
               >
                 🚀 {t("manager:quizz.startGame")}
@@ -1545,30 +1634,42 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
       </div>
 
       {/* Change Quiz Modal */}
-      <AlertDialog.Root open={changeQuizOpen} onOpenChange={setChangeQuizOpen}>
+      <AlertDialog.Root
+        open={changeQuizOpen}
+        onOpenChange={handleChangeQuizOpenChange}
+      >
         <AlertDialog.Portal>
           <AlertDialog.Overlay className="animate-fade-in fixed inset-0 z-50 bg-black/70 backdrop-blur-sm transition-all" />
           <AlertDialog.Content
             ref={modalRef}
-            className="animate-scale-in fixed top-1/2 left-1/2 z-50 flex h-[600px] max-h-[85vh] w-full max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-gray-100 bg-white p-6 shadow-2xl"
+            className="animate-scale-in fixed top-1/2 left-1/2 z-50 flex h-[600px] max-h-[85vh] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-gray-100 bg-white p-6 shadow-2xl"
           >
             <div className="mb-4 flex items-center justify-between border-b border-gray-100 pb-3">
               <AlertDialog.Title className="text-2xl font-bold text-gray-900">
                 📚 {t("manager:quizz.changeQuizz", "Change Quiz")}
               </AlertDialog.Title>
+              <AlertDialog.Description className="sr-only">
+                {t(
+                  "game:lobby.changeQuizDescription",
+                  "Select a quiz from your library to load into this lobby.",
+                )}
+              </AlertDialog.Description>
               <button
-                onClick={() => setChangeQuizOpen(false)}
+                type="button"
+                aria-label={t("common:close", "Close")}
+                onClick={() => handleChangeQuizOpenChange(false)}
                 className="rounded-full p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
               >
                 <X className="size-6" />
               </button>
             </div>
 
-            <div className="flex min-h-0 flex-1 gap-6 overflow-hidden">
+            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden md:flex-row md:gap-6">
               {/* Folder Sidebar */}
-              <div className="flex w-52 shrink-0 flex-col gap-4 overflow-y-auto border-r border-gray-100 pr-4 select-none">
+              <div className="flex max-h-36 w-full shrink-0 flex-col gap-3 overflow-y-auto border-b border-gray-100 pb-3 select-none md:max-h-none md:w-52 md:gap-4 md:border-r md:border-b-0 md:pr-4 md:pb-0">
                 <div className="flex flex-col gap-1.5">
                   <button
+                    type="button"
                     onClick={() => setSelectedFolder("all")}
                     className={clsx(
                       "flex w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-sm transition-all duration-200",
@@ -1584,6 +1685,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => setSelectedFolder("favorites")}
                     className={clsx(
                       "flex w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-sm transition-all duration-200",
@@ -1627,6 +1729,8 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                   />
                   {searchQuery && (
                     <button
+                      type="button"
+                      aria-label={t("common:close", "Close")}
                       onClick={() => setSearchQuery("")}
                       className="absolute top-1/2 right-3 -translate-y-1/2 rounded-full p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
                     >
@@ -1642,16 +1746,20 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                     const isCurrentActive = quizz.id === activeQuizzId
 
                     return (
-                      <div
+                      <button
                         key={quizz.id}
+                        type="button"
                         onClick={() => handleQuizChange(quizz.id)}
                         className={clsx(
-                          "flex cursor-pointer items-center justify-between rounded-xl border p-4 transition-all duration-200 select-none",
-                          hasMismatch
-                            ? "border-rose-100 bg-rose-50/50 opacity-75 hover:border-rose-300 hover:opacity-100"
-                            : isCurrentActive
-                              ? "border-primary bg-primary/5 ring-primary shadow-sm ring-1"
-                              : "hover:border-primary/50 border-gray-200 bg-white hover:bg-gray-50",
+                          "flex w-full cursor-pointer items-center justify-between rounded-xl border p-4 text-left transition-all duration-200 select-none",
+                          hasMismatch &&
+                            "border-rose-100 bg-rose-50/50 opacity-75 hover:border-rose-300 hover:opacity-100",
+                          !hasMismatch &&
+                            isCurrentActive &&
+                            "border-primary bg-primary/5 ring-primary shadow-sm ring-1",
+                          !hasMismatch &&
+                            !isCurrentActive &&
+                            "hover:border-primary/50 border-gray-200 bg-white hover:bg-gray-50",
                         )}
                       >
                         <div className="flex min-w-0 flex-1 flex-col gap-1 pr-4">
@@ -1665,7 +1773,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                               })}
                             </span>
                             {isCurrentActive && (
-                              <span className="bg-primary shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase">
+                              <span className="bg-primary shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wider text-slate-950 uppercase">
                                 {t("common:active", "Active")}
                               </span>
                             )}
@@ -1687,10 +1795,10 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                           )}
                         >
                           {isCurrentActive && (
-                            <Check className="size-4 stroke-[3.5] text-white" />
+                            <Check className="size-4 stroke-[3.5] text-slate-950" />
                           )}
                         </div>
-                      </div>
+                      </button>
                     )
                   })}
 
@@ -1708,7 +1816,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
             <div className="mt-4 flex justify-end border-t border-gray-100 pt-4">
               <AlertDialog.Cancel asChild>
                 <button
-                  onClick={() => setChangeQuizOpen(false)}
+                  onClick={() => handleChangeQuizOpenChange(false)}
                   className="rounded-xl border border-gray-300 bg-white px-5 py-2.5 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50"
                 >
                   {t("common:close", "Close")}
@@ -1723,7 +1831,9 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
       <KickConfirmDialog
         open={playerToRemove !== null}
         onOpenChange={(open) => {
-          if (!open) setPlayerToRemove(null)
+          if (!open) {
+            setPlayerToRemove(null)
+          }
         }}
         title={t("manager:removePlayerTitle", "Remove Player?")}
         description={t("manager:removePlayerDescription", {
@@ -1739,6 +1849,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
               playerId: playerToRemove.id,
             })
           }
+
           setPlayerToRemove(null)
         }}
       />

@@ -18,7 +18,7 @@ const QuestionEditorMedia = () => {
   const handleChangeMediaType = (type: QuestionMediaType) => () => {
     const result = questionMediaValidator.safeParse({
       type,
-      url: questionMedia?.url?.trim() ?? "",
+      url: questionMedia?.url.trim() ?? "",
     })
 
     if (!result.success) {
@@ -39,7 +39,7 @@ const QuestionEditorMedia = () => {
   }
 
   const handleChangeMedia = (e: ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value
+    const { value } = e.target
 
     updateQuestion(currentIndex, {
       media: value.trim() === "" ? undefined : { url: value },

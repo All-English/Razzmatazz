@@ -33,7 +33,7 @@
   "quizz": {
     "create": "퀴즈 만들기",
     "delete": "퀴즈 삭제",
-    "deleteConfirm": "정말 \"{{name}}\" 퀴즈를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+    "deleteConfirm": "\"{{name}}\"을(를) 휴지통으로 이동하시겠습니까? 30일 이내에 복원할 수 있습니다.",
     "deleted": "퀴즈가 삭제되었습니다",
     "import": "JSON에서 퀴즈 가져오기",
     "none": "아직 생성된 퀴즈가 없습니다",
@@ -62,6 +62,7 @@
     "export": "JSON으로 내보내기",
     "combine": "합치기",
     "combined": "퀴즈가 합쳐졌습니다",
+    "combineDescription": "선택한 {{count}}개의 퀴즈를 새 퀴즈로 합칩니다.",
     "combineTitle": "새 퀴즈 제목",
     "selectedCount": "{{count}}개 선택됨",
     "noFolder": "루트 (폴더 없음)",
@@ -95,7 +96,9 @@
     "deleteConfirm": "\"{{name}}\" 결과를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
     "deleted": "결과가 삭제되었습니다",
     "noAnswer": "답변 없음",
+    "noData": "이 세션에 기록된 질문 또는 라운드 데이터가 없습니다.",
     "none": "아직 결과가 없습니다. 게임을 완료하여 여기에 리포트를 확인해 보세요",
+    "noneHint": "게임을 완료하면 리포트가 생성됩니다.",
     "paginationOf": " / ",
     "stats": {
       "correctAnswers": "정답",
@@ -107,7 +110,8 @@
       "correctIncorrect": "정답 / 오답",
       "incorrect": " 오답",
       "player": "플레이어",
-      "points": "점수"
+      "points": "점수",
+      "time": "시간"
     },
     "playerCount": "{{count}}명 플레이어",
     "timeLimitSuffix": "초 시간 제한",

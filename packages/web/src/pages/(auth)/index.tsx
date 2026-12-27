@@ -7,6 +7,11 @@ import {
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
+import {
+  GAME_PIN_STORAGE_KEY,
+  RECONNECT_TOKEN_STORAGE_KEY,
+  safeLocalStorageRemove,
+} from "@razzia/web/lib/storage"
 import { createFileRoute, useSearch } from "@tanstack/react-router"
 import { useEffect } from "react"
 import toast from "react-hot-toast"
@@ -52,6 +57,8 @@ const PlayerAuthPage = () => {
   })
 
   useEvent(EVENTS.GAME.RESET, (message) => {
+    safeLocalStorageRemove(GAME_PIN_STORAGE_KEY)
+    safeLocalStorageRemove(RECONNECT_TOKEN_STORAGE_KEY)
     reset()
     toast.error(t(message))
   })

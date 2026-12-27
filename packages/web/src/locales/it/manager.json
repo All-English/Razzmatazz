@@ -33,7 +33,7 @@
   "quizz": {
     "create": "Crea quiz",
     "delete": "Elimina quiz",
-    "deleteConfirm": "Sei sicuro di voler eliminare \"{{name}}\"? Questa azione non può essere annullata.",
+    "deleteConfirm": "Spostare \"{{name}}\" nel Cestino? Potrai ripristinarlo entro 30 giorni.",
     "deleted": "Quiz eliminato",
     "import": "Importa quiz da JSON",
     "none": "Nessun quiz creato ancora",
@@ -61,6 +61,7 @@
     "export": "Esporta come JSON",
     "combine": "Combina",
     "combined": "Quiz combinati",
+    "combineDescription": "Unisci i {{count}} quiz selezionati in un nuovo quiz.",
     "combineTitle": "Nuovo titolo del quiz",
     "selectedCount": "{{count}} selezionato/i",
     "noFolder": "Radice (nessuna cartella)",
@@ -95,7 +96,9 @@
     "deleteConfirm": "Eliminare il risultato per \"{{name}}\"? Questa azione non può essere annullata.",
     "deleted": "Risultato eliminato",
     "noAnswer": "Nessuna risposta",
+    "noData": "Nessun dato su domande o round registrato per questa sessione.",
     "none": "Nessun risultato ancora, termina una partita per vedere i rapporti qui",
+    "noneHint": "Completa una partita per generare i rapporti.",
     "paginationOf": " di ",
     "stats": {
       "correctAnswers": "Risposte corrette",
@@ -107,7 +110,8 @@
       "correctIncorrect": "Corretta / Errata",
       "incorrect": " Errata",
       "player": "Giocatore",
-      "points": "Punti"
+      "points": "Punti",
+      "time": "Tempo"
     },
     "playerCount": "{{count}} giocatore/i",
     "timeLimitSuffix": "s limite di tempo",

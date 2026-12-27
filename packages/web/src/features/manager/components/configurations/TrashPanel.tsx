@@ -2,13 +2,17 @@ import AlertDialog from "@razzia/web/components/AlertDialog"
 import { useConfig } from "@razzia/web/features/manager/contexts/config-context"
 import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import { Calendar, Trash2, Undo2, X } from "lucide-react"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 
 const formatDate = (isoString?: string) => {
-  if (!isoString) return "-"
+  if (!isoString) {
+    return "-"
+  }
+
   const d = new Date(isoString)
+
   return `${d.toLocaleDateString(undefined, {
     day: "2-digit",
     month: "short",
@@ -27,6 +31,12 @@ const TrashPanel = ({ onSelectFolder }: Props) => {
 
   const [selectedIds, setSelectedIds] = useState<string[]>([])
 
+  const visibleIds = useMemo(() => new Set(trash.map((q) => q.id)), [trash])
+  const visibleSelectedIds = useMemo(
+    () => selectedIds.filter((id) => visibleIds.has(id)),
+    [selectedIds, visibleIds],
+  )
+
   // Selection helpers
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
@@ -38,7 +48,7 @@ const TrashPanel = ({ onSelectFolder }: Props) => {
 
   const handleSelectOne = (id: string, checked: boolean) => {
     if (checked) {
-      setSelectedIds((prev) => [...prev, id])
+      setSelectedIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
     } else {
       setSelectedIds((prev) => prev.filter((item) => item !== id))
     }
@@ -75,7 +85,12 @@ const TrashPanel = ({ onSelectFolder }: Props) => {
 
   // Bulk actions
   const handleBulkRestore = () => {
-    const ids = [...selectedIds]
+    const ids = [...visibleSelectedIds]
+
+    if (ids.length === 0) {
+      return
+    }
+
     void restoreQuizzes(ids).then(
       () => {
         toast.success(t("manager:trash.restored"))
@@ -90,7 +105,12 @@ const TrashPanel = ({ onSelectFolder }: Props) => {
   }
 
   const handleBulkPermanentDelete = () => {
-    const ids = [...selectedIds]
+    const ids = [...visibleSelectedIds]
+
+    if (ids.length === 0) {
+      return
+    }
+
     void permanentDeleteQuizzes(ids).then(
       () => {
         toast.success(t("manager:quizz.deleted"))
@@ -104,7 +124,8 @@ const TrashPanel = ({ onSelectFolder }: Props) => {
     )
   }
 
-  const isAllSelected = trash.length > 0 && selectedIds.length === trash.length
+  const isAllSelected =
+    trash.length > 0 && visibleSelectedIds.length === trash.length
 
   return (
     <div className="relative flex h-full flex-1 flex-col overflow-y-auto bg-gray-50 p-4 select-none sm:p-8 dark:bg-zinc-900">
@@ -143,7 +164,7 @@ const TrashPanel = ({ onSelectFolder }: Props) => {
       </div>
 
       {/* Header */}
-      <div className="border-gray-150 mb-6 border-b pb-5 dark:border-zinc-800">
+      <div className="mb-6 border-b border-gray-200 pb-5 dark:border-zinc-800">
         <h1 className="text-2xl font-bold text-gray-900 dark:text-zinc-100">
           {t("manager:trash.title")}
         </h1>
@@ -165,20 +186,25 @@ const TrashPanel = ({ onSelectFolder }: Props) => {
                   className="text-primary focus:ring-primary size-4 rounded-sm border-gray-300 bg-white dark:border-zinc-700 dark:bg-zinc-900"
                 />
               </th>
-              <th className="px-4 py-3">Title</th>
-              <th className="hidden w-32 px-4 py-3 sm:table-cell">Questions</th>
+              <th className="px-4 py-3">{t("manager:quizz.title")}</th>
+              <th className="hidden w-32 px-4 py-3 sm:table-cell">
+                {t("manager:quizz.questions")}
+              </th>
               <th className="hidden w-52 px-4 py-3 sm:table-cell">
                 <div className="flex items-center gap-1">
                   <Calendar className="size-3.5" />
                   <span>{t("manager:trash.deletedOn")}</span>
                 </div>
               </th>
-              <th className="w-44 px-4 py-3 text-right">Actions</th>
+              <th className="w-44 px-4 py-3 text-right">
+                {t("manager:quizz.actions")}
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-zinc-800">
             {trash.map((q) => {
-              const isChecked = selectedIds.includes(q.id)
+              const isChecked = visibleSelectedIds.includes(q.id)
+
               return (
                 <tr
                   key={q.id}
@@ -202,13 +228,14 @@ const TrashPanel = ({ onSelectFolder }: Props) => {
                       {q.questionCount ?? 0}
                     </span>
                   </td>
-                  <td className="dark:text-zinc-505 hidden px-4 py-3.5 text-xs text-gray-400 sm:table-cell">
+                  <td className="hidden px-4 py-3.5 text-xs text-gray-400 sm:table-cell dark:text-zinc-500">
                     {formatDate(q.deletedAt)}
                   </td>
                   <td className="px-4 py-3.5 text-right">
                     <div className="flex items-center justify-end gap-1.5">
                       {/* Restore */}
                       <button
+                        type="button"
                         onClick={() => handleRestore(q.id)}
                         className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-700 shadow-xs transition-all hover:bg-gray-50 hover:text-gray-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
                       >
@@ -220,7 +247,8 @@ const TrashPanel = ({ onSelectFolder }: Props) => {
                       <AlertDialog
                         trigger={
                           <button
-                            className="border-gray-250 rounded-lg border bg-white p-1.5 text-red-500 shadow-xs transition-colors hover:border-red-200 hover:bg-red-50 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700 dark:hover:bg-red-950/20"
+                            type="button"
+                            className="rounded-lg border border-gray-200 bg-white p-1.5 text-red-500 shadow-xs transition-colors hover:border-red-200 hover:bg-red-50 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700 dark:hover:bg-red-950/20"
                             title={t("manager:trash.permanentDelete")}
                           >
                             <Trash2 className="size-3.5" />
@@ -254,23 +282,27 @@ const TrashPanel = ({ onSelectFolder }: Props) => {
       </div>
 
       {/* Bulk actions bar for Trash */}
-      {selectedIds.length > 0 && (
-        <div className="border-gray-150 bg-secondary animate-fade-in fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-6 rounded-full border px-6 py-3 text-white shadow-2xl select-none">
+      {visibleSelectedIds.length > 0 && (
+        <div className="bg-secondary animate-fade-in fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-6 rounded-full border border-gray-200 px-6 py-3 text-white shadow-2xl select-none dark:border-zinc-800">
           <div className="flex items-center gap-2 border-r border-white/10 pr-6">
             <button
+              type="button"
               onClick={() => setSelectedIds([])}
               className="rounded-full p-1 text-gray-400 transition-colors hover:bg-white/10 hover:text-white"
             >
               <X className="size-4" />
             </button>
             <span className="text-sm font-semibold tracking-wide">
-              {t("manager:quizz.selectedCount", { count: selectedIds.length })}
+              {t("manager:quizz.selectedCount", {
+                count: visibleSelectedIds.length,
+              })}
             </span>
           </div>
 
           <div className="flex items-center gap-3">
             {/* Restore selected */}
             <button
+              type="button"
               onClick={handleBulkRestore}
               className="flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/15"
             >
@@ -282,6 +314,7 @@ const TrashPanel = ({ onSelectFolder }: Props) => {
             <AlertDialog
               trigger={
                 <button
+                  type="button"
                   className="flex items-center gap-2 rounded-full bg-red-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-500"
                   title={t("manager:trash.permanentDelete")}
                 >
@@ -291,7 +324,9 @@ const TrashPanel = ({ onSelectFolder }: Props) => {
               }
               title={t("manager:trash.permanentDelete")}
               description={t("manager:trash.permanentDeleteConfirm", {
-                name: `${selectedIds.length} selected quizzes`,
+                name: t("manager:quizz.selectedCount", {
+                  count: visibleSelectedIds.length,
+                }),
               })}
               confirmLabel={t("manager:trash.permanentDelete")}
               onConfirm={handleBulkPermanentDelete}

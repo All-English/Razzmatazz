@@ -15,6 +15,14 @@ export const calculatePercentages = (
 
   const result: Record<string, string> = {}
 
+  if (totalSum === 0) {
+    keys.forEach((key) => {
+      result[key] = "0%"
+    })
+
+    return result
+  }
+
   keys.forEach((key) => {
     result[key] = `${((objectResponses[key] / totalSum) * 100).toFixed()}%`
   })

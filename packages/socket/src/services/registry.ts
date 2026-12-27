@@ -1,4 +1,5 @@
-import Game from "@razzia/socket/services/game"
+import type Game from "@razzia/socket/services/game"
+import { registerInviteCodeChecker } from "@razzia/socket/services/invite-codes"
 import dayjs from "dayjs"
 
 interface EmptyGame {
@@ -6,15 +7,18 @@ interface EmptyGame {
   game: Game
 }
 
+export const MAX_CONCURRENT_GAMES = 500
+
 class Registry {
   private static instance: Registry | null = null
   private games: Game[] = []
   private emptyGames: EmptyGame[] = []
-  private cleanupInterval: ReturnType<typeof setTimeout> | null = null
+  private cleanupInterval: ReturnType<typeof setInterval> | null = null
   private readonly EMPTY_GAME_TIMEOUT_MINUTES = 5
   private readonly CLEANUP_INTERVAL_MS = 60_000
 
   private constructor() {
+    registerInviteCodeChecker((code) => Boolean(this.getGameByInviteCode(code)))
     this.startCleanupTask()
   }
 
@@ -50,12 +54,24 @@ class Registry {
     )
   }
 
+  getGamesByManagerClientId(clientId: string): Game[] {
+    return this.games.filter((g) => g.manager.clientId === clientId)
+  }
+
   getGameByManagerSocketId(socketId: string): Game | undefined {
     return this.games.find((g) => g.manager.id === socketId)
   }
 
+  getGamesByManagerSocketId(socketId: string): Game[] {
+    return this.games.filter((g) => g.manager.id === socketId)
+  }
+
   getGameByPlayerSocketId(socketId: string): Game | undefined {
     return this.games.find((g) => g.players.some((p) => p.id === socketId))
+  }
+
+  getGamesByPlayerSocketId(socketId: string): Game[] {
+    return this.games.filter((g) => g.players.some((p) => p.id === socketId))
   }
 
   markGameAsEmpty(game: Game): void {
@@ -88,9 +104,11 @@ class Registry {
   removeGame(gameId: string): boolean {
     const initialLength = this.games.length
     const game = this.getGameById(gameId)
+
     if (game) {
       game.destroy()
     }
+
     this.games = this.games.filter((g) => g.gameId !== gameId)
     this.emptyGames = this.emptyGames.filter((g) => g.game.gameId !== gameId)
 
@@ -115,7 +133,7 @@ class Registry {
     return this.emptyGames.length
   }
 
-  private cleanupEmptyGames(): void {
+  cleanupEmptyGames(): void {
     const now = dayjs()
     const stillEmpty = this.emptyGames.filter(
       (g) =>
@@ -128,9 +146,12 @@ class Registry {
     }
 
     const removed = this.emptyGames.filter((g) => !stillEmpty.includes(g))
+
     for (const item of removed) {
+      item.game.resetAllAndLeave("errors:game.managerDisconnected")
       item.game.destroy()
     }
+
     const removedGameIds = removed.map((r) => r.game.gameId)
 
     this.games = this.games.filter((g) => !removedGameIds.includes(g.gameId))
@@ -145,6 +166,7 @@ class Registry {
     this.cleanupInterval = setInterval(() => {
       this.cleanupEmptyGames()
     }, this.CLEANUP_INTERVAL_MS)
+    this.cleanupInterval.unref()
 
     console.log("Game cleanup task started")
   }
@@ -159,6 +181,11 @@ class Registry {
 
   cleanup(): void {
     this.stopCleanupTask()
+
+    for (const game of this.games) {
+      game.destroy()
+    }
+
     this.games = []
     this.emptyGames = []
     console.log("Registry cleaned up")

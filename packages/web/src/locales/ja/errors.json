@@ -1,6 +1,8 @@
 {
   "auth": {
+    "invalidCredentials": "同期コードまたはPINが正しくありません",
     "invalidInviteCode": "招待コードが無効です",
+    "rateLimited": "試行回数が多すぎます。しばらく待ってからもう一度お試しください。",
     "usernameTooLong": "ユーザー名は20文字以内にしてください",
     "usernameTooShort": "ユーザー名は1文字以上にしてください"
   },
@@ -14,6 +16,7 @@
     "noPlayersConnected": "接続中のプレイヤーがいません",
     "notFound": "ゲームが見つかりません",
     "playerAlreadyConnected": "プレイヤーはすでに接続されています",
+    "roomFull": "このルームは満員です",
     "roomLocked": "このルームはロックされています。現在、新しいプレイヤーは参加できません。",
     "usernameTaken": "ユーザー名はすでに使用されています",
     "invalidRange": "無効な問題の範囲が選択されました"
@@ -31,7 +34,10 @@
     "hostOffline": "ライブゲームサーバーがオフラインです。再接続されてからゲームをホストしてください。",
     "failedToVerifyWorkspace": "ワークスペースの確認に失敗しました",
     "workspaceAlreadyTaken": "この同期コードは既に使用されています",
-    "failedToCreateWorkspace": "ワークスペースの作成に失敗しました"
+    "failedToCreateWorkspace": "ワークスペースの作成に失敗しました",
+    "failedToCreateFolder": "フォルダの作成に失敗しました",
+    "failedToRenameFolder": "フォルダ名の変更に失敗しました",
+    "failedToDeleteFolder": "フォルダの削除に失敗しました"
   },
   "notFound": {
     "back": "ホームに戻る",
@@ -41,6 +47,11 @@
   "quizz": {
     "answerEmpty": "回答は空にできません",
     "failedToDelete": "クイズの削除に失敗しました",
+    "failedToMove": "クイズの移動に失敗しました",
+    "failedToFavorite": "お気に入り状態の更新に失敗しました",
+    "failedToRestore": "クイズの復元に失敗しました",
+    "failedToDuplicate": "クイズの複製に失敗しました",
+    "failedToCombine": "クイズの結合に失敗しました",
     "failedToSave": "クイズが未完成です。すべての質問にタイトルがあり、少なくとも1つの正解があることを確認してください",
     "failedToUpdate": "クイズの更新に失敗しました",
     "invalidMediaUrl": "メディアURLは有効なURLである必要があります",
@@ -58,6 +69,9 @@
     "invalidChunksOrder": "シャッフルされたチャンクが正しい文と一致しません",
     "noSolution": "少なくとも1つの正解を選択する必要があります",
     "invalidSolution": "選択された正解が無効です"
+  },
+  "results": {
+    "notFound": "ゲーム結果が見つかりません"
   },
   "route": {
     "back": "ホームに戻る",

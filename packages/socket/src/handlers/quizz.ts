@@ -1,17 +1,17 @@
 import { EVENTS } from "@razzia/common/constants"
 import type { SocketContext } from "@razzia/socket/handlers/types"
 import {
-  deleteQuizz,
-  getQuizzById,
-  saveQuizz,
-  updateQuizz,
-  moveQuizz,
-  toggleFavorite,
-  softDeleteQuizz,
-  restoreQuizz,
-  permanentDeleteQuizz,
-  duplicateQuizz,
   combineQuizzes,
+  deleteQuizz,
+  duplicateQuizz,
+  getQuizzById,
+  moveQuizz,
+  permanentDeleteQuizz,
+  restoreQuizz,
+  saveQuizz,
+  softDeleteQuizz,
+  toggleFavorite,
+  updateQuizz,
 } from "@razzia/socket/services/config"
 import manager, { emitConfig } from "@razzia/socket/services/manager"
 
@@ -80,75 +80,86 @@ export const quizzSocketHandlers = ({ socket }: SocketContext) => {
 
   socket.on(
     EVENTS.QUIZZ.MOVE,
-    manager.withAuth(socket, ({ ids, folder }) => {
+    manager.withAuth(socket, ({ ids, folder }, ack) => {
       try {
         moveQuizz(ids, folder)
         emitConfig(socket)
+        ack?.({ ok: true })
       } catch (error) {
         console.error("Failed to move quiz:", error)
         socket.emit(EVENTS.QUIZZ.ERROR, "errors:quizz.failedToMove")
+        ack?.({ ok: false, error: "errors:quizz.failedToMove" })
       }
     }),
   )
 
   socket.on(
     EVENTS.QUIZZ.TOGGLE_FAVORITE,
-    manager.withAuth(socket, (ids) => {
+    manager.withAuth(socket, (ids, ack) => {
       try {
         toggleFavorite(ids)
         emitConfig(socket)
+        ack?.({ ok: true })
       } catch (error) {
         console.error("Failed to toggle favorite:", error)
         socket.emit(EVENTS.QUIZZ.ERROR, "errors:quizz.failedToFavorite")
+        ack?.({ ok: false, error: "errors:quizz.failedToFavorite" })
       }
     }),
   )
 
   socket.on(
     EVENTS.QUIZZ.SOFT_DELETE,
-    manager.withAuth(socket, (ids) => {
+    manager.withAuth(socket, (ids, ack) => {
       try {
         softDeleteQuizz(ids)
         emitConfig(socket)
+        ack?.({ ok: true })
       } catch (error) {
         console.error("Failed to soft delete quiz:", error)
         socket.emit(EVENTS.QUIZZ.ERROR, "errors:quizz.failedToDelete")
+        ack?.({ ok: false, error: "errors:quizz.failedToDelete" })
       }
     }),
   )
 
   socket.on(
     EVENTS.QUIZZ.RESTORE,
-    manager.withAuth(socket, (ids) => {
+    manager.withAuth(socket, (ids, ack) => {
       try {
         restoreQuizz(ids)
         emitConfig(socket)
+        ack?.({ ok: true })
       } catch (error) {
         console.error("Failed to restore quiz:", error)
         socket.emit(EVENTS.QUIZZ.ERROR, "errors:quizz.failedToRestore")
+        ack?.({ ok: false, error: "errors:quizz.failedToRestore" })
       }
     }),
   )
 
   socket.on(
     EVENTS.QUIZZ.PERMANENT_DELETE,
-    manager.withAuth(socket, (ids) => {
+    manager.withAuth(socket, (ids, ack) => {
       try {
         permanentDeleteQuizz(ids)
         emitConfig(socket)
+        ack?.({ ok: true })
       } catch (error) {
         console.error("Failed to permanently delete quiz:", error)
         socket.emit(EVENTS.QUIZZ.ERROR, "errors:quizz.failedToDelete")
+        ack?.({ ok: false, error: "errors:quizz.failedToDelete" })
       }
     }),
   )
 
   socket.on(
     EVENTS.QUIZZ.DUPLICATE,
-    manager.withAuth(socket, (id) => {
+    manager.withAuth(socket, (id, ack) => {
       try {
-        duplicateQuizz(id)
+        const result = duplicateQuizz(id)
         emitConfig(socket)
+        ack?.({ ok: true, data: result })
       } catch (error) {
         console.error("Failed to duplicate quiz:", error)
         const message =
@@ -156,16 +167,18 @@ export const quizzSocketHandlers = ({ socket }: SocketContext) => {
             ? error.message
             : "errors:quizz.failedToDuplicate"
         socket.emit(EVENTS.QUIZZ.ERROR, message)
+        ack?.({ ok: false, error: message })
       }
     }),
   )
 
   socket.on(
     EVENTS.QUIZZ.COMBINE,
-    manager.withAuth(socket, ({ ids, subject, folder }) => {
+    manager.withAuth(socket, ({ ids, subject, folder }, ack) => {
       try {
-        combineQuizzes(ids, subject, folder)
+        const result = combineQuizzes(ids, subject, folder)
         emitConfig(socket)
+        ack?.({ ok: true, data: result })
       } catch (error) {
         console.error("Failed to combine quizzes:", error)
         const message =
@@ -173,6 +186,7 @@ export const quizzSocketHandlers = ({ socket }: SocketContext) => {
             ? error.message
             : "errors:quizz.failedToCombine"
         socket.emit(EVENTS.QUIZZ.ERROR, message)
+        ack?.({ ok: false, error: message })
       }
     }),
   )

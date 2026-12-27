@@ -9,29 +9,50 @@ import type { Server, Socket } from "@razzia/common/types/game/socket"
 import { STATUS, type StatusDataMap } from "@razzia/common/types/game/status"
 import { gameSocketHandlers } from "@razzia/socket/handlers/game"
 import { managerSocketHandlers } from "@razzia/socket/handlers/manager"
+import { quizzSocketHandlers } from "@razzia/socket/handlers/quizz"
+import { resultsSocketHandlers } from "@razzia/socket/handlers/results"
+import * as configService from "@razzia/socket/services/config"
 import * as convexService from "@razzia/socket/services/convex"
 import Game from "@razzia/socket/services/game"
 import { MinigameManager } from "@razzia/socket/services/game/minigame-manager"
-import manager from "@razzia/socket/services/manager"
+import { MAX_PLAYERS_PER_GAME } from "@razzia/socket/services/game/player-manager"
+import manager, { SESSION_TTL_MS } from "@razzia/socket/services/manager"
 import Registry from "@razzia/socket/services/registry"
+import SandboxService from "@razzia/socket/services/sandbox"
+import {
+  checkPinRateLimiter,
+  managerAuthRateLimiter,
+} from "@razzia/socket/utils/rate-limit"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@razzia/socket/services/config", () => ({
   getGameConfig: vi.fn(() => ({ managerPassword: "secret" })),
   getQuizz: vi.fn(() => []),
+  getQuizzById: vi.fn(),
+  getQuizzMetaStore: vi.fn(() => ({})),
   getQuizzMeta: vi.fn(() => []),
   getResultsMeta: vi.fn(() => []),
+  getResultById: vi.fn(),
+  deleteResult: vi.fn(),
   getFolders: vi.fn(() => []),
   getTrashMeta: vi.fn(() => []),
   saveResult: vi.fn(),
   createFolder: vi.fn(),
   deleteFolder: vi.fn(),
   renameFolder: vi.fn(),
+  moveQuizz: vi.fn(),
+  toggleFavorite: vi.fn(),
+  softDeleteQuizz: vi.fn(),
+  restoreQuizz: vi.fn(),
+  permanentDeleteQuizz: vi.fn(),
+  duplicateQuizz: vi.fn(() => ({ id: "dup-1" })),
+  combineQuizzes: vi.fn(() => ({ id: "comb-1" })),
 }))
 
 vi.mock("@razzia/socket/services/convex", () => ({
   isConvexMode: vi.fn(() => false),
   verifyWorkspace: vi.fn(),
+  verifyWorkspaceAuth: vi.fn(),
   fetchQuizForGame: vi.fn(),
   saveGameResult: vi.fn(() => Promise.resolve(undefined)),
 }))
@@ -161,6 +182,8 @@ describe("Game service and handlers", () => {
 
   afterEach(() => {
     Registry.getInstance().cleanup()
+    managerAuthRateLimiter.reset()
+    checkPinRateLimiter.reset()
     vi.clearAllMocks()
     vi.mocked(convexService.isConvexMode).mockReturnValue(false)
     vi.useRealTimers()
@@ -188,7 +211,10 @@ describe("Game service and handlers", () => {
     game.submitSentence(aliceOld.socket, "Hello world", ["Hello", "world"])
 
     game.setPlayerDisconnected(aliceOld.socket.id)
-    game.reconnectPlayer(aliceNew.socket)
+    game.reconnectPlayer(
+      aliceNew.socket,
+      game.getPlayerReconnectToken("client-alice"),
+    )
 
     const waitBeforeRetry = server.emitted.filter(
       (e) =>
@@ -603,7 +629,7 @@ describe("Game service and handlers", () => {
 
   it("authenticates Convex managers, maps auth errors, and skips local folder handlers", async () => {
     vi.mocked(convexService.isConvexMode).mockReturnValue(true)
-    vi.mocked(convexService.verifyWorkspace).mockResolvedValueOnce({
+    vi.mocked(convexService.verifyWorkspaceAuth).mockResolvedValueOnce({
       ok: false,
       errorCode: "INVALID_PIN",
       message: "Wrong PIN",
@@ -624,7 +650,7 @@ describe("Game service and handlers", () => {
       expect(host.emitted.length).toBeGreaterThan(0)
     })
 
-    expect(convexService.verifyWorkspace).toHaveBeenCalledWith({
+    expect(convexService.verifyWorkspaceAuth).toHaveBeenCalledWith({
       syncCode: "team 1",
       pin: "0000",
       origin: "https://app.example.com",
@@ -649,7 +675,7 @@ describe("Game service and handlers", () => {
     })
 
     // Valid workspace auth stores normalized code and emits AUTH_SUCCESS
-    vi.mocked(convexService.verifyWorkspace).mockResolvedValueOnce({
+    vi.mocked(convexService.verifyWorkspaceAuth).mockResolvedValueOnce({
       ok: true,
       normalizedCode: "TEAM1",
     })
@@ -734,14 +760,16 @@ describe("Game service and handlers", () => {
     game.endGameEarly(host.socket)
 
     expect(convexService.saveGameResult).toHaveBeenCalledTimes(1)
-    expect(convexService.saveGameResult).toHaveBeenCalledWith(
-      creds,
-      expect.objectContaining({
-        subject: twoQuestionQuiz.subject,
-        players: [expect.objectContaining({ username: "Alice" })],
-      }),
-      "quiz-b",
-    )
+    const [[credsArg, resultArg, optionsArg]] = vi.mocked(
+      convexService.saveGameResult,
+    ).mock.calls
+    const resolvedCreds = typeof credsArg === "function" ? credsArg() : credsArg
+    expect(resolvedCreds).toEqual(creds)
+    expect(resultArg).toMatchObject({
+      subject: twoQuestionQuiz.subject,
+      players: [expect.objectContaining({ username: "Alice" })],
+    })
+    expect(optionsArg).toMatchObject({ quizId: "quiz-b" })
 
     host.trigger(EVENTS.MANAGER.EXIT_GAME, { gameId: game.gameId })
     expect(registry.getGameCount()).toBe(0)
@@ -799,6 +827,8 @@ describe("lobby ready indicator and voting poll", () => {
 
   afterEach(() => {
     Registry.getInstance().cleanup()
+    managerAuthRateLimiter.reset()
+    checkPinRateLimiter.reset()
     vi.clearAllMocks()
     vi.mocked(convexService.isConvexMode).mockReturnValue(false)
     vi.useRealTimers()
@@ -849,7 +879,10 @@ describe("lobby ready indicator and voting poll", () => {
     ).toBe(true)
 
     // Reconnect preserves ready state
-    game.reconnectPlayer(aliceReconnect.socket)
+    game.reconnectPlayer(
+      aliceReconnect.socket,
+      game.getPlayerReconnectToken("ready-alice-client"),
+    )
     const reconnectPayload = aliceReconnect.emitted.find(
       (e) => e.event === EVENTS.PLAYER.SUCCESS_RECONNECT,
     )?.args[0] as { player: { ready?: boolean } }
@@ -983,7 +1016,10 @@ describe("lobby ready indicator and voting poll", () => {
     expect(getLatestPoll()?.totalPlayers).toBe(3)
 
     // Reconnecting voter keeps myVoteOptionId
-    game.reconnectPlayer(aliceReconnect.socket)
+    game.reconnectPlayer(
+      aliceReconnect.socket,
+      game.getPlayerReconnectToken("poll-alice-client"),
+    )
     const aliceReconnectPayload = aliceReconnect.emitted.find(
       (e) => e.event === EVENTS.PLAYER.SUCCESS_RECONNECT,
     )?.args[0] as { lobbyPoll?: LobbyPollState | null }
@@ -1197,7 +1233,10 @@ describe("lobby ready indicator and voting poll", () => {
       "mix-alice-rc",
       "mix-alice-client",
     )
-    game.reconnectPlayer(aliceLobbyReconnect.socket)
+    game.reconnectPlayer(
+      aliceLobbyReconnect.socket,
+      game.getPlayerReconnectToken("mix-alice-client"),
+    )
     const lobbyReconnectPayload = aliceLobbyReconnect.emitted.find(
       (e) => e.event === EVENTS.PLAYER.SUCCESS_RECONNECT,
     )?.args[0] as {
@@ -1477,9 +1516,15 @@ describe("lobby ready indicator and voting poll", () => {
       correctAnswerIds: [1],
     })
 
-    // Wrong sentence tap in Easy Mode still emits PRACTICE_WRONG and allows retry
+    // Wrong sentence tap in Easy Mode still emits PRACTICE_WRONG and allows retry (no new WAIT)
     game.nextRound(host.socket)
     await vi.advanceTimersByTimeAsync(3_000)
+    const waitCountBeforeWrongSentence = server.emitted.filter(
+      (e) =>
+        e.target === alice.socket.id &&
+        e.event === EVENTS.GAME.STATUS &&
+        (e.args[0] as { name: string }).name === STATUS.WAIT,
+    ).length
     game.submitAnswer(alice.socket, {
       submittedSentence: "hi Say",
       submittedChunks: ["hi", "Say"],
@@ -1494,7 +1539,7 @@ describe("lobby ready indicator and voting poll", () => {
           e.event === EVENTS.GAME.STATUS &&
           (e.args[0] as { name: string }).name === STATUS.WAIT,
       ),
-    ).toHaveLength(1)
+    ).toHaveLength(waitCountBeforeWrongSentence)
 
     game.destroy()
   })
@@ -1756,7 +1801,7 @@ describe("lobby ready indicator and voting poll", () => {
       minigame: {
         selection: "none",
         trigger: "every-n-questions",
-        practiceMinigameId: "_template",
+        practiceMinigameId: "class-aquarium",
       },
     })
 
@@ -1775,7 +1820,7 @@ describe("lobby ready indicator and voting poll", () => {
       data: StatusDataMap[typeof STATUS.BUILD_SENTENCE]
     }
 
-    expect(initialBuild.data.practiceMinigameId).toBe("_template")
+    expect(initialBuild.data.practiceMinigameId).toBe("class-aquarium")
 
     // Mid-game joiner also receives practiceMinigameId
     game.join(bob.socket, "Bob")
@@ -1790,7 +1835,7 @@ describe("lobby ready indicator and voting poll", () => {
       data: StatusDataMap[typeof STATUS.BUILD_SENTENCE]
     }
 
-    expect(bobBuild.data.practiceMinigameId).toBe("_template")
+    expect(bobBuild.data.practiceMinigameId).toBe("class-aquarium")
 
     // Wrong sentence answer does not advance completedCount
     game.practiceSubmit(alice.socket, {
@@ -1843,17 +1888,20 @@ describe("lobby ready indicator and voting poll", () => {
     }
 
     expect(q1Build.data.questionIndex).toBe(1)
-    expect(q1Build.data.practiceMinigameId).toBe("_template")
+    expect(q1Build.data.practiceMinigameId).toBe("class-aquarium")
 
     // Player refresh reconnects with practiceMinigameId and triggers onPlayerReconnect
     game.setPlayerDisconnected(alice.socket.id)
-    game.reconnectPlayer(aliceReconnect.socket)
+    game.reconnectPlayer(
+      aliceReconnect.socket,
+      game.getPlayerReconnectToken("pm-mg-alice-client"),
+    )
 
     const reconnectPayload = aliceReconnect.emitted
       .filter((e) => e.event === EVENTS.PLAYER.SUCCESS_RECONNECT)
       .at(-1)?.args[0] as { practiceMinigameId?: string | null }
 
-    expect(reconnectPayload.practiceMinigameId).toBe("_template")
+    expect(reconnectPayload.practiceMinigameId).toBe("class-aquarium")
     expect(reconnectSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         id: aliceReconnect.socket.id,
@@ -1902,7 +1950,7 @@ describe("lobby ready indicator and voting poll", () => {
       data: StatusDataMap[typeof STATUS.BUILD_SENTENCE]
     }
 
-    expect(r2Build.data.practiceMinigameId).toBe("_template")
+    expect(r2Build.data.practiceMinigameId).toBe("class-aquarium")
 
     // Wrong choice answer on Bob advances completedCount on round 1
     game.practiceSubmit(bob.socket, {
@@ -1957,6 +2005,8 @@ describe("critical bug fixes and live classroom controls", () => {
 
   afterEach(() => {
     Registry.getInstance().cleanup()
+    managerAuthRateLimiter.reset()
+    checkPinRateLimiter.reset()
     vi.clearAllMocks()
     vi.mocked(convexService.isConvexMode).mockReturnValue(false)
     vi.useRealTimers()
@@ -2135,7 +2185,10 @@ describe("critical bug fixes and live classroom controls", () => {
 
     // Round 2: reconnect Bob, Carol answers, kick Bob -> auto-finish!
     const bobReconnect = createMockSocket("af-bob-2", "af-bob-client")
-    game.reconnectPlayer(bobReconnect.socket)
+    game.reconnectPlayer(
+      bobReconnect.socket,
+      game.getPlayerReconnectToken("af-bob-client"),
+    )
     game.nextRound(host.socket)
     await vi.advanceTimersByTimeAsync(3_000)
 
@@ -2239,13 +2292,16 @@ describe("critical bug fixes and live classroom controls", () => {
           e.event === EVENTS.MANAGER.UPDATE_PLAYER &&
           (e.args[0] as { id: string; connected: boolean }).id ===
             aliceOld.socket.id &&
-          (e.args[0] as { connected: boolean }).connected === false,
+          !(e.args[0] as { connected: boolean }).connected,
       ),
     ).toBe(true)
 
     // Reconnect before 60s emits UPDATE_PLAYER with NEW socket id and connected: true
     server.emitted.length = 0
-    game.reconnectPlayer(aliceNew.socket)
+    game.reconnectPlayer(
+      aliceNew.socket,
+      game.getPlayerReconnectToken("rc-alice-client"),
+    )
     expect(
       server.emitted.some(
         (e) =>
@@ -2253,7 +2309,7 @@ describe("critical bug fixes and live classroom controls", () => {
           e.event === EVENTS.MANAGER.UPDATE_PLAYER &&
           (e.args[0] as { id: string; connected: boolean }).id ===
             aliceNew.socket.id &&
-          (e.args[0] as { connected: boolean }).connected === true,
+          (e.args[0] as { connected: boolean }).connected,
       ),
     ).toBe(true)
 
@@ -2280,7 +2336,7 @@ describe("critical bug fixes and live classroom controls", () => {
   it("rejects CHANGE_QUIZ after game starts (including during an in-flight Convex fetch)", async () => {
     vi.mocked(convexService.isConvexMode).mockReturnValue(true)
 
-    let resolveFetch!: (_quiz: QuizzWithId) => void
+    let resolveFetch: ((_quiz: QuizzWithId) => void) | null = null
     const deferredQuiz = new Promise<QuizzWithId>((resolve) => {
       resolveFetch = resolve
     })
@@ -2314,7 +2370,10 @@ describe("critical bug fixes and live classroom controls", () => {
     const startPromise = game.start(host.socket, "versus")
 
     // Now resolve the in-flight Convex fetch
-    resolveFetch({ id: "quiz-swap", ...twoQuestionQuiz })
+    ;(resolveFetch as ((_quiz: QuizzWithId) => void) | null)?.({
+      id: "quiz-swap",
+      ...twoQuestionQuiz,
+    })
     await Promise.resolve()
     await Promise.resolve()
 
@@ -2423,9 +2482,17 @@ describe("critical bug fixes and live classroom controls", () => {
     })
     expect(game.players).toHaveLength(1)
 
-    // Existing disconnected player Alice is STILL allowed to reconnect via PLAYER.JOIN
+    // Existing disconnected player Alice is STILL allowed to reconnect via PLAYER.JOIN -> PLAYER.RECONNECT with token
     game.setPlayerDisconnected(alice.socket.id)
     aliceReconnect.trigger(EVENTS.PLAYER.JOIN, game.inviteCode)
+    expect(aliceReconnect.emitted.at(-1)).toMatchObject({
+      event: EVENTS.GAME.SUCCESS_ROOM,
+      args: [{ gameId: game.gameId, isRegistered: true }],
+    })
+    aliceReconnect.trigger(EVENTS.PLAYER.RECONNECT, {
+      gameId: game.gameId,
+      reconnectToken: game.getPlayerReconnectToken("lock-alice-client"),
+    })
     expect(
       aliceReconnect.emitted.some(
         (e) => e.event === EVENTS.PLAYER.SUCCESS_RECONNECT,
@@ -2470,7 +2537,7 @@ describe("critical bug fixes and live classroom controls", () => {
       minigame: {
         selection: "none",
         trigger: "every-n-questions",
-        practiceMinigameId: "_template",
+        practiceMinigameId: "class-aquarium",
       },
     })
     await vi.advanceTimersByTimeAsync(3_000)
@@ -2501,7 +2568,10 @@ describe("critical bug fixes and live classroom controls", () => {
 
     // Bob reconnects -> PRACTICE_PROGRESS reflects connected: true
     server.emitted.length = 0
-    game.reconnectPlayer(bobReconnect.socket)
+    game.reconnectPlayer(
+      bobReconnect.socket,
+      game.getPlayerReconnectToken("pe-bob-client"),
+    )
     const progressOnReturn = server.emitted
       .filter((e) => e.event === EVENTS.MANAGER.PRACTICE_PROGRESS)
       .at(-1)?.args[0] as {
@@ -2594,7 +2664,7 @@ describe("critical bug fixes and live classroom controls", () => {
     await startPromise
 
     server.emitted.length = 0
-    game.launchMinigameNow(host.socket, "_template")
+    game.launchMinigameNow(host.socket, "floor-is-lava")
 
     // Advance past 3s MINIGAME_INTRO
     await vi.advanceTimersByTimeAsync(3_000)
@@ -2612,5 +2682,388 @@ describe("critical bug fixes and live classroom controls", () => {
     expect(firstMinigameEventIdx).toBeGreaterThan(activeIdx)
 
     game.destroy()
+  })
+})
+
+describe("Wave 2 security, rate limits, engine guards, and local acks", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    Registry.getInstance().cleanup()
+    SandboxService.getInstance().destroyAll()
+    managerAuthRateLimiter.reset()
+    checkPinRateLimiter.reset()
+    vi.clearAllMocks()
+    vi.mocked(convexService.isConvexMode).mockReturnValue(false)
+    vi.useRealTimers()
+  })
+
+  it("issues private reconnect tokens, blocks missing/mismatched tokens, and binds MINIGAME.PLAYER_ACTION to socket.id", async () => {
+    const server = createMockServer()
+    const host = createMockSocket("sec-host", "sec-host-client")
+    const alice = createMockSocket("sec-alice-1", "sec-alice-client")
+    const attacker = createMockSocket("sec-attacker", "sec-alice-client")
+    const aliceReal = createMockSocket("sec-alice-2", "sec-alice-client")
+    const registry = Registry.getInstance()
+
+    const game = new Game(server.io, host.socket, twoQuestionQuiz)
+    registry.addGame(game)
+    gameSocketHandlers({ io: server.io, socket: alice.socket })
+    gameSocketHandlers({ io: server.io, socket: attacker.socket })
+
+    game.join(alice.socket, "Alice")
+
+    // SUCCESS_JOIN returns private reconnectToken ONLY to joining socket
+    const joinPayload = alice.emitted.find(
+      (e) => e.event === EVENTS.GAME.SUCCESS_JOIN,
+    )?.args[0] as { gameId: string; reconnectToken?: string }
+
+    expect(joinPayload.gameId).toBe(game.gameId)
+    expect(typeof joinPayload.reconnectToken).toBe("string")
+    expect(joinPayload.reconnectToken?.length).toBeGreaterThanOrEqual(32)
+
+    // Token must NEVER appear in manager broadcasts (NEW_PLAYER)
+    const newPlayerEvt = server.emitted.find(
+      (e) => e.event === EVENTS.MANAGER.NEW_PLAYER,
+    )?.args[0] as Record<string, unknown>
+
+    expect("reconnectToken" in newPlayerEvt).toBe(false)
+
+    // Attacker with stolen clientId cannot join or reconnect without token
+    game.join(attacker.socket, "Imposter")
+    expect(attacker.emitted.at(-1)).toMatchObject({
+      event: EVENTS.GAME.ERROR_MESSAGE,
+      args: ["errors:game.playerAlreadyConnected"],
+    })
+
+    game.reconnectPlayer(attacker.socket)
+    expect(attacker.emitted.at(-1)).toMatchObject({
+      event: EVENTS.GAME.RESET,
+      args: ["errors:game.notFound"],
+    })
+
+    game.reconnectPlayer(attacker.socket, "wrong-token")
+    expect(attacker.emitted.at(-1)).toMatchObject({
+      event: EVENTS.GAME.RESET,
+      args: ["errors:game.notFound"],
+    })
+
+    // Valid token reconnect succeeds and returns practiceRound + reconnectToken
+    game.reconnectPlayer(aliceReal.socket, joinPayload.reconnectToken)
+    const rcPayload = aliceReal.emitted.find(
+      (e) => e.event === EVENTS.PLAYER.SUCCESS_RECONNECT,
+    )?.args[0] as { practiceRound?: number; reconnectToken?: string }
+
+    expect(rcPayload.practiceRound).toBe(1)
+    expect(rcPayload.reconnectToken).toBe(joinPayload.reconnectToken)
+
+    // MINIGAME.PLAYER_ACTION is bound strictly to socket.id (attacker socket sharing clientId is rejected)
+    const actionSpy = vi.spyOn(MinigameManager.prototype, "handlePlayerAction")
+    const startPromise = game.start(host.socket, "versus")
+    await advanceToBuildSentence()
+    await startPromise
+
+    game.launchMinigameNow(host.socket, "floor-is-lava")
+    await vi.advanceTimersByTimeAsync(3_000)
+
+    attacker.trigger(EVENTS.MINIGAME.PLAYER_ACTION, {
+      gameId: game.gameId,
+      data: { type: "move", payload: { x: 1 } },
+    })
+    expect(actionSpy).not.toHaveBeenCalled()
+
+    gameSocketHandlers({ io: server.io, socket: aliceReal.socket })
+    aliceReal.trigger(EVENTS.MINIGAME.PLAYER_ACTION, {
+      gameId: game.gameId,
+      data: { type: "move", payload: { x: 1 } },
+    })
+    expect(actionSpy).toHaveBeenCalledWith("sec-alice-client", {
+      type: "move",
+      payload: { x: 1 },
+    })
+
+    actionSpy.mockRestore()
+    game.destroy()
+  })
+
+  it("rate-limits MANAGER.AUTH & CHECK_PIN, guards mid-flight Convex auth logout, and enforces MAX_PLAYERS_PER_GAME", async () => {
+    const server = createMockServer()
+    const authSock = createMockSocket("rl-auth", "rl-auth-client")
+    const pinSock = createMockSocket("rl-pin", "rl-pin-client")
+
+    managerSocketHandlers({ io: server.io, socket: authSock.socket })
+    gameSocketHandlers({ io: server.io, socket: pinSock.socket })
+
+    // 10 bad local password attempts -> 11th is rate limited
+    for (let i = 0; i < 10; i += 1) {
+      authSock.trigger(EVENTS.MANAGER.AUTH, "wrong")
+    }
+
+    authSock.trigger(EVENTS.MANAGER.AUTH, "wrong")
+    expect(authSock.emitted.at(-1)).toMatchObject({
+      event: EVENTS.MANAGER.ERROR_MESSAGE,
+      args: ["errors:auth.rateLimited"],
+    })
+
+    // 15 CHECK_PIN calls -> 16th emits rateLimited + valid: false
+    for (let i = 0; i < 15; i += 1) {
+      pinSock.trigger(EVENTS.PLAYER.CHECK_PIN, "1234")
+    }
+
+    pinSock.emitted.length = 0
+    pinSock.trigger(EVENTS.PLAYER.CHECK_PIN, "1234")
+    expect(
+      pinSock.emitted.some(
+        (e) =>
+          e.event === EVENTS.GAME.ERROR_MESSAGE &&
+          e.args[0] === "errors:auth.rateLimited",
+      ),
+    ).toBe(true)
+    expect(pinSock.emitted.at(-1)).toMatchObject({
+      event: EVENTS.PLAYER.CHECK_PIN_RESULT,
+      args: [{ valid: false }],
+    })
+
+    // Convex in-flight auth: concurrent second auth rejected, and LOGOUT mid-flight cancels login
+    managerAuthRateLimiter.reset()
+    vi.mocked(convexService.isConvexMode).mockReturnValue(true)
+
+    let resolveAuth:
+      ((_res: { ok: true; normalizedCode: string }) => void) | null = null
+    vi.mocked(convexService.verifyWorkspaceAuth).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAuth = resolve
+        }),
+    )
+
+    const convexSock = createMockSocket("rl-cvx", "rl-cvx-client")
+    managerSocketHandlers({ io: server.io, socket: convexSock.socket })
+
+    convexSock.trigger(EVENTS.MANAGER.AUTH, { syncCode: "CLASS1" })
+    // Second concurrent auth rejected while first is in flight
+    convexSock.trigger(EVENTS.MANAGER.AUTH, { syncCode: "CLASS1" })
+    expect(convexSock.emitted.at(-1)).toMatchObject({
+      event: EVENTS.MANAGER.ERROR_MESSAGE,
+      args: ["errors:auth.rateLimited"],
+    })
+
+    // Logout mid-flight prevents login resurrection when Convex resolves
+    convexSock.trigger(EVENTS.MANAGER.LOGOUT)
+    ;(
+      resolveAuth as
+        ((_res: { ok: true; normalizedCode: string }) => void) | null
+    )?.({
+      ok: true,
+      normalizedCode: "CLASS1",
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(manager.isLogged(convexSock.socket)).toBe(false)
+
+    // MAX_PLAYERS_PER_GAME cap
+    const host = createMockSocket("cap-host", "cap-host-client")
+    const game = new Game(server.io, host.socket, sampleQuiz)
+
+    for (let i = 0; i < MAX_PLAYERS_PER_GAME; i += 1) {
+      const p = createMockSocket(`cap-p-${i}`, `cap-c-${i}`)
+      game.join(p.socket, `Player${i}`)
+    }
+
+    expect(game.players).toHaveLength(MAX_PLAYERS_PER_GAME)
+    const overflow = createMockSocket("cap-overflow", "cap-c-overflow")
+    game.join(overflow.socket, "Overflow")
+    expect(overflow.emitted.at(-1)).toMatchObject({
+      event: EVENTS.GAME.ERROR_MESSAGE,
+      args: ["errors:game.roomFull"],
+    })
+    expect(game.players).toHaveLength(MAX_PLAYERS_PER_GAME)
+
+    game.destroy()
+  })
+
+  it("gates MINIGAME.LIST devOnly, strips showResults temp fields, protects launchMinigameNow, enforces practiceRestart completion, restores minigameOptions, and cleans up all disconnect roles", async () => {
+    const server = createMockServer()
+    const host = createMockSocket("eng-host", "eng-host-client")
+    const guest = createMockSocket("eng-guest", "eng-guest-client")
+    const alice = createMockSocket("eng-alice", "eng-alice-client")
+    const bob = createMockSocket("eng-bob", "eng-bob-client")
+    const registry = Registry.getInstance()
+
+    gameSocketHandlers({ io: server.io, socket: guest.socket })
+    gameSocketHandlers({ io: server.io, socket: host.socket })
+
+    // Unauthenticated client cannot see devOnly minigames even when requesting includeDevOnly: true
+    guest.trigger(EVENTS.MINIGAME.LIST, { includeDevOnly: true })
+    const guestManifests = guest.emitted.at(-1)?.args[0] as Array<{
+      id: string
+      devOnly?: boolean
+    }>
+    expect(guestManifests.every((m) => !m.devOnly)).toBe(true)
+
+    // Logged-in manager CAN request devOnly minigames
+    manager.login(host.socket, { mode: "local" })
+    host.trigger(EVENTS.MINIGAME.LIST, { includeDevOnly: true })
+    const hostManifests = host.emitted.at(-1)?.args[0] as Array<{
+      id: string
+      devOnly?: boolean
+    }>
+    expect(hostManifests.some((m) => m.devOnly)).toBe(true)
+
+    // Versus game checks
+    const game = new Game(server.io, host.socket, twoQuestionQuiz)
+    registry.addGame(game)
+    game.join(alice.socket, "Alice")
+    game.join(bob.socket, "Bob")
+
+    const mgOpts = {
+      selection: "floor-is-lava",
+      trigger: "every-n-questions" as const,
+      everyNQuestions: 2,
+    }
+    const startPromise = game.start(host.socket, "versus", {
+      minigame: mgOpts,
+    })
+    await advanceToBuildSentence()
+    await startPromise
+
+    // MANAGER.SUCCESS_RECONNECT includes minigameOptions
+    host.emitted.length = 0
+    game.reconnectManager(host.socket)
+    const mgrRc = host.emitted.find(
+      (e) => e.event === EVENTS.MANAGER.SUCCESS_RECONNECT,
+    )?.args[0] as { minigameOptions?: typeof mgOpts | null }
+    expect(mgrRc.minigameOptions).toEqual(mgOpts)
+
+    // Invalid / devOnly launchMinigameNow does NOT abort active question
+    game.launchMinigameNow(host.socket, "_template")
+    game.submitAnswer(alice.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    game.submitAnswer(bob.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    await vi.advanceTimersByTimeAsync(0)
+
+    // ShowResults stripped temporary scoring fields from Player objects
+    for (const player of game.players) {
+      expect("lastCorrect" in player).toBe(false)
+      expect("lastPoints" in player).toBe(false)
+      expect("rawAnswerIds" in player).toBe(false)
+    }
+
+    // PlayAgain purges disconnected ghosts
+    game.setPlayerDisconnected(bob.socket.id)
+    game.playAgain(host.socket)
+    expect(game.players.map((p) => p.username)).toEqual(["Alice"])
+
+    // Practice mode: practiceRestart blocked before completion; double-submit blocked during pending timeout
+    const practiceStart = game.start(host.socket, "practice")
+    await vi.advanceTimersByTimeAsync(3_000)
+    await practiceStart
+
+    game.practiceRestart(alice.socket)
+    expect(game.players[0]?.practiceRound).toBe(1)
+
+    game.practiceSubmit(alice.socket, 0, "Hello world", ["Hello", "world"])
+    // Rapid second submit during 2.5s transition is ignored
+    const resultsBeforeDup = server.emitted.filter(
+      (e) =>
+        e.target === alice.socket.id &&
+        e.event === EVENTS.GAME.STATUS &&
+        (e.args[0] as { name: string }).name === STATUS.SHOW_RESULT,
+    ).length
+    game.practiceSubmit(alice.socket, 1, "Bye now", ["Bye", "now"])
+    const resultsAfterDup = server.emitted.filter(
+      (e) =>
+        e.target === alice.socket.id &&
+        e.event === EVENTS.GAME.STATUS &&
+        (e.args[0] as { name: string }).name === STATUS.SHOW_RESULT,
+    ).length
+    expect(resultsAfterDup).toBe(resultsBeforeDup)
+
+    // Disconnect cleans up BOTH manager game AND manager sandbox on the same socket
+    const sandbox = SandboxService.getInstance().createSession(
+      server.io,
+      host.socket,
+      { minigameId: "_template", mode: "versus", botCount: 0 },
+    )
+    expect(sandbox).not.toBeNull()
+
+    host.trigger("disconnect")
+    expect(game.manager.connected).toBe(false)
+    const sbSession = sandbox
+      ? SandboxService.getInstance().getById(sandbox.sandboxId)
+      : undefined
+    expect(sbSession?.managerConnected).toBe(false)
+
+    // Session TTL expiry check
+    expect(
+      manager.getSessionByClientId("eng-host-client", Date.now()),
+    ).toBeDefined()
+    expect(
+      manager.getSessionByClientId(
+        "eng-host-client",
+        Date.now() + SESSION_TTL_MS + 1_000,
+      ),
+    ).toBeUndefined()
+
+    game.destroy()
+  })
+
+  it("emits trailing ack callbacks for local quiz, folder, and result handlers on success, error, and unauthorized", () => {
+    const server = createMockServer()
+    const host = createMockSocket("ack-host", "ack-host-client")
+
+    managerSocketHandlers({ io: server.io, socket: host.socket })
+    quizzSocketHandlers({ io: server.io, socket: host.socket })
+    resultsSocketHandlers({ io: server.io, socket: host.socket })
+
+    // Unauthorized request invokes ack with ok: false
+    const unauthAck = vi.fn()
+    host.trigger(EVENTS.MANAGER.CREATE_FOLDER, "Unit 1", unauthAck)
+    expect(unauthAck).toHaveBeenCalledWith({
+      ok: false,
+      error: "errors:manager.unauthorized",
+    })
+
+    manager.login(host.socket, { mode: "local" })
+
+    const folderAck = vi.fn()
+    host.trigger(EVENTS.MANAGER.CREATE_FOLDER, "Unit 1", folderAck)
+    expect(folderAck).toHaveBeenCalledWith({ ok: true })
+
+    const dupAck = vi.fn()
+    host.trigger(EVENTS.QUIZZ.DUPLICATE, "quiz-1", dupAck)
+    expect(dupAck).toHaveBeenCalledWith({ ok: true, data: { id: "dup-1" } })
+
+    const sampleRes = {
+      id: "res-1",
+      subject: "Sub",
+      date: "2026-01-01T00:00:00.000Z",
+      players: [],
+      questions: [],
+    }
+    vi.mocked(configService.getResultById).mockReturnValueOnce(sampleRes)
+    const getResAck = vi.fn()
+    host.trigger(EVENTS.RESULTS.GET, "res-1", getResAck)
+    expect(getResAck).toHaveBeenCalledWith({ ok: true, data: sampleRes })
+
+    vi.mocked(configService.deleteResult).mockImplementationOnce(() => {
+      throw new Error("not found")
+    })
+    const delResAck = vi.fn()
+    host.trigger(EVENTS.RESULTS.DELETE, "missing", delResAck)
+    expect(delResAck).toHaveBeenCalledWith({
+      ok: false,
+      error: "errors:results.notFound",
+    })
+
+    manager.logout(host.socket)
   })
 })

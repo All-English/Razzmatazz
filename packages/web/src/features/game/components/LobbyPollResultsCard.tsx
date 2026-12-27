@@ -1,7 +1,4 @@
-import type {
-  LobbyPollOption,
-  LobbyPollState,
-} from "@razzia/common/types/game"
+import type { LobbyPollOption, LobbyPollState } from "@razzia/common/types/game"
 import clsx from "clsx"
 import { BarChart3, Check, X } from "lucide-react"
 import { useTranslation } from "react-i18next"

@@ -30,19 +30,14 @@ const LobbyPollModal = ({
 }: LobbyPollModalProps) => {
   const { t } = useTranslation()
   const [tab, setTab] = useState<LobbyPollKind>("mode")
-  const [uncheckedIds, setUncheckedIds] = useState<Set<string>>(
-    () => new Set(),
-  )
+  const [uncheckedIds, setUncheckedIds] = useState<Set<string>>(() => new Set())
 
   const modeOptions = useMemo<LobbyPollOptionInput[]>(() => {
     if (versusGames.length > 0) {
       return [
         {
           id: "mode:versus-classic",
-          label: t(
-            "game:lobby.pollOptionVersusClassic",
-            "Versus (Classic)",
-          ),
+          label: t("game:lobby.pollOptionVersusClassic", "Versus (Classic)"),
         },
         {
           id: "mode:versus-minigames",

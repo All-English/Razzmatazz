@@ -1,6 +1,7 @@
 import { QUESTION_TYPES } from "@razzia/common/constants"
 import {
   razzmatazzApi,
+  syncApi,
   type WorkspaceAuthResult,
 } from "@razzia/common/convex/api"
 import type {
@@ -22,10 +23,17 @@ export interface ConvexManagerCreds {
   origin?: string
 }
 
-const SAVE_RETRY_DELAY_MS = 1000
+export interface SaveGameResultOptions {
+  quizId?: string
+  onFailure?: (_error: unknown) => void
+}
+
+const CONVEX_REQUEST_TIMEOUT_MS = 15_000
+const SAVE_RETRY_DELAYS_MS = [500, 1_000, 2_000]
 
 let cachedClient: ConvexHttpClient | null = null
 let cachedUrl: string | null = null
+const activeSaves = new Set<Promise<void>>()
 
 export const isConvexMode = (): boolean =>
   Boolean(process.env.CONVEX_URL?.trim())
@@ -48,7 +56,29 @@ const getConvexClient = (): ConvexHttpClient => {
 export const resetConvexClientForTests = (): void => {
   cachedClient = null
   cachedUrl = null
+  activeSaves.clear()
 }
+
+const withTimeout = <T>(
+  promise: Promise<T>,
+  timeoutMs = CONVEX_REQUEST_TIMEOUT_MS,
+): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`Convex request timed out after ${timeoutMs}ms`))
+    }, timeoutMs)
+
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        reject(error instanceof Error ? error : new Error(String(error)))
+      },
+    )
+  })
 
 const healQuestionsInMemory = (questions: unknown[]): unknown[] =>
   questions.map((raw) => {
@@ -56,7 +86,9 @@ const healQuestionsInMemory = (questions: unknown[]): unknown[] =>
       return raw
     }
 
-    const q = raw as Partial<SentenceQuestion>
+    const q = raw as Omit<Partial<SentenceQuestion>, "type"> & {
+      type?: string
+    }
 
     if (q.type && q.type !== QUESTION_TYPES.SENTENCE) {
       return raw
@@ -87,16 +119,42 @@ const delayMs = (ms: number): Promise<void> =>
 export const verifyWorkspace = (
   creds: ConvexManagerCreds,
 ): Promise<WorkspaceAuthResult> =>
-  getConvexClient().query(razzmatazzApi.verifyWorkspace, creds)
+  withTimeout(getConvexClient().query(razzmatazzApi.verifyWorkspace, creds))
+
+const isMissingFunctionError = (error: unknown): boolean => {
+  if (!(error instanceof Error)) {
+    return false
+  }
+
+  return /could not find public function/iu.test(error.message)
+}
+
+export const verifyWorkspaceAuth = async (
+  creds: ConvexManagerCreds,
+): Promise<WorkspaceAuthResult> => {
+  try {
+    return await withTimeout(
+      getConvexClient().mutation(syncApi.verifyWorkspaceAuth, creds),
+    )
+  } catch (error) {
+    if (isMissingFunctionError(error)) {
+      return verifyWorkspace(creds)
+    }
+
+    throw error
+  }
+}
 
 export const fetchQuizForGame = async (
   creds: ConvexManagerCreds,
   quizId: string,
 ): Promise<QuizzWithId | null> => {
-  const doc = await getConvexClient().query(razzmatazzApi.getQuiz, {
-    ...creds,
-    id: quizId,
-  })
+  const doc = await withTimeout(
+    getConvexClient().query(razzmatazzApi.getQuiz, {
+      ...creds,
+      id: quizId,
+    }),
+  )
 
   if (!doc) {
     return null
@@ -133,14 +191,15 @@ export const fetchQuizForGame = async (
   return { id: doc.id, ...validation.data }
 }
 
-export const saveGameResult = async (
+const buildResultPayload = (
   creds: ConvexManagerCreds,
   result: GameResult,
   quizId?: string,
-): Promise<void> => {
+) => {
   const parsedTime = Date.parse(result.date)
   const playedAt = Number.isNaN(parsedTime) ? Date.now() : parsedTime
-  const payload = {
+
+  return {
     ...creds,
     id: result.id,
     ...(quizId ? { quizId } : {}),
@@ -152,34 +211,98 @@ export const saveGameResult = async (
     playerCount: result.players.length,
     resultJson: JSON.stringify(result),
   }
+}
 
-  try {
-    await getConvexClient().mutation(razzmatazzApi.saveResult, payload)
-    console.log(`Saved result "${result.id}" to Convex`)
+const executeSaveWithRetries = async (
+  resolveCreds: () => ConvexManagerCreds,
+  result: GameResult,
+  options: SaveGameResultOptions,
+): Promise<void> => {
+  const { quizId, onFailure } = options
 
-    return
-  } catch (error) {
-    if (error instanceof ConvexError) {
-      console.error(`Convex rejected saving result "${result.id}":`, error.data)
+  for (let attempt = 0; attempt <= SAVE_RETRY_DELAYS_MS.length; attempt += 1) {
+    const payload = buildResultPayload(resolveCreds(), result, quizId)
+
+    try {
+      // oxlint-disable-next-line no-await-in-loop
+      await withTimeout(
+        getConvexClient().mutation(razzmatazzApi.saveResult, payload),
+      )
+      console.log(`Saved result "${result.id}" to Convex`)
 
       return
+    } catch (error) {
+      if (error instanceof ConvexError) {
+        console.error(
+          `Convex rejected saving result "${result.id}":`,
+          error.data,
+        )
+        onFailure?.(error)
+
+        return
+      }
+
+      const retryDelay = SAVE_RETRY_DELAYS_MS[attempt]
+
+      // oxlint-disable-next-line typescript/no-unnecessary-condition
+      if (retryDelay === undefined) {
+        console.error(
+          `Failed to save result "${result.id}" to Convex after ${attempt} retries:`,
+          error,
+        )
+        onFailure?.(error)
+
+        return
+      }
+
+      console.warn(
+        `Transient error saving result "${result.id}" to Convex; retrying in ${retryDelay}ms:`,
+        error,
+      )
+      // oxlint-disable-next-line no-await-in-loop
+      await delayMs(retryDelay)
     }
+  }
+}
 
-    console.warn(
-      `Transient error saving result "${result.id}" to Convex; retrying in ${SAVE_RETRY_DELAY_MS}ms:`,
-      error,
-    )
+export const saveGameResult = (
+  credsOrProvider: ConvexManagerCreds | (() => ConvexManagerCreds),
+  result: GameResult,
+  quizIdOrOptions?: string | SaveGameResultOptions,
+): Promise<void> => {
+  const resolveCreds =
+    typeof credsOrProvider === "function"
+      ? credsOrProvider
+      : () => credsOrProvider
+  const options: SaveGameResultOptions =
+    typeof quizIdOrOptions === "string"
+      ? { quizId: quizIdOrOptions }
+      : (quizIdOrOptions ?? {})
+
+  const savePromise = executeSaveWithRetries(resolveCreds, result, options)
+  activeSaves.add(savePromise)
+  void savePromise.finally(() => {
+    activeSaves.delete(savePromise)
+  })
+
+  return savePromise
+}
+
+export const drainPendingSaves = async (timeoutMs = 5_000): Promise<void> => {
+  if (activeSaves.size === 0) {
+    return
   }
 
-  await delayMs(SAVE_RETRY_DELAY_MS)
+  const allSaves = Promise.allSettled(Array.from(activeSaves))
 
-  try {
-    await getConvexClient().mutation(razzmatazzApi.saveResult, payload)
-    console.log(`Saved result "${result.id}" to Convex`)
-  } catch (retryError) {
-    console.error(
-      `Failed to save result "${result.id}" to Convex after retry:`,
-      retryError,
-    )
-  }
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      resolve()
+    }, timeoutMs)
+
+    void allSaves.finally(() => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
 }

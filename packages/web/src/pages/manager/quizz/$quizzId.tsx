@@ -18,9 +18,12 @@ const QuizzEditPage = () => {
   const getQuizRef = useRef(getQuiz)
   const navigateRef = useRef(navigate)
   const tRef = useRef(t)
-  getQuizRef.current = getQuiz
-  navigateRef.current = navigate
-  tRef.current = t
+
+  useEffect(() => {
+    getQuizRef.current = getQuiz
+    navigateRef.current = navigate
+    tRef.current = t
+  }, [getQuiz, navigate, t])
 
   useEffect(() => {
     if (loadedQuizzIdRef.current === quizzId) {

@@ -17,8 +17,11 @@ interface Props {
 }
 
 const LanguageSwitcher = ({ onLanguageChange }: Props) => {
-  const { i18n } = useTranslation()
-  const normalizedLanguage = i18n.language.slice(0, 2)
+  const { i18n, t } = useTranslation()
+  const candidate = (i18n.resolvedLanguage ?? "en").slice(0, 2).toLowerCase()
+  const normalizedLanguage = LANGUAGES.some((l) => l.code === candidate)
+    ? candidate
+    : "en"
 
   return (
     <Select.Root
@@ -28,7 +31,10 @@ const LanguageSwitcher = ({ onLanguageChange }: Props) => {
         onLanguageChange?.(lang)
       }}
     >
-      <Select.Trigger className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm font-semibold text-gray-600 hover:border-gray-300 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700">
+      <Select.Trigger
+        aria-label={t("game:selectLanguage", "Select language")}
+        className="focus-visible:ring-primary flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm font-semibold text-gray-600 hover:border-gray-300 focus:outline-none focus-visible:ring-2 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700"
+      >
         <Globe className="size-4 text-gray-500 dark:text-zinc-400" />
         <Select.Value />
       </Select.Trigger>

@@ -33,7 +33,7 @@
   "quizz": {
     "create": "Crear cuestionario",
     "delete": "Eliminar cuestionario",
-    "deleteConfirm": "¿Estás seguro de que quieres eliminar \"{{name}}\"? Esta acción no se puede deshacer.",
+    "deleteConfirm": "¿Mover \"{{name}}\" a la Papelera? Puedes restaurarlo en un plazo de 30 días.",
     "deleted": "Cuestionario eliminado",
     "import": "Importar cuestionario desde JSON",
     "none": "Aún no se ha creado ningún cuestionario",
@@ -61,6 +61,7 @@
     "export": "Exportar como JSON",
     "combine": "Combinar",
     "combined": "Cuestionarios combinados",
+    "combineDescription": "Combina los {{count}} cuestionarios seleccionados en un nuevo cuestionario.",
     "combineTitle": "Nuevo título del cuestionario",
     "selectedCount": "{{count}} seleccionado(s)",
     "noFolder": "Raíz (sin carpeta)",
@@ -95,7 +96,9 @@
     "deleteConfirm": "¿Eliminar el resultado de \"{{name}}\"? Esta acción no se puede deshacer.",
     "deleted": "Resultado eliminado",
     "noAnswer": "Sin respuesta",
+    "noData": "No se registraron datos de preguntas ni rondas para esta sesión.",
     "none": "Aún no hay resultados, termina una partida para ver los informes aquí",
+    "noneHint": "Completa una partida para generar informes.",
     "paginationOf": " de ",
     "stats": {
       "correctAnswers": "Respuestas correctas",
@@ -107,7 +110,8 @@
       "correctIncorrect": "Correcta / Incorrecta",
       "incorrect": " Incorrecta",
       "player": "Jugador",
-      "points": "Puntos"
+      "points": "Puntos",
+      "time": "Tiempo"
     },
     "playerCount": "{{count}} jugador(es)",
     "timeLimitSuffix": "s de tiempo límite",

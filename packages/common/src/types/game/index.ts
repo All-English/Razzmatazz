@@ -93,10 +93,14 @@ export interface QuizzMeta {
   subject: string
   hasMismatch?: boolean
   questionCount?: number
-  lastModified?: string // ISO date string from file mtime
-  folder?: string // folder name, "" = root
-  favorite?: boolean // default false
-  deletedAt?: string // ISO string, set when soft-deleted (null = not deleted)
+  // ISO date string from file mtime
+  lastModified?: string
+  // Folder name, "" = root
+  folder?: string
+  // Default false
+  favorite?: boolean
+  // ISO string, set when soft-deleted (null = not deleted)
+  deletedAt?: string
 }
 
 export interface GameUpdateQuestion {
@@ -147,6 +151,7 @@ export interface GameResult {
 
 export interface GameResultMeta {
   id: string
+  quizId?: string
   subject: string
   date: string
   playerCount: number
@@ -250,7 +255,6 @@ export interface MinigameAwardWinner {
   valueLabel: string
   avatar?: string
   accessory?: string
-  ready?: boolean
 }
 
 export interface MinigameAward {

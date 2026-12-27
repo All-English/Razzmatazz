@@ -24,7 +24,7 @@ import {
 } from "@razzia/web/features/quizz/contexts/quizz-editor-context"
 import clsx from "clsx"
 import { Plus } from "lucide-react"
-import { useEffect, useRef } from "react"
+import { useCallback, useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 
 interface SortableItemProps {
@@ -34,9 +34,9 @@ interface SortableItemProps {
   canDelete: boolean
   validationError?: string
   registerItemEl: (_id: string, _el: HTMLDivElement | null) => void
-  onClick: () => void
-  onDelete: () => void
-  onDuplicate: () => void
+  onSelect: (_index: number) => void
+  onDelete: (_index: number) => void
+  onDuplicate: (_index: number) => void
 }
 
 const SortableItem = ({
@@ -46,7 +46,7 @@ const SortableItem = ({
   canDelete,
   validationError,
   registerItemEl,
-  onClick,
+  onSelect,
   onDelete,
   onDuplicate,
 }: SortableItemProps) => {
@@ -76,7 +76,7 @@ const SortableItem = ({
         isActive={isActive}
         canDelete={canDelete}
         validationError={validationError}
-        onClick={onClick}
+        onSelect={onSelect}
         onDelete={onDelete}
         onDuplicate={onDuplicate}
       />
@@ -101,15 +101,21 @@ const QuizzEditorSidebar = () => {
   const isDragging = useRef(false)
   const itemElsRef = useRef<Map<string, HTMLDivElement>>(new Map())
   const questionsRef = useRef(questions)
-  questionsRef.current = questions
 
-  const registerItemEl = (id: string, el: HTMLDivElement | null) => {
-    if (el) {
-      itemElsRef.current.set(id, el)
-    } else {
-      itemElsRef.current.delete(id)
-    }
-  }
+  useEffect(() => {
+    questionsRef.current = questions
+  }, [questions])
+
+  const registerItemEl = useCallback(
+    (id: string, el: HTMLDivElement | null) => {
+      if (el) {
+        itemElsRef.current.set(id, el)
+      } else {
+        itemElsRef.current.delete(id)
+      }
+    },
+    [],
+  )
 
   const scrollToken = scrollRequest?.token ?? 0
 
@@ -128,19 +134,28 @@ const QuizzEditorSidebar = () => {
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
   )
 
-  const handleSlideClick = (index: number) => () => {
-    if (!isDragging.current) {
-      setCurrentIndex(index)
-    }
-  }
+  const handleSlideClick = useCallback(
+    (index: number) => {
+      if (!isDragging.current) {
+        setCurrentIndex(index)
+      }
+    },
+    [setCurrentIndex],
+  )
 
-  const handleDelete = (index: number) => () => {
-    removeQuestion(index)
-  }
+  const handleDelete = useCallback(
+    (index: number) => {
+      removeQuestion(index)
+    },
+    [removeQuestion],
+  )
 
-  const handleDuplicate = (index: number) => () => {
-    duplicateQuestion(index)
-  }
+  const handleDuplicate = useCallback(
+    (index: number) => {
+      duplicateQuestion(index)
+    },
+    [duplicateQuestion],
+  )
 
   const handleDragEnd = (event: DragEndEvent) => {
     isDragging.current = false
@@ -188,9 +203,9 @@ const QuizzEditorSidebar = () => {
                 canDelete={questions.length > 1}
                 validationError={validationErrors[index]}
                 registerItemEl={registerItemEl}
-                onClick={handleSlideClick(index)}
-                onDelete={handleDelete(index)}
-                onDuplicate={handleDuplicate(index)}
+                onSelect={handleSlideClick}
+                onDelete={handleDelete}
+                onDuplicate={handleDuplicate}
               />
             ))}
           </div>
@@ -199,7 +214,7 @@ const QuizzEditorSidebar = () => {
 
       <Button
         onClick={() => addQuestion()}
-        className="bg text-md mt-1 mb-8 flex items-center justify-center gap-1 bg-gray-200 text-gray-600"
+        className="mt-1 mb-8 flex items-center justify-center gap-1 bg-gray-200 text-base text-gray-600"
       >
         <Plus className="size-6" />
         {t("quizz:addQuestion")}

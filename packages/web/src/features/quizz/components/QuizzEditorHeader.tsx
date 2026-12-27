@@ -6,7 +6,9 @@ import { quizzValidator } from "@razzia/common/validators/quizz"
 import Button from "@razzia/web/components/Button"
 import Input from "@razzia/web/components/Input"
 import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
-import BulkImportModal from "@razzia/web/features/quizz/components/BulkImportModal"
+import BulkImportModal, {
+  type BulkImportMode,
+} from "@razzia/web/features/quizz/components/BulkImportModal"
 import StoryImportModal from "@razzia/web/features/quizz/components/StoryImportModal"
 import {
   useQuizzEditor,
@@ -35,8 +37,8 @@ const QuizzEditorHeader = () => {
   const { saveQuiz, updateQuiz } = useManagerApi()
   const navigate = useNavigate()
   const { t } = useTranslation()
-  const search = useSearch({ strict: false }) as { folder?: string }
-  const folder = search.folder
+  const search = useSearch({ strict: false })
+  const { folder } = search
 
   const [showMismatchDialog, setShowMismatchDialog] = useState(false)
   const [mismatchedQuestionsList, setMismatchedQuestionsList] = useState("")
@@ -105,10 +107,20 @@ const QuizzEditorHeader = () => {
           issue.path[0] === "questions" &&
           typeof issue.path[1] === "number"
         ) {
-          const questionIdx = issue.path[1]
+          const [, questionIdx] = issue.path
+
           if (!(questionIdx in nextErrors)) {
-            nextErrors[questionIdx] = t(issue.message)
+            const targetQuestion = questions.at(questionIdx)
+            const isCorrectChunksMismatch =
+              issue.path[2] === "correctChunks" &&
+              targetQuestion !== undefined &&
+              hasSentenceMismatch(targetQuestion)
+
+            nextErrors[questionIdx] = isCorrectChunksMismatch
+              ? t("errors:quizz.invalidChunksOrder")
+              : t(issue.message)
           }
+
           if (firstFailingIndex === null || questionIdx < firstFailingIndex) {
             firstFailingIndex = questionIdx
           }
@@ -147,6 +159,7 @@ const QuizzEditorHeader = () => {
     if (mismatchedIndices.length > 0) {
       setMismatchedQuestionsList(mismatchedIndices.join(", "))
       setShowMismatchDialog(true)
+
       return
     }
 
@@ -154,7 +167,10 @@ const QuizzEditorHeader = () => {
   }
 
   const handleSaveRef = useRef(handleSave)
-  handleSaveRef.current = handleSave
+
+  useEffect(() => {
+    handleSaveRef.current = handleSave
+  })
 
   useEffect(() => {
     registerSaveHandler(() => handleSaveRef.current())
@@ -164,13 +180,28 @@ const QuizzEditorHeader = () => {
     }
   }, [registerSaveHandler])
 
+  const hasExistingContent =
+    questions.length > 1 ||
+    (questions.length === 1 &&
+      (questions[0].prompt.trim() !== "" ||
+        (isSentenceQuestion(questions[0])
+          ? questions[0].correctSentence.trim() !== ""
+          : questions[0].answers.some((a) => a.trim() !== ""))))
+
   const handleBulkImport = (
     importedSubject: string,
     importedQuestions: QuestionWithId[],
+    mode: BulkImportMode,
   ) => {
-    setSubject(importedSubject)
-    setQuestions(importedQuestions)
-    setCurrentIndex(0)
+    if (mode === "append" && hasExistingContent) {
+      const startIndex = questions.length
+      setQuestions([...questions, ...importedQuestions])
+      focusQuestion(startIndex)
+    } else {
+      setSubject(importedSubject)
+      setQuestions(importedQuestions)
+      setCurrentIndex(0)
+    }
 
     const mismatchedIndices: number[] = []
     importedQuestions.forEach((q, index) => {
@@ -197,7 +228,8 @@ const QuizzEditorHeader = () => {
   }
 
   const handleStoryImport = (newQuestions: QuestionWithId[]) => {
-    const first = questions[0]
+    const [first] = questions
+
     if (
       questions.length === 1 &&
       isSentenceQuestion(first) &&
@@ -233,7 +265,9 @@ const QuizzEditorHeader = () => {
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
-    URL.revokeObjectURL(url)
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url)
+    }, 1000)
   }
 
   useEffect(() => {
@@ -256,21 +290,24 @@ const QuizzEditorHeader = () => {
 
       <div className="flex gap-2">
         <StoryImportModal onImport={handleStoryImport} />
-        <BulkImportModal onImport={handleBulkImport} />
+        <BulkImportModal
+          hasExistingContent={hasExistingContent}
+          onImport={handleBulkImport}
+        />
         <Button
-          className="text-md bg-gray-200 px-4 py-2 font-semibold text-gray-600"
+          className="bg-gray-200 px-4 py-2 text-base font-semibold text-gray-600"
           onClick={handleExport}
         >
           {t("quizz:exportQuizz")}
         </Button>
         <Button
-          className="text-md bg-gray-200 px-4 py-2 font-semibold text-gray-600"
+          className="bg-gray-200 px-4 py-2 text-base font-semibold text-gray-600"
           onClick={() => navigate({ to: "/manager" })}
         >
           {t("common:exit")}
         </Button>
         <Button
-          className="bg-primary text-md px-4 py-2"
+          className="bg-primary px-4 py-2 text-base"
           disabled={isSaving}
           onClick={handleSave}
         >

@@ -18,6 +18,7 @@ export class CooldownTimer {
       console.warn(
         `CooldownTimer.start(${seconds}) called while already active — ignoring`,
       )
+
       return Promise.resolve()
     }
 
@@ -31,6 +32,7 @@ export class CooldownTimer {
 
     if (seconds <= 0) {
       this.active = false
+
       return Promise.resolve()
     }
 

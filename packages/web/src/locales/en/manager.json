@@ -33,7 +33,7 @@
   "quizz": {
     "create": "Create Quiz",
     "delete": "Delete quiz",
-    "deleteConfirm": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.",
+    "deleteConfirm": "Move \"{{name}}\" to Trash? You can restore it within 30 days.",
     "deleted": "Quiz deleted",
     "import": "Import quiz from JSON",
     "none": "No quiz created yet",
@@ -62,6 +62,7 @@
     "export": "Export as JSON",
     "combine": "Combine",
     "combined": "Quizzes combined",
+    "combineDescription": "Combine the {{count}} selected quizzes into a new quiz.",
     "combineTitle": "New quiz title",
     "selectedCount": "{{count}} selected",
     "noFolder": "Root (no folder)",
@@ -95,7 +96,9 @@
     "deleteConfirm": "Delete result for \"{{name}}\"? This cannot be undone.",
     "deleted": "Result deleted",
     "noAnswer": "No answer",
+    "noData": "No question or round data was recorded for this session.",
     "none": "No results yet, finish a game to see reports here",
+    "noneHint": "Complete a game to generate reports.",
     "paginationOf": " of ",
     "stats": {
       "correctAnswers": "Correct answers",
@@ -107,7 +110,8 @@
       "correctIncorrect": "Correct / Incorrect",
       "incorrect": " Incorrect",
       "player": "Player",
-      "points": "Points"
+      "points": "Points",
+      "time": "Time"
     },
     "playerCount": "{{count}} player(s)",
     "timeLimitSuffix": "s time limit",

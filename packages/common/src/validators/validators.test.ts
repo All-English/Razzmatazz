@@ -6,7 +6,10 @@ import {
   QUESTION_TYPES,
   SCORING_MODES,
 } from "@razzia/common/constants"
-import { usernameValidator } from "@razzia/common/validators/auth"
+import {
+  inviteCodeValidator,
+  usernameValidator,
+} from "@razzia/common/validators/auth"
 import { quizzValidator } from "@razzia/common/validators/quizz"
 import { clientEventValidators } from "@razzia/common/validators/socket"
 import { describe, expect, it } from "vitest"
@@ -81,6 +84,37 @@ describe("usernameValidator", () => {
       }
     }
   })
+
+  it("rejects usernames containing control or bidi-override characters", () => {
+    const invalidInputs = [
+      "Alice\u202Eevil",
+      "Bob\u200B",
+      "Eve\u0007",
+      "Ctrl\u0000Name",
+    ]
+
+    for (const input of invalidInputs) {
+      expect(usernameValidator.safeParse(input).success).toBe(false)
+    }
+  })
+})
+
+describe("inviteCodeValidator", () => {
+  it("trims and accepts 4-digit PINs and rejects non-digit codes", () => {
+    const valid = inviteCodeValidator.safeParse(" 1234 ")
+
+    expect(valid.success).toBe(true)
+
+    if (valid.success) {
+      expect(valid.data).toBe("1234")
+    }
+
+    expect(inviteCodeValidator.safeParse("0000").success).toBe(true)
+    expect(inviteCodeValidator.safeParse("123").success).toBe(false)
+    expect(inviteCodeValidator.safeParse("12345").success).toBe(false)
+    expect(inviteCodeValidator.safeParse("12ab").success).toBe(false)
+    expect(inviteCodeValidator.safeParse("    ").success).toBe(false)
+  })
 })
 
 describe("quizzValidator", () => {
@@ -90,14 +124,15 @@ describe("quizzValidator", () => {
     expect(quizzValidator.safeParse(buildValidQuiz(3)).success).toBe(true)
   })
 
-  it("rejects cooldown values below 3 seconds or non-integers", () => {
+  it("rejects cooldown values outside 3..120 seconds or non-integers", () => {
     expect(quizzValidator.safeParse(buildValidQuiz(2)).success).toBe(false)
     expect(quizzValidator.safeParse(buildValidQuiz(0)).success).toBe(false)
     expect(quizzValidator.safeParse(buildValidQuiz(-1)).success).toBe(false)
+    expect(quizzValidator.safeParse(buildValidQuiz(121)).success).toBe(false)
     expect(quizzValidator.safeParse(buildValidQuiz(5.5)).success).toBe(false)
   })
 
-  it("accepts NO_TIME_LIMIT and positive integer time, and rejects 0 or invalid values", () => {
+  it("accepts NO_TIME_LIMIT and integer time in 1..3600, and rejects 0 or out-of-range values", () => {
     const withTime = (time: number) => ({
       ...buildValidQuiz(),
       questions: [{ ...buildValidQuiz().questions[0], time }],
@@ -105,11 +140,46 @@ describe("quizzValidator", () => {
 
     expect(quizzValidator.safeParse(withTime(NO_TIME_LIMIT)).success).toBe(true)
     expect(quizzValidator.safeParse(withTime(1)).success).toBe(true)
-    expect(quizzValidator.safeParse(withTime(60)).success).toBe(true)
+    expect(quizzValidator.safeParse(withTime(3600)).success).toBe(true)
 
     expect(quizzValidator.safeParse(withTime(0)).success).toBe(false)
     expect(quizzValidator.safeParse(withTime(-2)).success).toBe(false)
+    expect(quizzValidator.safeParse(withTime(3601)).success).toBe(false)
     expect(quizzValidator.safeParse(withTime(12.5)).success).toBe(false)
+  })
+
+  it("rejects whitespace-only required text fields and fewer than 2 correctChunks", () => {
+    const base = buildValidQuiz()
+
+    expect(quizzValidator.safeParse({ ...base, subject: "   " }).success).toBe(
+      false,
+    )
+    expect(
+      quizzValidator.safeParse({
+        ...base,
+        questions: [{ ...base.questions[0], prompt: "   " }],
+      }).success,
+    ).toBe(false)
+    expect(
+      quizzValidator.safeParse({
+        ...base,
+        questions: [{ ...base.questions[0], correctSentence: "   " }],
+      }).success,
+    ).toBe(false)
+    expect(
+      quizzValidator.safeParse({
+        ...base,
+        questions: [{ ...base.questions[0], correctChunks: ["Hello"] }],
+      }).success,
+    ).toBe(false)
+    expect(
+      quizzValidator.safeParse({
+        ...base,
+        questions: [
+          { ...base.questions[0], scrambledChunks: ["Hello", "   "] },
+        ],
+      }).success,
+    ).toBe(false)
   })
 
   it("accepts only http/https media URLs and rejects unsafe protocols", () => {
@@ -136,8 +206,9 @@ describe("quizzValidator", () => {
         .success,
     ).toBe(true)
 
+    const jsScheme = "javascript"
     const unsafeUrls = [
-      "javascript:alert(1)",
+      `${jsScheme}:alert(1)`,
       "data:image/svg+xml,<svg onload=alert(1)/>",
       "file:///etc/passwd",
       "ftp://example.com/pic.png",
@@ -146,7 +217,9 @@ describe("quizzValidator", () => {
 
     for (const url of unsafeUrls) {
       const result = quizzValidator.safeParse(withMediaUrl(url))
+
       expect(result.success, `Expected ${url} to be rejected`).toBe(false)
+
       if (!result.success) {
         expect(result.error.issues.map((issue) => issue.message)).toContain(
           "errors:quizz.invalidMediaUrl",
@@ -367,6 +440,10 @@ describe("clientEventValidators", () => {
       [EVENTS.PLAYER.JOIN, "1234"],
       [EVENTS.PLAYER.LOGIN, { gameId: "game-1", data: { username: "Alice" } }],
       [EVENTS.PLAYER.RECONNECT, { gameId: "game-1" }],
+      [
+        EVENTS.PLAYER.RECONNECT,
+        { gameId: "game-1", reconnectToken: "opaque-token-123" },
+      ],
       [EVENTS.PLAYER.LEAVE, { gameId: "game-1" }],
       [
         EVENTS.PLAYER.SUBMIT_SENTENCE,
@@ -502,6 +579,7 @@ describe("clientEventValidators", () => {
     })
 
     expect(startResult.success).toBe(true)
+
     if (startResult.success) {
       expect(startResult.data).toMatchObject({
         options: { timeLimitSec: 300, shuffle: true },
@@ -517,6 +595,7 @@ describe("clientEventValidators", () => {
     })
 
     expect(sandboxResult.success).toBe(true)
+
     if (sandboxResult.success) {
       expect(sandboxResult.data).toMatchObject({
         gameSettings: { rounds: 3, hardMode: true, theme: "lava" },
@@ -579,6 +658,72 @@ describe("clientEventValidators", () => {
           EVENTS.MANAGER.START_GAME,
           { gameId: "g1", options: { timeLimitSec: 10.5 } },
         ],
+        [
+          EVENTS.MANAGER.START_GAME,
+          { gameId: "g1", options: { startIndex: -1 } },
+        ],
+        [
+          EVENTS.MANAGER.START_GAME,
+          { gameId: "g1", options: { startIndex: 5, endIndex: 2 } },
+        ],
+        [
+          EVENTS.MANAGER.START_GAME,
+          {
+            gameId: "g1",
+            options: {
+              minigame: {
+                selection: "random",
+                trigger: "every-n-questions",
+                everyNQuestions: 0,
+              },
+            },
+          },
+        ],
+        [
+          EVENTS.MANAGER.START_GAME,
+          {
+            gameId: "g1",
+            options: {
+              minigame: {
+                selection: "random",
+                trigger: "class-sprint",
+                sprintDurationSec: 4,
+              },
+            },
+          },
+        ],
+        [
+          EVENTS.MANAGER.START_POLL,
+          {
+            gameId: "g1",
+            data: {
+              kind: "mode",
+              title: "   ",
+              options: [
+                { id: "a", label: "A" },
+                { id: "b", label: "B" },
+              ],
+            },
+          },
+        ],
+        [
+          EVENTS.MANAGER.START_POLL,
+          {
+            gameId: "g1",
+            data: {
+              kind: "mode",
+              title: "Vote",
+              options: [
+                { id: "dup", label: "A" },
+                { id: "dup", label: "B" },
+              ],
+            },
+          },
+        ],
+        [EVENTS.QUIZZ.COMBINE, { ids: [], subject: "Combined" }],
+        [EVENTS.QUIZZ.COMBINE, { ids: ["q1"], subject: "   " }],
+        [EVENTS.QUIZZ.MOVE, { ids: [], folder: "" }],
+        [EVENTS.PLAYER.RECONNECT, { gameId: "g1", reconnectToken: "" }],
         [EVENTS.MANAGER.SET_ROOM_LOCK, null],
         [EVENTS.MANAGER.SET_ROOM_LOCK, { gameId: "g1" }],
         [EVENTS.MANAGER.SET_ROOM_LOCK, { locked: "true" }],

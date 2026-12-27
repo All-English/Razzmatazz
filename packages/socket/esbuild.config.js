@@ -12,4 +12,9 @@ export const config = {
   },
 }
 
-void esbuild.build(config)
+try {
+  await esbuild.build(config)
+} catch (error) {
+  console.error("esbuild failed:", error)
+  throw error
+}

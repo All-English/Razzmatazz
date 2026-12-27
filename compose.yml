@@ -9,7 +9,7 @@ services:
     volumes:
       - razzmatazz-config:/app/config
     environment:
-      - MANAGER_PASSWORD=${MANAGER_PASSWORD:-PASSWORD}
+      - MANAGER_PASSWORD=${MANAGER_PASSWORD:?Set MANAGER_PASSWORD in .env}
     # - APP_DOMAIN=https://razzmatazz.example.com
     # - PUID=1000
     # - PGID=1000

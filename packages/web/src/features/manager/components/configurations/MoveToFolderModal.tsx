@@ -21,21 +21,20 @@ const MoveToFolderModal = ({ isOpen, onClose, onMove }: Props) => {
     onClose()
   }
 
-  const renderFolderOption = (node: FolderNode, depth: number) => {
-    return (
-      <div key={node.path}>
-        <button
-          onClick={() => handleSelect(node.path)}
-          className="hover:bg-primary/5 hover:border-primary/20 hover:text-primary dark:hover:bg-primary/10 mb-1 flex w-full items-center gap-3 rounded-lg border border-gray-100 bg-gray-50/50 py-3 pr-4 text-left text-sm font-medium text-gray-700 transition-all dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
-          style={{ paddingLeft: `${16 + depth * 16}px` }}
-        >
-          <Folder className="group-hover:text-primary size-4 shrink-0 text-gray-500 dark:text-zinc-400" />
-          <span>{node.name}</span>
-        </button>
-        {node.children.map((child) => renderFolderOption(child, depth + 1))}
-      </div>
-    )
-  }
+  const renderFolderOption = (node: FolderNode, depth: number) => (
+    <div key={node.path}>
+      <button
+        type="button"
+        onClick={() => handleSelect(node.path)}
+        className="hover:bg-primary/5 hover:border-primary/20 hover:text-primary dark:hover:bg-primary/10 mb-1 flex w-full items-center gap-3 rounded-lg border border-gray-100 bg-gray-50/50 py-3 pr-4 text-left text-sm font-medium text-gray-700 transition-all dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
+        style={{ paddingLeft: `${16 + depth * 16}px` }}
+      >
+        <Folder className="group-hover:text-primary size-4 shrink-0 text-gray-500 dark:text-zinc-400" />
+        <span>{node.name}</span>
+      </button>
+      {node.children.map((child) => renderFolderOption(child, depth + 1))}
+    </div>
+  )
 
   return (
     <RadixAlertDialog.Root
@@ -45,13 +44,15 @@ const MoveToFolderModal = ({ isOpen, onClose, onMove }: Props) => {
       <RadixAlertDialog.Portal>
         <RadixAlertDialog.Overlay className="animate-fade-in fixed inset-0 z-50 bg-black/40 backdrop-blur-xs" />
         <RadixAlertDialog.Content className="animate-show fixed top-1/2 left-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border border-gray-100 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-950">
-          <div className="border-gray-150 flex items-center justify-between border-b pb-3 dark:border-zinc-800">
+          <div className="flex items-center justify-between border-b border-gray-200 pb-3 dark:border-zinc-800">
             <RadixAlertDialog.Title className="flex items-center gap-2 text-lg font-bold text-gray-900 dark:text-zinc-100">
               <Folder className="text-primary size-5" />
               <span>{t("manager:quizz.moveToFolder")}</span>
             </RadixAlertDialog.Title>
             <button
+              type="button"
               onClick={onClose}
+              aria-label={t("common:close")}
               className="rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
             >
               <X className="size-5" />
@@ -61,6 +62,7 @@ const MoveToFolderModal = ({ isOpen, onClose, onMove }: Props) => {
           <div className="my-4 max-h-[300px] space-y-1 overflow-y-auto pr-1">
             {/* Root/No Folder Option */}
             <button
+              type="button"
               onClick={() => handleSelect("")}
               className="hover:bg-primary/5 hover:border-primary/20 hover:text-primary dark:hover:bg-primary/10 mb-1 flex w-full items-center gap-3 rounded-lg border border-gray-100 bg-gray-50/50 px-4 py-3 text-left text-sm font-medium text-gray-700 transition-all dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
             >
@@ -79,7 +81,7 @@ const MoveToFolderModal = ({ isOpen, onClose, onMove }: Props) => {
             )}
           </div>
 
-          <div className="border-gray-150 flex justify-end gap-2 border-t pt-3 dark:border-zinc-800">
+          <div className="flex justify-end gap-2 border-t border-gray-200 pt-3 dark:border-zinc-800">
             <RadixAlertDialog.Cancel asChild>
               <Button
                 onClick={onClose}

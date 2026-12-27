@@ -26,15 +26,15 @@ const MinigameIntro = ({
       return undefined
     }
 
-    const interval = setInterval(() => {
-      setTick((prev) => {
-        const current = prev.key === introKey ? prev.value : initialSec
+    let current = initialSec
 
-        return {
-          key: introKey,
-          value: current > 0 ? current - 1 : 0,
-        }
-      })
+    const interval = setInterval(() => {
+      current = Math.max(0, current - 1)
+      setTick({ key: introKey, value: current })
+
+      if (current <= 0) {
+        clearInterval(interval)
+      }
     }, 1000)
 
     return () => clearInterval(interval)

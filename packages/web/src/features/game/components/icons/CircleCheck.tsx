@@ -5,12 +5,11 @@ interface Props {
 const CircleCheck = ({ className }: Props) => (
   <svg
     fill="#22c55e"
-    width="800px"
-    height="800px"
     viewBox="0 0 56.00 56.00"
     xmlns="http://www.w3.org/2000/svg"
     stroke="#22c55e"
     strokeWidth="0.00056"
+    aria-hidden="true"
     className={className}
   >
     <g strokeWidth="0" transform="translate(11.2,11.2), scale(0.6)">

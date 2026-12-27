@@ -2,18 +2,28 @@ import { useResultModal } from "@razzia/web/features/manager/contexts/result-mod
 import { Users } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
+const RING_RADIUS = 15
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+
 const formatTime = (totalSeconds: number) => {
   const minutes = Math.floor(totalSeconds / 60)
   const seconds = totalSeconds % 60
+
   if (minutes > 0) {
     return `${minutes}m ${seconds}s`
   }
+
   return `${seconds}s`
 }
 
 const ResultModalStats = () => {
-  const { result, roundResult, correctPct, answeredCount, totalPlayers } =
-    useResultModal()
+  const {
+    result,
+    roundResult,
+    correctPct,
+    answeredCount,
+    questionTotalPlayers,
+  } = useResultModal()
   const { t } = useTranslation()
 
   if (result.mode === "practice") {
@@ -56,6 +66,8 @@ const ResultModalStats = () => {
     )
   }
 
+  const progressDash = (correctPct / 100) * RING_CIRCUMFERENCE
+
   return (
     <div className="flex shrink-0 divide-x divide-gray-200 border-b border-gray-200 bg-gray-50">
       <div className="flex flex-1 items-center justify-between px-5 py-3">
@@ -68,24 +80,23 @@ const ResultModalStats = () => {
               <circle
                 cx="18"
                 cy="18"
-                r="15"
+                r={RING_RADIUS}
                 fill="none"
                 stroke="#e5e7eb"
                 strokeWidth="6"
-                strokeLinecap="round"
-                strokeDasharray={`${94 - correctPct * 0.94 - 2} 94`}
-                strokeDashoffset={`${-(correctPct * 0.94 + 1)}`}
               />
-              <circle
-                cx="18"
-                cy="18"
-                r="15"
-                fill="none"
-                stroke="#22c55e"
-                strokeWidth="6"
-                strokeLinecap="round"
-                strokeDasharray={`${correctPct * 0.94} 94`}
-              />
+              {correctPct > 0 && (
+                <circle
+                  cx="18"
+                  cy="18"
+                  r={RING_RADIUS}
+                  fill="none"
+                  stroke="#22c55e"
+                  strokeWidth="6"
+                  strokeLinecap={correctPct >= 100 ? "butt" : "round"}
+                  strokeDasharray={`${progressDash} ${RING_CIRCUMFERENCE}`}
+                />
+              )}
             </svg>
           </div>
           <span className="text-sm font-semibold">{correctPct}%</span>
@@ -99,7 +110,7 @@ const ResultModalStats = () => {
         <div className="flex items-center gap-2">
           <Users className="size-4 text-blue-500" />
           <span className="text-sm font-semibold">
-            {answeredCount}/{totalPlayers}
+            {answeredCount}/{questionTotalPlayers}
           </span>
         </div>
       </div>

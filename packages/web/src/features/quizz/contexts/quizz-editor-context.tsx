@@ -26,9 +26,10 @@ import {
   createContext,
   useCallback,
   useContext,
-  useState,
+  useEffect,
   useMemo,
   useRef,
+  useState,
   type PropsWithChildren,
 } from "react"
 import { v7 as uuid } from "uuid"
@@ -127,6 +128,7 @@ const remapErrorsOnRemove = (
 
   for (const [key, message] of Object.entries(errors)) {
     const idx = Number(key)
+
     if (idx < removedIndex) {
       next[idx] = message
     } else if (idx > removedIndex) {
@@ -145,6 +147,7 @@ const remapErrorsOnDuplicate = (
 
   for (const [key, message] of Object.entries(errors)) {
     const idx = Number(key)
+
     if (idx <= duplicatedIndex) {
       next[idx] = message
     } else {
@@ -168,6 +171,7 @@ const remapErrorsOnReorder = (
 
   for (const [key, message] of Object.entries(errors)) {
     const idx = Number(key)
+
     if (idx === from) {
       next[to] = message
     } else if (from < to && idx > from && idx <= to) {
@@ -264,14 +268,19 @@ export const QuizzEditorProvider = ({
   children,
   initialData,
 }: QuizzEditorProviderProps) => {
+  const initialQuestions = useMemo<QuestionWithId[]>(
+    () =>
+      initialData
+        ? initialData.questions.map(toQuestionWithId)
+        : [createDefaultQuestion()],
+    [initialData],
+  )
+
   const [subject, setSubject] = useState(
     initialData?.subject ?? "Untitled Quiz",
   )
-  const [questions, setQuestionsState] = useState<QuestionWithId[]>(
-    initialData
-      ? initialData.questions.map(toQuestionWithId)
-      : [createDefaultQuestion()],
-  )
+  const [questions, setQuestionsState] =
+    useState<QuestionWithId[]>(initialQuestions)
   const [rawCurrentIndex, setRawCurrentIndex] = useState(0)
   const currentIndex = clampIndex(rawCurrentIndex, questions)
   const currentQuestion = questions[currentIndex]
@@ -282,37 +291,33 @@ export const QuizzEditorProvider = ({
   const [scrollRequest, setScrollRequest] = useState<ScrollRequest | null>(null)
   const typeDraftsRef = useRef<Map<string, QuestionTypeDrafts>>(new Map())
   const saveHandlerRef = useRef<(() => void) | null>(null)
-  const questionsLengthRef = useRef(questions.length)
-  questionsLengthRef.current = questions.length
+  const questionsRef = useRef(questions)
 
-  // Track the initial normalized state to determine if the editor is dirty
-  const initialNormalizedSubject = useMemo(() => {
-    return initialData?.subject ?? "Untitled Quiz"
-  }, [initialData])
+  useEffect(() => {
+    questionsRef.current = questions
+  }, [questions])
 
-  const initialNormalizedQuestions = useMemo(() => {
-    const sourceQuestions: Question[] = initialData
-      ? initialData.questions
-      : [
-          {
-            type: QUESTION_TYPES.SENTENCE,
-            prompt: "",
-            scrambledChunks: ["", ""],
-            correctChunks: ["", ""],
-            correctSentence: "",
-            cooldown: 5,
-            time: 30,
-          },
-        ]
+  // Track the initial normalized state (from the same auto-healed questions) to determine dirty state
+  const initialNormalizedSubject = useMemo(
+    () => initialData?.subject ?? "Untitled Quiz",
+    [initialData],
+  )
 
-    return sourceQuestions.map(normalizeQuestion)
-  }, [initialData])
+  const initialNormalizedQuestions = useMemo(
+    () => initialQuestions.map(normalizeQuestion),
+    [initialQuestions],
+  )
 
   const isDirty = useMemo(() => {
-    if (subject !== initialNormalizedSubject) return true
-    if (questions.length !== initialNormalizedQuestions.length) return true
+    if (subject !== initialNormalizedSubject) {
+      return true
+    }
 
-    for (let i = 0; i < questions.length; i++) {
+    if (questions.length !== initialNormalizedQuestions.length) {
+      return true
+    }
+
+    for (let i = 0; i < questions.length; i += 1) {
       if (
         JSON.stringify(normalizeQuestion(questions[i])) !==
         JSON.stringify(initialNormalizedQuestions[i])
@@ -325,12 +330,12 @@ export const QuizzEditorProvider = ({
   }, [subject, initialNormalizedSubject, questions, initialNormalizedQuestions])
 
   const setCurrentIndex = useCallback((index: number) => {
-    const maxIndex = Math.max(0, questionsLengthRef.current - 1)
+    const maxIndex = Math.max(0, questionsRef.current.length - 1)
     setRawCurrentIndex(Math.max(0, Math.min(index, maxIndex)))
   }, [])
 
   const focusQuestion = useCallback((index: number) => {
-    const maxIndex = Math.max(0, questionsLengthRef.current - 1)
+    const maxIndex = Math.max(0, questionsRef.current.length - 1)
     const clamped = Math.max(0, Math.min(index, maxIndex))
     setRawCurrentIndex(clamped)
     setScrollRequest((prev) => ({
@@ -345,8 +350,15 @@ export const QuizzEditorProvider = ({
         return prev
       }
 
-      const next = { ...prev }
-      delete next[index]
+      const next: Record<number, string> = {}
+
+      for (const [key, msg] of Object.entries(prev)) {
+        const idx = Number(key)
+
+        if (idx !== index) {
+          next[idx] = msg
+        }
+      }
 
       return next
     })
@@ -354,13 +366,14 @@ export const QuizzEditorProvider = ({
 
   const setQuestions = useCallback((nextQuestions: QuestionWithId[]) => {
     const validIds = new Set(nextQuestions.map((q) => q.id))
+
     for (const key of typeDraftsRef.current.keys()) {
       if (!validIds.has(key)) {
         typeDraftsRef.current.delete(key)
       }
     }
 
-    questionsLengthRef.current = nextQuestions.length
+    questionsRef.current = nextQuestions
     setQuestionsState(nextQuestions)
     setRawCurrentIndex((prev) =>
       prev >= nextQuestions.length ? 0 : Math.max(0, prev),
@@ -368,59 +381,71 @@ export const QuizzEditorProvider = ({
     setValidationErrors({})
   }, [])
 
-  const addQuestion = (type?: QuestionType) => {
-    const active = questions[currentIndex]
-    const nextType =
-      type ?? (active ? getQuestionType(active) : QUESTION_TYPES.SENTENCE)
-    const nextIndex = questions.length
+  const addQuestion = useCallback(
+    (type?: QuestionType) => {
+      const currentList = questionsRef.current
+      const active = currentList.at(currentIndex)
+      const nextType =
+        type ?? (active ? getQuestionType(active) : QUESTION_TYPES.SENTENCE)
+      const nextIndex = currentList.length
+      const created = createDefaultQuestion(nextType)
 
-    questionsLengthRef.current = questions.length + 1
-    setQuestionsState((prev) => [...prev, createDefaultQuestion(nextType)])
-    setRawCurrentIndex(nextIndex)
-    setScrollRequest((prev) => ({
-      index: nextIndex,
-      token: (prev?.token ?? 0) + 1,
-    }))
-  }
+      questionsRef.current = [...currentList, created]
+      setQuestionsState((prev) => [...prev, created])
+      setRawCurrentIndex(nextIndex)
+      setScrollRequest((prev) => ({
+        index: nextIndex,
+        token: (prev?.token ?? 0) + 1,
+      }))
+    },
+    [currentIndex],
+  )
 
-  const changeQuestionType = (index: number, nextType: QuestionType) => {
-    setQuestionsState((prev) =>
-      prev.map((q, i) => {
-        if (i !== index) return q
+  const changeQuestionType = useCallback(
+    (index: number, nextType: QuestionType) => {
+      const target = questionsRef.current.at(index)
 
-        const { question, drafts } = switchQuestionType(
-          q,
-          nextType,
-          typeDraftsRef.current.get(q.id),
-        )
+      if (!target) {
+        return
+      }
 
-        typeDraftsRef.current.set(q.id, drafts)
-
-        return question
-      }),
-    )
-    clearValidationError(index)
-  }
-
-  const duplicateQuestion = (index: number) => {
-    const newId = uuid()
-
-    setQuestionsState((prev) => {
-      const source = prev[index]
-      if (!source) return prev
-
-      const clonedDrafts = cloneQuestionDrafts(
-        typeDraftsRef.current.get(source.id),
+      const { question, drafts } = switchQuestionType(
+        target,
+        nextType,
+        typeDraftsRef.current.get(target.id),
       )
 
-      if (clonedDrafts) {
-        typeDraftsRef.current.set(newId, clonedDrafts)
-      }
+      typeDraftsRef.current.set(target.id, drafts)
+      setQuestionsState((prev) =>
+        prev.map((q, i) => (i === index ? question : q)),
+      )
+      clearValidationError(index)
+    },
+    [clearValidationError],
+  )
 
-      const copy = {
-        ...JSON.parse(JSON.stringify(source)),
-        id: newId,
-      }
+  const duplicateQuestion = useCallback((index: number) => {
+    const source = questionsRef.current.at(index)
+
+    if (!source) {
+      return
+    }
+
+    const newId = uuid()
+    const clonedDrafts = cloneQuestionDrafts(
+      typeDraftsRef.current.get(source.id),
+    )
+
+    if (clonedDrafts) {
+      typeDraftsRef.current.set(newId, clonedDrafts)
+    }
+
+    const copy: QuestionWithId = {
+      ...structuredClone(source),
+      id: newId,
+    }
+
+    setQuestionsState((prev) => {
       const next = [...prev]
       next.splice(index + 1, 0, copy)
 
@@ -432,34 +457,34 @@ export const QuizzEditorProvider = ({
       index: index + 1,
       token: (prev?.token ?? 0) + 1,
     }))
-  }
+  }, [])
 
-  const removeQuestion = (index: number) => {
-    const next = questions.filter((_, i) => i !== index)
+  const removeQuestion = useCallback((index: number) => {
+    const currentList = questionsRef.current
+    const removed = currentList.at(index)
 
-    setQuestionsState((prev) => {
-      const removed = prev[index]
+    if (removed) {
+      typeDraftsRef.current.delete(removed.id)
+    }
 
-      if (removed) {
-        typeDraftsRef.current.delete(removed.id)
-      }
+    const nextLength = Math.max(0, currentList.length - 1)
 
-      return prev.filter((_, i) => i !== index)
-    })
+    setQuestionsState((prev) => prev.filter((_, i) => i !== index))
     setValidationErrors((prev) => remapErrorsOnRemove(prev, index))
     setRawCurrentIndex((current) => {
       if (current < index) {
         return current
       }
+
       if (current > index) {
         return current - 1
       }
 
-      return clampIndex(current, next)
+      return Math.max(0, Math.min(current, nextLength - 1))
     })
-  }
+  }, [])
 
-  const reorderQuestions = (from: number, to: number) => {
+  const reorderQuestions = useCallback((from: number, to: number) => {
     if (from === to) {
       return
     }
@@ -477,38 +502,43 @@ export const QuizzEditorProvider = ({
     })
     setValidationErrors((prev) => remapErrorsOnReorder(prev, from, to))
     setRawCurrentIndex(to)
-  }
+  }, [])
 
-  const updateQuestion = (index: number, updates: QuestionPatch) => {
-    setQuestionsState((prev) =>
-      prev.map((q, i) => {
-        if (i !== index) return q
+  const updateQuestion = useCallback(
+    (index: number, updates: QuestionPatch) => {
+      setQuestionsState((prev) =>
+        prev.map((q, i) => {
+          if (i !== index) {
+            return q
+          }
 
-        const next = {
-          ...q,
-          ...updates,
-          type: getQuestionType(q),
-        } as QuestionWithId
+          const next = {
+            ...q,
+            ...updates,
+            type: getQuestionType(q),
+          } as QuestionWithId
 
-        // If the sentence or scrambled chunks changed on a sentence question, re-derive the correct order
-        if (
-          isSentenceQuestion(next) &&
-          (("correctSentence" in updates &&
-            updates.correctSentence !== undefined) ||
-            ("scrambledChunks" in updates &&
-              updates.scrambledChunks !== undefined))
-        ) {
-          next.correctChunks = deriveCorrectChunks(
-            next.correctSentence,
-            next.scrambledChunks,
-          )
-        }
+          // If the sentence or scrambled chunks changed on a sentence question, re-derive the correct order
+          if (
+            isSentenceQuestion(next) &&
+            (("correctSentence" in updates &&
+              updates.correctSentence !== undefined) ||
+              ("scrambledChunks" in updates &&
+                updates.scrambledChunks !== undefined))
+          ) {
+            next.correctChunks = deriveCorrectChunks(
+              next.correctSentence,
+              next.scrambledChunks,
+            )
+          }
 
-        return next
-      }),
-    )
-    clearValidationError(index)
-  }
+          return next
+        }),
+      )
+      clearValidationError(index)
+    },
+    [clearValidationError],
+  )
 
   const applyTimingsToAll = useCallback((cooldown: number, time: number) => {
     setQuestionsState((prev) =>

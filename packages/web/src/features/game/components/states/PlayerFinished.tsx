@@ -4,11 +4,11 @@ import { useTranslation } from "react-i18next"
 import AwardBadgeIcon from "@razzia/web/components/AwardBadgeIcon"
 import Button from "@razzia/web/components/Button"
 import {
-  socketClient,
+  useEvent,
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
 import { EVENTS } from "@razzia/common/constants"
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Award, CheckCircle2, Star } from "lucide-react"
 import clsx from "clsx"
 
@@ -26,7 +26,7 @@ const PlayerFinished = ({
     awards,
   },
 }: Props) => {
-  const { clientId } = useSocket()
+  const { socket, clientId } = useSocket()
   const {
     player,
     gameId,
@@ -38,6 +38,20 @@ const PlayerFinished = ({
     addPracticeRun,
   } = usePlayerStore()
   const { t } = useTranslation()
+  const currentRound = player?.practiceRound ?? 1
+  const [restartState, setRestartState] = useState<{
+    round: number
+    restarting: boolean
+  }>({ round: currentRound, restarting: false })
+  const isRestarting =
+    restartState.round === currentRound ? restartState.restarting : false
+
+  useEvent(EVENTS.GAME.ERROR_MESSAGE, () => {
+    setRestartState({ round: currentRound, restarting: false })
+  })
+
+  const playerUsername = player?.username
+  const playerPoints = player?.points ?? 0
 
   const myQuizStat = useMemo(() => {
     if (!quizStats || quizStats.length === 0) {
@@ -50,12 +64,12 @@ const PlayerFinished = ({
       return byClient
     }
 
-    if (player?.username) {
-      return quizStats.find((s) => s.username === player.username) ?? null
+    if (playerUsername) {
+      return quizStats.find((s) => s.username === playerUsername) ?? null
     }
 
     return null
-  }, [quizStats, clientId, player?.username])
+  }, [quizStats, clientId, playerUsername])
 
   const myAwards = useMemo(() => {
     if (!awards || awards.length === 0) {
@@ -66,10 +80,10 @@ const PlayerFinished = ({
       award.winners.some(
         (winner) =>
           winner.clientId === clientId ||
-          (player?.username ? winner.username === player.username : false),
+          (playerUsername ? winner.username === playerUsername : false),
       ),
     )
-  }, [awards, clientId, player?.username])
+  }, [awards, clientId, playerUsername])
 
   const myAccuracyPct = useMemo(() => {
     if (!myQuizStat) {
@@ -81,40 +95,41 @@ const PlayerFinished = ({
     return total > 0 ? Math.round((myQuizStat.correctCount / total) * 100) : 0
   }, [myQuizStat])
 
-  // rank === 0 signals practice mode — no leaderboard applies
+  // Rank === 0 signals practice mode — no leaderboard applies
   const isPracticeMode = rank === 0
 
-  const hasLogged = useRef(false)
+  const loggedRoundRef = useRef<number | null>(null)
 
   useEffect(() => {
     if (
-      isPracticeMode &&
-      typeof practiceTime === "number" &&
-      !hasLogged.current
+      !isPracticeMode ||
+      typeof practiceTime !== "number" ||
+      loggedRoundRef.current === currentRound
     ) {
-      hasLogged.current = true
+      return
+    }
 
-      // Update best time
-      if (bestPracticeTime === null || practiceTime < bestPracticeTime) {
-        setBestPracticeTime(practiceTime)
-      }
+    loggedRoundRef.current = currentRound
 
-      // Update best score
-      const currentScore = player?.points ?? 0
-      if (bestPracticeScore === null || currentScore > bestPracticeScore) {
-        setBestPracticeScore(currentScore)
-      }
+    // Update best time
+    if (bestPracticeTime === null || practiceTime < bestPracticeTime) {
+      setBestPracticeTime(practiceTime)
+    }
 
-      // Record history if this round hasn't been added yet
-      const roundNum = player?.practiceRound ?? 1
-      const alreadyAdded = practiceHistory.some((h) => h.round === roundNum)
-      if (!alreadyAdded) {
-        addPracticeRun({
-          round: roundNum,
-          score: currentScore,
-          time: practiceTime,
-        })
-      }
+    // Update best score
+    if (bestPracticeScore === null || playerPoints > bestPracticeScore) {
+      setBestPracticeScore(playerPoints)
+    }
+
+    // Record history if this round hasn't been added yet
+    const alreadyAdded = practiceHistory.some((h) => h.round === currentRound)
+
+    if (!alreadyAdded) {
+      addPracticeRun({
+        round: currentRound,
+        score: playerPoints,
+        time: practiceTime,
+      })
     }
   }, [
     isPracticeMode,
@@ -123,24 +138,29 @@ const PlayerFinished = ({
     setBestPracticeTime,
     bestPracticeScore,
     setBestPracticeScore,
-    player?.points,
-    player?.practiceRound,
+    playerPoints,
+    currentRound,
     practiceHistory,
     addPracticeRun,
   ])
 
   const handleRestart = () => {
-    if (gameId) {
-      socketClient.emit(EVENTS.PLAYER.PRACTICE_RESTART, { gameId })
+    if (!gameId || isRestarting) {
+      return
     }
+
+    setRestartState({ round: currentRound, restarting: true })
+    socket.emit(EVENTS.PLAYER.PRACTICE_RESTART, { gameId })
   }
 
   const formatTime = (totalSeconds: number) => {
     const minutes = Math.floor(totalSeconds / 60)
     const seconds = totalSeconds % 60
+
     if (minutes > 0) {
       return `${minutes}m ${seconds}s`
     }
+
     return `${seconds}s`
   }
 
@@ -150,9 +170,18 @@ const PlayerFinished = ({
     score: number
     time: number
   } | null>((best, current) => {
-    if (!best) return current
-    if (current.score > best.score) return current
-    if (current.score === best.score && current.time < best.time) return current
+    if (!best) {
+      return current
+    }
+
+    if (current.score > best.score) {
+      return current
+    }
+
+    if (current.score === best.score && current.time < best.time) {
+      return current
+    }
+
     return best
   }, null)
 
@@ -176,11 +205,11 @@ const PlayerFinished = ({
 
           {/* History Comparison Table */}
           {practiceHistory.length > 0 && (
-            <div className="w-full rounded-2xl border border-white/10 bg-black/50 p-4 shadow-2xl backdrop-blur-md">
+            <div className="w-full overflow-x-auto rounded-2xl border border-white/10 bg-black/50 p-3 shadow-2xl backdrop-blur-md sm:p-4">
               {/* Table Headers */}
-              <div className="mb-2 grid grid-cols-[1fr_75px_75px_90px] items-center gap-3 border-b border-white/10 px-4 pb-2 text-xs font-semibold tracking-wider text-white/40 uppercase sm:grid-cols-[1fr_80px_80px_100px]">
+              <div className="mb-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(3.5rem,auto)_minmax(4.25rem,auto)] items-center gap-2 border-b border-white/10 px-2 pb-2 text-xs font-semibold tracking-wider text-white/40 uppercase sm:gap-3 sm:px-4">
                 <span>{t("game:history.round", "Round")}</span>
-                <span></span>
+                <span />
                 <span className="text-right">
                   {t("game:history.time", "Time")}
                 </span>
@@ -188,35 +217,38 @@ const PlayerFinished = ({
                   {t("game:history.score", "Score")}
                 </span>
               </div>
-              <div className="flex max-h-80 scrollbar-thin scrollbar-thumb-white/10 flex-col gap-2 overflow-y-auto pr-1">
+              <div className="flex max-h-80 flex-col gap-2 overflow-y-auto pr-1">
                 {practiceHistory.map((run) => {
                   const isBest =
                     personalBestRun && personalBestRun.round === run.round
+
                   return (
                     <div
                       key={run.round}
                       className={clsx(
-                        "grid grid-cols-[1fr_75px_75px_90px] items-center gap-3 rounded-xl border px-4 py-3 text-lg transition-all duration-300 sm:grid-cols-[1fr_80px_80px_100px]",
+                        "grid grid-cols-[minmax(0,1fr)_auto_minmax(3.5rem,auto)_minmax(4.25rem,auto)] items-center gap-2 rounded-xl border px-2 py-2.5 text-sm transition-all duration-300 sm:gap-3 sm:px-4 sm:py-3 sm:text-lg",
                         isBest
                           ? "border-amber-400/40 bg-amber-500/10 font-semibold text-amber-200 shadow-lg shadow-amber-500/5"
                           : "border-white/5 bg-white/5 text-white/80 hover:bg-white/10",
                       )}
                     >
-                      <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex min-w-0 items-center gap-2">
                         <span className="truncate">
                           {t("game:roundLabel", { round: run.round })}
                         </span>
                       </div>
                       <div className="flex justify-center">
                         {isBest && practiceHistory.length > 1 && (
-                          <span className="flex items-center gap-0.5 rounded bg-amber-400 px-2 py-0.5 text-xs font-black tracking-wider text-black uppercase shadow-sm">
+                          <span className="flex items-center gap-0.5 rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black tracking-wider text-black uppercase shadow-sm sm:px-2 sm:text-xs">
                             <Star className="h-3 w-3 fill-black" />{" "}
                             {t("game:personalBestBadge")}
                           </span>
                         )}
                       </div>
-                      <span className="text-right">{formatTime(run.time)}</span>
-                      <span className="text-right font-mono">
+                      <span className="text-right whitespace-nowrap tabular-nums">
+                        {formatTime(run.time)}
+                      </span>
+                      <span className="text-right font-mono whitespace-nowrap tabular-nums">
                         {run.score} pts
                       </span>
                     </div>
@@ -233,11 +265,12 @@ const PlayerFinished = ({
             </p>
           ) : (
             <Button
+              disabled={isRestarting}
               onClick={handleRestart}
-              className="w-full rounded-xl border-b-4 border-gray-300 bg-white px-10 py-3.5 text-xl font-extrabold text-black shadow-2xl transition-all hover:bg-gray-200 active:mt-1 active:border-b-0 sm:w-auto"
+              className="w-full rounded-xl border-b-4 border-gray-300 bg-white px-10 py-3.5 text-xl font-extrabold text-black shadow-2xl transition-all hover:bg-gray-200 active:translate-y-0.5 active:border-b-0 sm:w-auto"
             >
               {t("game:startRoundN", {
-                round: (player?.practiceRound ?? 1) + 1,
+                round: currentRound + 1,
               })}
             </Button>
           )}
@@ -255,7 +288,7 @@ const PlayerFinished = ({
         </div>
       )}
 
-      {(myQuizStat || myAwards.length > 0) && (
+      {(Boolean(myQuizStat) || myAwards.length > 0) && (
         <div className="mt-2 flex w-full max-w-lg flex-col gap-4">
           {myQuizStat && (
             <div className="rounded-2xl border border-white/15 bg-black/50 p-5 text-white shadow-xl backdrop-blur-md">

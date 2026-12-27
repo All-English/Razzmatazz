@@ -21,6 +21,13 @@ import {
   GAME_STATE_COMPONENTS,
   isKeyOf,
 } from "@razzia/web/features/game/utils/constants"
+import {
+  GAME_PIN_STORAGE_KEY,
+  RECONNECT_TOKEN_STORAGE_KEY,
+  safeLocalStorageGet,
+  safeLocalStorageRemove,
+  safeLocalStorageSet,
+} from "@razzia/web/lib/storage"
 import { createFileRoute, useNavigate, useParams } from "@tanstack/react-router"
 import { useCallback, useEffect, useMemo } from "react"
 import toast from "react-hot-toast"
@@ -119,7 +126,12 @@ const PlayerGamePage = () => {
   useEffect(() => {
     if (isConnected && gameIdParam) {
       clearMinigamePacketBuffer()
-      socket.emit(EVENTS.PLAYER.RECONNECT, { gameId: gameIdParam })
+      const reconnectToken = safeLocalStorageGet(RECONNECT_TOKEN_STORAGE_KEY)
+
+      socket.emit(EVENTS.PLAYER.RECONNECT, {
+        gameId: gameIdParam,
+        ...(reconnectToken ? { reconnectToken } : {}),
+      })
     }
   }, [isConnected, gameIdParam, socket])
 
@@ -133,11 +145,20 @@ const PlayerGamePage = () => {
       currentQuestion,
       lobbyPoll,
       practiceMinigameId: reconnectPracticeMinigameId,
+      practiceRound,
+      reconnectToken,
     }) => {
+      if (reconnectToken) {
+        safeLocalStorageSet(RECONNECT_TOKEN_STORAGE_KEY, reconnectToken)
+      }
+
       setGameId(reconnectGameId)
       setInviteCode(inviteCode)
       setStatus(reconnectStatus.name, reconnectStatus.data)
-      setPlayer(player)
+      setPlayer({
+        ...player,
+        ...(practiceRound !== undefined ? { practiceRound } : {}),
+      })
       setQuestionStates(currentQuestion)
       setLobbyPoll(lobbyPoll ?? null)
       setPracticeMinigameId(reconnectPracticeMinigameId ?? null)
@@ -189,7 +210,8 @@ const PlayerGamePage = () => {
 
   useEvent(EVENTS.GAME.RESET, (message) => {
     clearMinigamePacketBuffer()
-    localStorage.removeItem("game_pin")
+    safeLocalStorageRemove(GAME_PIN_STORAGE_KEY)
+    safeLocalStorageRemove(RECONNECT_TOKEN_STORAGE_KEY)
     navigate({ to: "/" })
     reset()
     setQuestionStates(null)

@@ -80,7 +80,9 @@ export const switchQuestionType = <T extends Question & { id: string }>(
     return { question: q, drafts: cloneQuestionDrafts(existingDrafts) ?? {} }
   }
 
-  const nextDrafts: QuestionTypeDrafts = cloneQuestionDrafts(existingDrafts) ?? {}
+  const nextDrafts: QuestionTypeDrafts =
+    cloneQuestionDrafts(existingDrafts) ?? {}
+  const prevChoiceAnswers = nextDrafts.choice?.answers
 
   if (isSentenceQuestion(q)) {
     nextDrafts.sentence = {
@@ -98,9 +100,30 @@ export const switchQuestionType = <T extends Question & { id: string }>(
       scoringMode: q.options?.scoringMode ?? SCORING_MODES.BALANCED,
     }
   } else {
+    const answersChanged =
+      prevChoiceAnswers !== undefined &&
+      (q.answers.length !== prevChoiceAnswers.length ||
+        q.answers.some((ans, idx) => ans !== prevChoiceAnswers[idx]))
+
     nextDrafts.choice = {
       answers: [...q.answers],
       solutions: [...q.solutions],
+    }
+
+    if (nextDrafts.multi) {
+      const solutionChanged =
+        nextDrafts.multi.solutions.length > 0 &&
+        (q.solutions[0] !== nextDrafts.multi.solutions[0] ||
+          nextDrafts.multi.solutions.some(
+            (idx) => idx < 0 || idx >= q.answers.length,
+          ))
+
+      if (answersChanged || solutionChanged) {
+        nextDrafts.multi = {
+          solutions: [],
+          scoringMode: nextDrafts.multi.scoringMode,
+        }
+      }
     }
   }
 
@@ -188,7 +211,9 @@ export const switchQuestionType = <T extends Question & { id: string }>(
   if (nextDrafts.choice) {
     const answers = [...nextDrafts.choice.answers]
     const rawSolutions =
-      nextDrafts.multi?.solutions ?? nextDrafts.choice.solutions
+      nextDrafts.multi && nextDrafts.multi.solutions.length > 0
+        ? nextDrafts.multi.solutions
+        : nextDrafts.choice.solutions
     const validSolutions = rawSolutions.filter(
       (idx) => idx >= 0 && idx < answers.length,
     )

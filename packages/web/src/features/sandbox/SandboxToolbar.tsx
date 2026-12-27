@@ -6,7 +6,6 @@ import type {
 } from "@razzia/common/types/game"
 import type { SandboxState } from "@razzia/common/types/game/socket"
 import MinigameSettingsPanel from "@razzia/web/features/game/components/MinigameSettingsPanel"
-import { useOnClickOutside } from "@razzia/web/hooks/useOnClickOutside"
 import clsx from "clsx"
 import {
   CheckCircle2,
@@ -57,22 +56,17 @@ export const SandboxToolbar = ({
   onSimulatePractice,
   onHostAction,
 }: SandboxToolbarProps) => {
-  const { t } = useTranslation(["manager"])
+  const { t } = useTranslation(["manager", "common"])
   const [qrOpen, setQrOpen] = useState(false)
   const [openSettingsGameId, setOpenSettingsGameId] = useState<string | null>(
     null,
   )
-  const qrRef = useRef<HTMLDivElement>(null)
   const settingsRef = useRef<HTMLDivElement>(null)
 
   const settingsOpen =
     openSettingsGameId !== null && openSettingsGameId === manifest?.id
 
   const closeQr = useCallback(() => setQrOpen(false), [])
-  const closeSettings = useCallback(() => setOpenSettingsGameId(null), [])
-
-  useOnClickOutside({ ref: qrRef, handler: closeQr })
-  useOnClickOutside({ ref: settingsRef, handler: closeSettings })
 
   useEffect(() => {
     if (!settingsOpen) {
@@ -85,10 +79,24 @@ export const SandboxToolbar = ({
       }
     }
 
+    const handleMouseDown = (event: MouseEvent) => {
+      const target = event.target as Node | null
+
+      if (
+        target?.isConnected &&
+        settingsRef.current &&
+        !settingsRef.current.contains(target)
+      ) {
+        setOpenSettingsGameId(null)
+      }
+    }
+
     document.addEventListener("keydown", handleKeyDown)
+    document.addEventListener("mousedown", handleMouseDown)
 
     return () => {
       document.removeEventListener("keydown", handleKeyDown)
+      document.removeEventListener("mousedown", handleMouseDown)
     }
   }, [settingsOpen])
 
@@ -342,14 +350,18 @@ export const SandboxToolbar = ({
           </AlertDialog.Trigger>
 
           <AlertDialog.Portal>
-            <AlertDialog.Overlay className="animate-fade-in fixed inset-0 z-50 bg-black/75 backdrop-blur-sm" />
+            <AlertDialog.Overlay
+              onClick={closeQr}
+              className="animate-fade-in fixed inset-0 z-50 bg-black/75 backdrop-blur-sm"
+            />
             <AlertDialog.Content
-              ref={qrRef}
+              onEscapeKeyDown={closeQr}
               className="animate-scale-in fixed top-1/2 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-4 rounded-3xl bg-white p-7 text-center text-gray-900 shadow-2xl"
             >
               <button
                 type="button"
-                onClick={() => setQrOpen(false)}
+                onClick={closeQr}
+                aria-label={t("common:close", "Close")}
                 className="absolute -top-3 -right-3 rounded-full bg-white p-2 text-gray-700 shadow-lg transition-colors hover:bg-gray-100"
               >
                 <X className="size-5" />

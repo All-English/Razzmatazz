@@ -1,4 +1,3 @@
-// oxlint-disable typescript/no-unnecessary-condition
 import {
   EVENTS,
   MEDIA_TYPES,
@@ -13,23 +12,16 @@ import type {
   MinigamePlayer,
   MinigameSessionOptions,
   Player,
+  PracticePlayerRoundResult,
+  PracticeProgress,
+  PracticeRoundResult,
   Question,
   QuestionResult,
   QuizPlayerStat,
   Quizz,
-  PracticeProgress,
-  PracticeRoundResult,
-  PracticePlayerRoundResult,
   SessionAward,
   SessionTimerState,
 } from "@razzia/common/types/game"
-import {
-  countChoiceResponses,
-  evaluateQuestionAnswer,
-  formatChoiceAnswerSummary,
-  getQuestionType,
-  isSentenceQuestion,
-} from "@razzia/common/utils/questions"
 import type {
   Server,
   Socket,
@@ -40,20 +32,26 @@ import {
   STATUS,
   type StatusDataMap,
 } from "@razzia/common/types/game/status"
+import {
+  countChoiceResponses,
+  evaluateQuestionAnswer,
+  formatChoiceAnswerSummary,
+  getQuestionType,
+  isSentenceQuestion,
+} from "@razzia/common/utils/questions"
 import type { MinigameAction } from "@razzia/minigames/sdk"
-import { CooldownTimer } from "@razzia/socket/services/game/cooldown-timer"
+import type { CooldownTimer } from "@razzia/socket/services/game/cooldown-timer"
 import {
   MinigameManager,
   type MinigameRoundCompleteInfo,
 } from "@razzia/socket/services/game/minigame-manager"
-import { PlayerManager } from "@razzia/socket/services/game/player-manager"
+import type { PlayerManager } from "@razzia/socket/services/game/player-manager"
 import {
   buildActiveQuestionPayload,
   SprintManager,
   type SprintSubmission,
 } from "@razzia/socket/services/game/sprint-manager"
 import { orderToPoint, timeToPoint } from "@razzia/socket/utils/game"
-import sleep from "@razzia/socket/utils/sleep"
 import { throttle } from "@razzia/socket/utils/throttle"
 import { nanoid } from "nanoid"
 
@@ -136,8 +134,11 @@ export class RoundManager {
   private easyMode = false
   private currentQuestion = 0
   private questionPhase: QuestionPhase = "idle"
+  private questionSeq = 0
+  private pendingDelayTimeout: ReturnType<typeof setTimeout> | null = null
+  private pendingDelayResolve: ((_completed: boolean) => void) | null = null
   private playersAnswers: Answer[] = []
-  private answeredIds = new Set<string>()
+  private readonly answeredIds = new Set<string>()
   private readonly broadcastAnswerCount = throttle(() => {
     this.opts.io
       .to(this.opts.gameId)
@@ -147,7 +148,7 @@ export class RoundManager {
   private leaderboard: Player[] = []
   private tempOldLeaderboard: Player[] | null = null
   private questionsHistory: QuestionResult[] = []
-  private quizStats = new Map<string, QuizPlayerStat>()
+  private readonly quizStats = new Map<string, QuizPlayerStat>()
 
   // Minigame & sprint state
   private minigameOptions: MinigameSessionOptions | null = null
@@ -168,21 +169,21 @@ export class RoundManager {
   } | null = null
   private lastSprintProgress: SprintProgressData | null = null
 
-  // Practice mode state
+  // Practice mode state (all keyed by clientId)
   private shuffleQuestions = false
-  private practiceOrders = new Map<string, number[]>()
-  // Username -> completed count
-  private practiceProgress = new Map<string, number>()
-  // Username -> start timestamp
-  private practiceStartTimes = new Map<string, number>()
-  // Username -> current question error count
-  private practiceErrors = new Map<string, number>()
-  // Username -> history
-  private practiceHistory = new Map<
+  private readonly practiceOrders = new Map<string, number[]>()
+  private readonly practiceProgress = new Map<string, number>()
+  private readonly practiceStartTimes = new Map<string, number>()
+  private readonly practiceErrors = new Map<string, number>()
+  private readonly practiceNames = new Map<string, string>()
+  private readonly practiceHistory = new Map<
     string,
     Array<{ round: number; score: number; time: number }>
   >()
-  private practiceTimeouts = new Set<ReturnType<typeof setTimeout>>()
+  private readonly practiceTimeouts = new Map<
+    string,
+    ReturnType<typeof setTimeout>
+  >()
 
   // Session soft timer state (projector-only)
   private sessionTimerTotalSec: number | null = null
@@ -194,7 +195,7 @@ export class RoundManager {
 
   constructor(opts: RoundManagerOptions) {
     this.opts = opts
-    this.originalQuizz = JSON.parse(JSON.stringify(opts.quizz)) as Quizz
+    this.originalQuizz = structuredClone(opts.quizz)
 
     this.minigameManager = new MinigameManager({
       emitPacketToAll: (packet) => {
@@ -246,12 +247,17 @@ export class RoundManager {
           this.finishGame()
         }
       },
+      onEmptyQuiz: () => {
+        if (this.started) {
+          this.finishGame()
+        }
+      },
     })
   }
 
   updateQuizz(quizz: Quizz): void {
-    this.originalQuizz = JSON.parse(JSON.stringify(quizz)) as Quizz
-    this.opts.quizz = quizz
+    this.originalQuizz = structuredClone(quizz)
+    this.opts.quizz = structuredClone(quizz)
   }
 
   isStarted(): boolean {
@@ -266,10 +272,14 @@ export class RoundManager {
     return this.easyMode
   }
 
-  getReconnectInfo(username?: string) {
-    if (this.mode === "practice" && username) {
+  getMinigameOptions(): MinigameSessionOptions | null {
+    return this.minigameOptions ? structuredClone(this.minigameOptions) : null
+  }
+
+  getReconnectInfo(clientId?: string) {
+    if (this.mode === "practice" && clientId) {
       return {
-        current: (this.practiceProgress.get(username) ?? 0) + 1,
+        current: (this.practiceProgress.get(clientId) ?? 0) + 1,
         total: this.opts.quizz.questions.length,
       }
     }
@@ -353,13 +363,13 @@ export class RoundManager {
     currentQuestion: { current: number; total: number }
   } | null {
     if (this.minigamePhase === "sprint") {
-      return this.sprintManager.getQuestionStatusForPlayer(player)
+      return this.sprintManager.getReconnectStatusForPlayer(player)
     }
 
     if (this.minigamePhase === "intro" && this.lastMinigameIntro) {
       return {
         status: { name: STATUS.MINIGAME_INTRO, data: this.lastMinigameIntro },
-        currentQuestion: this.getReconnectInfo(player.username),
+        currentQuestion: this.getReconnectInfo(player.clientId),
       }
     }
 
@@ -372,7 +382,7 @@ export class RoundManager {
             players: this.minigameManager.getCurrentPlayers(),
           },
         },
-        currentQuestion: this.getReconnectInfo(player.username),
+        currentQuestion: this.getReconnectInfo(player.clientId),
       }
     }
 
@@ -382,7 +392,7 @@ export class RoundManager {
           name: STATUS.MINIGAME_SUMMARY,
           data: this.lastMinigameSummary,
         },
-        currentQuestion: this.getReconnectInfo(player.username),
+        currentQuestion: this.getReconnectInfo(player.clientId),
       }
     }
 
@@ -398,6 +408,8 @@ export class RoundManager {
   }
 
   handlePlayerReconnect(player: Player): void {
+    this.clearPracticeTimeout(player.clientId)
+    this.sprintManager.cancelPendingNextForPlayer(player.clientId)
     this.minigameManager.handlePlayerReconnect(toMinigamePlayer(player))
   }
 
@@ -406,6 +418,8 @@ export class RoundManager {
   }
 
   handlePlayerLeave(player: Player): void {
+    this.clearPracticeTimeout(player.clientId)
+    this.sprintManager.cancelPendingNextForPlayer(player.clientId)
     this.minigameManager.handlePlayerLeave(toMinigamePlayer(player))
   }
 
@@ -459,18 +473,30 @@ export class RoundManager {
       return
     }
 
-    this.opts.cooldown.abort()
-    this.questionPhase = "idle"
-    this.questionsSinceLastMinigame = 0
-    this.usedMinigameMode = true
-
     const fallbackSelection =
       this.minigameOptions?.selection &&
       this.minigameOptions.selection !== "none"
         ? this.minigameOptions.selection
         : "random"
 
-    this.launchMinigame(minigameId ?? fallbackSelection)
+    const selection = minigameId ?? fallbackSelection
+    const pickedId = this.minigameManager.pickNextMinigameId(selection)
+
+    if (!pickedId || !this.minigameManager.resolvePlugin(pickedId)) {
+      return
+    }
+
+    this.broadcastAnswerCount.cancel()
+    this.playersAnswers = []
+    this.answeredIds.clear()
+    this.cancelPendingDelay()
+    this.questionSeq += 1
+    this.opts.cooldown.abort()
+    this.questionPhase = "idle"
+    this.questionsSinceLastMinigame = 0
+    this.usedMinigameMode = true
+
+    this.launchMinigame(pickedId)
   }
 
   sprintSubmit(socket: Socket, submission: SprintSubmission): void {
@@ -511,6 +537,8 @@ export class RoundManager {
 
   reset(): void {
     this.broadcastAnswerCount.cancel()
+    this.cancelPendingDelay()
+    this.questionSeq += 1
     this.started = false
     this.mode = "practice"
     this.easyMode = false
@@ -523,6 +551,7 @@ export class RoundManager {
     this.tempOldLeaderboard = null
     this.questionsHistory = []
     this.quizStats.clear()
+    this.opts.quizz = structuredClone(this.originalQuizz)
 
     this.clearMinigameIntroTimeout()
     this.clearSessionTimer()
@@ -544,12 +573,10 @@ export class RoundManager {
     this.practiceProgress.clear()
     this.practiceStartTimes.clear()
     this.practiceErrors.clear()
+    this.practiceNames.clear()
     this.practiceHistory.clear()
 
-    for (const timeout of this.practiceTimeouts) {
-      clearTimeout(timeout)
-    }
-    this.practiceTimeouts.clear()
+    this.clearAllPracticeTimeouts()
   }
 
   async start(
@@ -572,8 +599,15 @@ export class RoundManager {
     }
 
     // Reset/Prepare quizz for this round from originalQuizz
-    const quizzCopy = JSON.parse(JSON.stringify(this.originalQuizz)) as Quizz
+    const quizzCopy = structuredClone(this.originalQuizz)
     let { questions } = quizzCopy
+
+    if (questions.length === 0) {
+      socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:quizz.noQuestions")
+
+      return
+    }
+
     const isPerPlayerMode =
       mode === "practice" ||
       (options?.minigame?.trigger === "class-sprint" &&
@@ -608,8 +642,18 @@ export class RoundManager {
       }
     }
 
+    if (questions.length === 0) {
+      socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:quizz.noQuestions")
+
+      return
+    }
+
     quizzCopy.questions = questions
     this.opts.quizz = quizzCopy
+
+    this.cancelPendingDelay()
+    this.questionSeq += 1
+    const seq = this.questionSeq
 
     this.started = true
     this.mode = mode
@@ -646,9 +690,9 @@ export class RoundManager {
       subject: this.opts.quizz.subject,
     })
 
-    await sleep(3)
+    const completedIntro = await this.waitSeconds(3)
 
-    if (!this.started) {
+    if (!completedIntro || seq !== this.questionSeq || !this.isStarted()) {
       return
     }
 
@@ -665,7 +709,11 @@ export class RoundManager {
       this.opts.io.to(this.opts.gameId).emit(EVENTS.GAME.START_COOLDOWN)
       await this.opts.cooldown.start(3)
 
-      if (!this.started || this.minigamePhase !== "none") {
+      if (
+        seq !== this.questionSeq ||
+        !this.isStarted() ||
+        this.getMinigamePhase() !== "none"
+      ) {
         return
       }
 
@@ -673,7 +721,7 @@ export class RoundManager {
     }
   }
 
-  // ── Competitive Mode ──────────────────────────────────────────────────────
+  // Competitive Mode
 
   async newQuestion(): Promise<void> {
     if (!this.started) {
@@ -682,9 +730,14 @@ export class RoundManager {
 
     const question = this.opts.quizz.questions[this.currentQuestion]
 
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
     if (!question) {
       return
     }
+
+    this.cancelPendingDelay()
+    this.questionSeq += 1
+    const seq = this.questionSeq
 
     this.playersAnswers = []
     this.answeredIds.clear()
@@ -710,10 +763,17 @@ export class RoundManager {
       cooldown: question.cooldown,
     })
 
-    await sleep(question.cooldown)
+    const completedCooldown = await this.waitSeconds(question.cooldown)
 
-    if (!this.started || this.minigamePhase !== "none") {
-      this.questionPhase = "idle"
+    if (
+      !completedCooldown ||
+      seq !== this.questionSeq ||
+      !this.isStarted() ||
+      this.getMinigamePhase() !== "none"
+    ) {
+      if (seq === this.questionSeq) {
+        this.questionPhase = "idle"
+      }
 
       return
     }
@@ -733,8 +793,14 @@ export class RoundManager {
 
     await this.opts.cooldown.start(question.time)
 
-    if (!this.started || this.minigamePhase !== "none") {
-      this.questionPhase = "idle"
+    if (
+      seq !== this.questionSeq ||
+      !this.isStarted() ||
+      this.getMinigamePhase() !== "none"
+    ) {
+      if (seq === this.questionSeq) {
+        this.questionPhase = "idle"
+      }
 
       return
     }
@@ -747,20 +813,17 @@ export class RoundManager {
     this.broadcastAnswerCount.cancel()
     const currentPlayers = this.opts.players.getAll()
 
-    const oldLeaderboard = (() => {
-      if (this.leaderboard.length === 0) {
-        return currentPlayers.map((p) => ({ ...p }))
-      }
-
-      return this.leaderboard.map((p) => ({ ...p }))
-    })()
+    const oldLeaderboard =
+      this.leaderboard.length === 0
+        ? currentPlayers.map((p) => ({ ...p }))
+        : this.leaderboard.map((p) => ({ ...p }))
 
     let correctCount = 0
     const totalCount = this.playersAnswers.length
     const questionType = getQuestionType(question)
     const isSentence = isSentenceQuestion(question)
 
-    const playerResults = currentPlayers.map((player) => {
+    const evaluatedResults = currentPlayers.map((player) => {
       const playerAnswer = this.playersAnswers.find(
         (a) => a.playerId === player.id,
       )
@@ -789,7 +852,7 @@ export class RoundManager {
       player.streak = isCorrect ? player.streak + 1 : 0
 
       return {
-        ...player,
+        player: { ...player },
         lastCorrect: isCorrect,
         lastPoints: points,
         lastChunks: playerAnswer?.submittedChunks ?? [],
@@ -799,30 +862,33 @@ export class RoundManager {
       }
     })
 
-    const sortedPlayers = [...playerResults].sort((a, b) => b.points - a.points)
+    const sortedResults = [...evaluatedResults].sort(
+      (a, b) => b.player.points - a.player.points,
+    )
+    const sortedPlayers = sortedResults.map((entry) => entry.player)
 
     this.opts.players.replace(sortedPlayers)
 
-    sortedPlayers.forEach((player, index) => {
+    sortedResults.forEach((entry, index) => {
       const rank = index + 1
-      const aheadPlayer = sortedPlayers[index - 1]
+      const aheadPlayer = index > 0 ? sortedResults[index - 1].player : null
 
-      this.opts.send(player.id, STATUS.SHOW_RESULT, {
+      this.opts.send(entry.player.id, STATUS.SHOW_RESULT, {
         questionType,
-        correct: player.lastCorrect,
-        message: player.lastCorrect ? "game:correct" : "game:wrong",
-        points: player.lastPoints,
-        myPoints: player.points,
+        correct: entry.lastCorrect,
+        message: entry.lastCorrect ? "game:correct" : "game:wrong",
+        points: entry.lastPoints,
+        myPoints: entry.player.points,
         rank,
         aheadOfMe: aheadPlayer ? aheadPlayer.username : null,
         ...(isSentence
           ? {
-              submittedChunks: player.lastChunks,
+              submittedChunks: entry.lastChunks,
               correctChunks: question.correctChunks,
             }
           : {
               answers: question.answers,
-              submittedAnswerIds: player.lastAnswerIds,
+              submittedAnswerIds: entry.lastAnswerIds,
               correctAnswerIds: question.solutions,
             }),
       })
@@ -848,14 +914,14 @@ export class RoundManager {
 
     this.questionsHistory.push({
       ...question,
-      playerAnswers: playerResults.map((pr) => ({
-        playerName: pr.username,
+      playerAnswers: evaluatedResults.map((entry) => ({
+        playerName: entry.player.username,
         submittedSentence: isSentence
-          ? pr.lastSubmittedSentence
-          : formatChoiceAnswerSummary(question.answers, pr.rawAnswerIds),
-        answerIds: isSentence ? undefined : pr.rawAnswerIds,
-        correct: pr.lastCorrect,
-        points: pr.lastPoints,
+          ? entry.lastSubmittedSentence
+          : formatChoiceAnswerSummary(question.answers, entry.rawAnswerIds),
+        answerIds: isSentence ? undefined : entry.rawAnswerIds,
+        correct: entry.lastCorrect,
+        points: entry.lastPoints,
       })),
     })
 
@@ -918,6 +984,7 @@ export class RoundManager {
     const player = this.opts.players.findById(socket.id)
     const question = this.opts.quizz.questions[this.currentQuestion]
 
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
     if (!player || !question) {
       return
     }
@@ -937,16 +1004,10 @@ export class RoundManager {
       }
     }
 
-    const points = (() => {
-      if (question.time === NO_TIME_LIMIT) {
-        return orderToPoint(
-          this.playersAnswers.length,
-          this.opts.players.count(),
-        )
-      }
-
-      return timeToPoint(this.startTime, question.time)
-    })()
+    const points =
+      question.time === NO_TIME_LIMIT
+        ? orderToPoint(this.playersAnswers.length, this.opts.players.count())
+        : timeToPoint(this.startTime, question.time)
 
     this.playersAnswers.push({
       playerId: player.id,
@@ -982,7 +1043,7 @@ export class RoundManager {
   }
 
   nextQuestion(socket: Socket): void {
-    if (!this.started) {
+    if (!this.started || this.mode !== "versus") {
       return
     }
 
@@ -995,9 +1056,16 @@ export class RoundManager {
     }
 
     if (
-      this.isMinigameDueAfterQuestion() &&
-      this.opts.quizz.questions[this.currentQuestion + 1]
+      this.questionPhase !== "results" &&
+      this.questionPhase !== "leaderboard"
     ) {
+      return
+    }
+
+    const hasNextQuestion =
+      this.currentQuestion + 1 < this.opts.quizz.questions.length
+
+    if (this.isMinigameDueAfterQuestion() && hasNextQuestion) {
       this.questionsSinceLastMinigame = 0
       this.launchMinigame(this.minigameOptions?.selection ?? "random")
 
@@ -1010,7 +1078,7 @@ export class RoundManager {
       return
     }
 
-    if (!this.opts.quizz.questions[this.currentQuestion + 1]) {
+    if (!hasNextQuestion) {
       return
     }
 
@@ -1030,8 +1098,17 @@ export class RoundManager {
     this.opts.cooldown.abort()
   }
 
-  showLeaderboard(): void {
-    if (!this.started || this.mode !== "versus") {
+  showLeaderboard(socket?: Socket): void {
+    if (
+      !this.started ||
+      this.mode !== "versus" ||
+      this.minigamePhase !== "none" ||
+      this.questionPhase !== "results"
+    ) {
+      return
+    }
+
+    if (socket && socket.id !== this.opts.getManagerId()) {
       return
     }
 
@@ -1058,30 +1135,30 @@ export class RoundManager {
     this.tempOldLeaderboard = null
   }
 
-  // ── Practice Mode ──────────────────────────────────────────────────────────
+  // Practice Mode
 
   private getOrCreatePracticeOrder(
-    username: string,
+    clientId: string,
     forceFresh = false,
   ): number[] {
     const total = this.opts.quizz.questions.length
-    const existing = this.practiceOrders.get(username)
+    const existing = this.practiceOrders.get(clientId)
 
     if (!forceFresh && existing?.length === total) {
       return existing
     }
 
     const order = buildPracticeOrder(total, this.shuffleQuestions)
-    this.practiceOrders.set(username, order)
+    this.practiceOrders.set(clientId, order)
 
     return order
   }
 
   private getPracticeQuestionIndex(
-    username: string,
+    clientId: string,
     step: number,
   ): number | undefined {
-    const order = this.getOrCreatePracticeOrder(username)
+    const order = this.getOrCreatePracticeOrder(clientId)
 
     return order[step]
   }
@@ -1109,13 +1186,14 @@ export class RoundManager {
     const total = this.opts.quizz.questions.length
     const startTime = Date.now()
 
-    // Initialize progress and per-tablet order for all players
+    // Initialize progress and per-tablet order for all players keyed by clientId
     for (const player of players) {
       player.points = 0
-      this.practiceProgress.set(player.username, 0)
-      this.practiceStartTimes.set(player.username, startTime)
-      this.practiceErrors.set(player.username, 0)
-      this.getOrCreatePracticeOrder(player.username, true)
+      this.practiceNames.set(player.clientId, player.username)
+      this.practiceProgress.set(player.clientId, 0)
+      this.practiceStartTimes.set(player.clientId, startTime)
+      this.practiceErrors.set(player.clientId, 0)
+      this.getOrCreatePracticeOrder(player.clientId, true)
     }
 
     const emitPracticeStartState = () => {
@@ -1126,7 +1204,7 @@ export class RoundManager {
 
       // Send BUILD_SENTENCE to each player using their own question order
       for (const player of players) {
-        const firstIndex = this.getPracticeQuestionIndex(player.username, 0)
+        const firstIndex = this.getPracticeQuestionIndex(player.clientId, 0)
         const firstQuestion =
           firstIndex !== undefined
             ? this.opts.quizz.questions[firstIndex]
@@ -1151,7 +1229,7 @@ export class RoundManager {
 
     // Start optional live practice minigame, emitting initial statuses BEFORE onPracticeStart runs
     this.activePracticeMinigameId = null
-    let emittedInitialState = false
+    const stateTracker = { emittedInitial: false }
 
     if (this.minigameOptions?.practiceMinigameId) {
       const started = this.minigameManager.startPractice(
@@ -1159,19 +1237,20 @@ export class RoundManager {
         (info) => {
           this.activePracticeMinigameId = info.minigameId
           emitPracticeStartState()
-          emittedInitialState = true
+          stateTracker.emittedInitial = true
         },
       )
 
       if (!started) {
         this.activePracticeMinigameId = null
-        if (emittedInitialState) {
+
+        if (stateTracker.emittedInitial) {
           emitPracticeStartState()
         }
       }
     }
 
-    if (!emittedInitialState) {
+    if (!stateTracker.emittedInitial) {
       emitPracticeStartState()
     }
   }
@@ -1187,8 +1266,17 @@ export class RoundManager {
       return
     }
 
+    const completed = this.practiceProgress.get(player.clientId) ?? 0
+    const totalQuestions = this.opts.quizz.questions.length
+
+    if (completed < totalQuestions) {
+      return
+    }
+
+    this.clearPracticeTimeout(player.clientId)
+
     if (this.sessionTimeExpired) {
-      const finishedStatus = this.getPracticeNextQuestionStatus(player.username)
+      const finishedStatus = this.getPracticeNextQuestionStatus(player.clientId)
 
       if (finishedStatus.name === STATUS.FINISHED) {
         this.opts.send(socket.id, STATUS.FINISHED, finishedStatus.data)
@@ -1202,21 +1290,22 @@ export class RoundManager {
     // Increment player's round
     player.practiceRound = (player.practiceRound ?? 1) + 1
     player.points = 0
+    this.practiceNames.set(player.clientId, player.username)
 
     // Reset their progress
-    this.practiceProgress.set(player.username, 0)
-    this.practiceStartTimes.set(player.username, Date.now())
-    this.practiceErrors.set(player.username, 0)
+    this.practiceProgress.set(player.clientId, 0)
+    this.practiceStartTimes.set(player.clientId, Date.now())
+    this.practiceErrors.set(player.clientId, 0)
 
     // Send updated player object back to the player
     this.opts.io.to(socket.id).emit(EVENTS.PLAYER.UPDATE, player)
 
     // Re-send the first question using a fresh per-tablet order
-    const order = this.getOrCreatePracticeOrder(player.username, true)
-    const [firstIndex] = order
+    const order = this.getOrCreatePracticeOrder(player.clientId, true)
+    const firstIndex = order.at(0)
     const firstQuestion =
       firstIndex !== undefined
-        ? this.opts.quizz.questions[firstIndex]
+        ? this.opts.quizz.questions.at(firstIndex)
         : undefined
 
     if (firstIndex !== undefined && firstQuestion) {
@@ -1240,17 +1329,18 @@ export class RoundManager {
   }
 
   private recordPracticeRound(player: Player): number | undefined {
-    const startTime = this.practiceStartTimes.get(player.username)
+    this.practiceNames.set(player.clientId, player.username)
+    const startTime = this.practiceStartTimes.get(player.clientId)
     const practiceTime = startTime
       ? Math.max(0, Math.round((Date.now() - startTime) / 1000))
       : undefined
 
     const roundNum = player.practiceRound ?? 1
-    let history = this.practiceHistory.get(player.username)
+    let history = this.practiceHistory.get(player.clientId)
 
     if (!history) {
       history = []
-      this.practiceHistory.set(player.username, history)
+      this.practiceHistory.set(player.clientId, history)
     }
 
     const existing = history.find((h) => h.round === roundNum)
@@ -1268,19 +1358,45 @@ export class RoundManager {
     return practiceTime
   }
 
+  private clearPracticeTimeout(clientId: string): void {
+    const existing = this.practiceTimeouts.get(clientId)
+
+    if (existing !== undefined) {
+      clearTimeout(existing)
+      this.practiceTimeouts.delete(clientId)
+    }
+  }
+
+  private clearAllPracticeTimeouts(): void {
+    for (const timeout of this.practiceTimeouts.values()) {
+      clearTimeout(timeout)
+    }
+
+    this.practiceTimeouts.clear()
+  }
+
   private schedulePracticeNextQuestion(
     player: Player,
     newCompleted: number,
   ): void {
+    const { clientId } = player
+    this.clearPracticeTimeout(clientId)
+
     const timeout = setTimeout(() => {
-      this.practiceTimeouts.delete(timeout)
+      this.practiceTimeouts.delete(clientId)
 
       if (!this.started || this.mode !== "practice") {
         return
       }
 
+      const livePlayer = this.opts.players.findByClientId(clientId)
+
+      if (!livePlayer) {
+        return
+      }
+
       const nextQuestionIndex = this.getPracticeQuestionIndex(
-        player.username,
+        clientId,
         newCompleted,
       )
       const nextQuestion =
@@ -1289,13 +1405,13 @@ export class RoundManager {
           : undefined
 
       if (nextQuestionIndex !== undefined && nextQuestion) {
-        this.opts.io.to(player.id).emit(EVENTS.GAME.UPDATE_QUESTION, {
+        this.opts.io.to(livePlayer.id).emit(EVENTS.GAME.UPDATE_QUESTION, {
           current: newCompleted + 1,
           total: this.opts.quizz.questions.length,
         })
 
         this.opts.send(
-          player.id,
+          livePlayer.id,
           STATUS.BUILD_SENTENCE,
           this.buildPracticeQuestionPayload(
             nextQuestion,
@@ -1305,9 +1421,9 @@ export class RoundManager {
         )
       } else {
         // Player finished all questions
-        const practiceTime = this.recordPracticeRound(player)
+        const practiceTime = this.recordPracticeRound(livePlayer)
 
-        this.opts.send(player.id, STATUS.FINISHED, {
+        this.opts.send(livePlayer.id, STATUS.FINISHED, {
           subject: this.opts.quizz.subject,
           top: [],
           rank: 0,
@@ -1321,7 +1437,8 @@ export class RoundManager {
 
       this.emitPracticeProgress()
     }, 2500)
-    this.practiceTimeouts.add(timeout)
+
+    this.practiceTimeouts.set(clientId, timeout)
   }
 
   practiceSubmit(
@@ -1338,38 +1455,41 @@ export class RoundManager {
       return
     }
 
+    if (this.practiceTimeouts.has(player.clientId)) {
+      return
+    }
+
     const { questionIndex } = submission
     const question = this.opts.quizz.questions[questionIndex]
 
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
     if (!question) {
       return
     }
 
-    const evaluation = evaluateQuestionAnswer(question, submission)
-    const isCorrect = evaluation.correct
-    const isSentence = isSentenceQuestion(question)
-    const currentCompleted = this.practiceProgress.get(player.username) ?? 0
+    const currentCompleted = this.practiceProgress.get(player.clientId) ?? 0
     const expectedQuestionIndex = this.getPracticeQuestionIndex(
-      player.username,
+      player.clientId,
       currentCompleted,
     )
 
-    // Ignore stale submissions for already-answered choice questions (prevents double-tap skip)
-    if (!isSentence && questionIndex !== expectedQuestionIndex) {
+    if (questionIndex !== expectedQuestionIndex) {
       return
     }
 
-    const advances =
-      !isSentence || (isCorrect && questionIndex === expectedQuestionIndex)
+    this.practiceNames.set(player.clientId, player.username)
+
+    const evaluation = evaluateQuestionAnswer(question, submission)
+    const isCorrect = evaluation.correct
+    const isSentence = isSentenceQuestion(question)
+
+    const advances = !isSentence || isCorrect
     const nextCompleted = advances ? currentCompleted + 1 : currentCompleted
     const totalQuestions = this.opts.quizz.questions.length
     const practiceRound = player.practiceRound ?? 1
     const roundCompleted = advances && nextCompleted >= totalQuestions
 
-    if (
-      this.minigameManager.getMode() === "practice" &&
-      ((isCorrect && questionIndex === expectedQuestionIndex) || !isCorrect)
-    ) {
+    if (this.minigameManager.getMode() === "practice") {
       this.minigameManager.handlePracticeAnswer({
         player: toMinigamePlayer(player),
         correct: isCorrect,
@@ -1385,14 +1505,14 @@ export class RoundManager {
     if (!isSentence) {
       // Choice questions never allow retry in Practice mode: record result and advance
       const newCompleted = currentCompleted + 1
-      this.practiceProgress.set(player.username, newCompleted)
+      this.practiceProgress.set(player.clientId, newCompleted)
 
       const points = isCorrect
         ? Math.round(1000 * evaluation.scoreMultiplier)
         : 0
       player.points += points
       this.recordQuizStat(player, isCorrect, points)
-      this.practiceErrors.set(player.username, 0)
+      this.practiceErrors.set(player.clientId, 0)
 
       if (newCompleted >= totalQuestions) {
         this.recordPracticeRound(player)
@@ -1417,16 +1537,16 @@ export class RoundManager {
       return
     }
 
-    // Sentence questions: advance only if correct and this is their current question
-    if (isCorrect && questionIndex === expectedQuestionIndex) {
+    // Sentence questions: advance only if correct
+    if (isCorrect) {
       const newCompleted = currentCompleted + 1
-      this.practiceProgress.set(player.username, newCompleted)
+      this.practiceProgress.set(player.clientId, newCompleted)
 
-      const errors = this.practiceErrors.get(player.username) ?? 0
+      const errors = this.practiceErrors.get(player.clientId) ?? 0
       const points = Math.max(200, 1000 - errors * 200)
       player.points += points
       this.recordQuizStat(player, true, points)
-      this.practiceErrors.set(player.username, 0)
+      this.practiceErrors.set(player.clientId, 0)
 
       if (newCompleted >= totalQuestions) {
         this.recordPracticeRound(player)
@@ -1447,9 +1567,9 @@ export class RoundManager {
 
       this.emitPracticeProgress()
       this.schedulePracticeNextQuestion(player, newCompleted)
-    } else if (!isCorrect) {
-      const errors = this.practiceErrors.get(player.username) ?? 0
-      this.practiceErrors.set(player.username, errors + 1)
+    } else {
+      const errors = this.practiceErrors.get(player.clientId) ?? 0
+      this.practiceErrors.set(player.clientId, errors + 1)
       this.recordQuizStat(player, false, 0)
       // Emit a lightweight signal — no state transition, player stays on BUILD_SENTENCE to retry
       this.opts.io.to(socket.id).emit(EVENTS.GAME.PRACTICE_WRONG)
@@ -1472,19 +1592,20 @@ export class RoundManager {
       }
 
       player.points = 0
-      this.practiceProgress.set(player.username, 0)
-      this.practiceStartTimes.set(player.username, Date.now())
-      this.practiceErrors.set(player.username, 0)
+      this.practiceNames.set(player.clientId, player.username)
+      this.practiceProgress.set(player.clientId, 0)
+      this.practiceStartTimes.set(player.clientId, Date.now())
+      this.practiceErrors.set(player.clientId, 0)
 
       if (this.minigameManager.getMode() === "practice") {
         this.minigameManager.handlePlayerJoin(toMinigamePlayer(player))
       }
 
-      const order = this.getOrCreatePracticeOrder(player.username, true)
-      const [firstIndex] = order
+      const order = this.getOrCreatePracticeOrder(player.clientId, true)
+      const firstIndex = order.at(0)
       const firstQuestion =
         firstIndex !== undefined
-          ? this.opts.quizz.questions[firstIndex]
+          ? this.opts.quizz.questions.at(firstIndex)
           : undefined
 
       if (firstIndex !== undefined && firstQuestion) {
@@ -1528,6 +1649,17 @@ export class RoundManager {
         total: this.opts.quizz.questions.length,
       })
 
+      if (
+        this.questionPhase === "results" ||
+        this.questionPhase === "leaderboard"
+      ) {
+        this.opts.send(socket.id, STATUS.WAIT, {
+          text: "game:waitingForAnswers",
+        })
+
+        return
+      }
+
       if (lastBroadcastStatus) {
         // Broadcast the last state directly to the new player to sync them
         this.opts.send(
@@ -1554,10 +1686,6 @@ export class RoundManager {
       return
     }
 
-    if (this.mode !== "versus") {
-      return
-    }
-
     this.broadcastAnswerCount.cancel()
     this.finishGame()
   }
@@ -1567,16 +1695,15 @@ export class RoundManager {
       return
     }
 
+    this.cancelPendingDelay()
+    this.questionSeq += 1
     this.started = false
     this.questionPhase = "idle"
     this.opts.cooldown.abort()
     this.clearSessionTimer()
     this.emitSessionTimer()
 
-    for (const timeout of this.practiceTimeouts) {
-      clearTimeout(timeout)
-    }
-    this.practiceTimeouts.clear()
+    this.clearAllPracticeTimeouts()
 
     if (this.minigameManager.getMode() === "practice") {
       this.minigameManager.stopPractice()
@@ -1586,18 +1713,19 @@ export class RoundManager {
     const playerTimes = new Map<string, number>()
 
     for (const player of players) {
-      const completed = this.practiceProgress.get(player.username) ?? 0
+      const completed = this.practiceProgress.get(player.clientId) ?? 0
       const roundNum = player.practiceRound ?? 1
       const existingRun = this.practiceHistory
-        .get(player.username)
+        .get(player.clientId)
         ?.find((entry) => entry.round === roundNum)
 
       if (existingRun) {
-        playerTimes.set(player.username, existingRun.time)
+        playerTimes.set(player.clientId, existingRun.time)
       } else if (completed >= 1) {
         const recordedTime = this.recordPracticeRound(player)
+
         if (recordedTime !== undefined) {
-          playerTimes.set(player.username, recordedTime)
+          playerTimes.set(player.clientId, recordedTime)
         }
       }
     }
@@ -1616,7 +1744,7 @@ export class RoundManager {
 
     const rankedPlayers = players
       .map((player) => {
-        const history = this.practiceHistory.get(player.username) ?? []
+        const history = this.practiceHistory.get(player.clientId) ?? []
         const bestScore = history.reduce(
           (max, run) => Math.max(max, run.score),
           player.points,
@@ -1650,7 +1778,7 @@ export class RoundManager {
     })
 
     for (const player of players) {
-      const practiceTime = playerTimes.get(player.username)
+      const practiceTime = playerTimes.get(player.clientId)
       this.opts.send(player.id, STATUS.FINISHED, {
         subject: this.opts.quizz.subject,
         top,
@@ -1738,6 +1866,8 @@ export class RoundManager {
       return
     }
 
+    this.cancelPendingDelay()
+    this.questionSeq += 1
     this.started = false
     this.questionPhase = "idle"
     this.opts.cooldown.abort()
@@ -1879,6 +2009,8 @@ export class RoundManager {
       return
     }
 
+    this.cancelPendingDelay()
+    this.questionSeq += 1
     this.clearMinigameIntroTimeout()
     this.questionPhase = "idle"
     this.phaseSeq += 1
@@ -1961,7 +2093,6 @@ export class RoundManager {
 
   private advanceAfterMinigame(): void {
     this.clearMinigameIntroTimeout()
-    this.questionPhase = "idle"
     this.phaseSeq += 1
     this.minigamePhase = "none"
     this.lastMinigameIntro = null
@@ -1989,12 +2120,41 @@ export class RoundManager {
       return
     }
 
-    if (this.opts.quizz.questions[this.currentQuestion + 1]) {
+    if (this.currentQuestion + 1 < this.opts.quizz.questions.length) {
       this.currentQuestion += 1
       void this.newQuestion()
     } else {
       this.finishGame()
     }
+  }
+
+  private waitSeconds(seconds: number): Promise<boolean> {
+    this.cancelPendingDelay()
+
+    if (!Number.isFinite(seconds) || seconds <= 0) {
+      return Promise.resolve(true)
+    }
+
+    return new Promise<boolean>((resolve) => {
+      this.pendingDelayResolve = resolve
+      this.pendingDelayTimeout = setTimeout(() => {
+        this.pendingDelayTimeout = null
+        const finish = this.pendingDelayResolve
+        this.pendingDelayResolve = null
+        finish?.(true)
+      }, seconds * 1000)
+    })
+  }
+
+  private cancelPendingDelay(): void {
+    if (this.pendingDelayTimeout !== null) {
+      clearTimeout(this.pendingDelayTimeout)
+      this.pendingDelayTimeout = null
+    }
+
+    const resolve = this.pendingDelayResolve
+    this.pendingDelayResolve = null
+    resolve?.(false)
   }
 
   private clearMinigameIntroTimeout(): void {
@@ -2063,10 +2223,10 @@ export class RoundManager {
     const totalQuestions = this.opts.quizz.questions.length
 
     for (const player of this.opts.players.getAll()) {
-      const completed = this.practiceProgress.get(player.username) ?? 0
+      const completed = this.practiceProgress.get(player.clientId) ?? 0
       const roundNum = player.practiceRound ?? 1
       const finishedRun = this.practiceHistory
-        .get(player.username)
+        .get(player.clientId)
         ?.find((entry) => entry.round === roundNum)
 
       if (completed >= totalQuestions && finishedRun) {
@@ -2104,7 +2264,7 @@ export class RoundManager {
     const students: PracticeProgress[] = players.map((player) => ({
       playerId: player.id,
       username: player.username,
-      completed: this.practiceProgress.get(player.username) ?? 0,
+      completed: this.practiceProgress.get(player.clientId) ?? 0,
       total,
       practiceRound: player.practiceRound ?? 1,
       connected: player.connected,
@@ -2129,7 +2289,11 @@ export class RoundManager {
   getPracticeResults(): PracticeRoundResult[] {
     const roundsMap = new Map<number, PracticePlayerRoundResult[]>()
 
-    for (const [username, runs] of this.practiceHistory.entries()) {
+    for (const [clientId, runs] of this.practiceHistory.entries()) {
+      const livePlayer = this.opts.players.findByClientId(clientId)
+      const playerName =
+        livePlayer?.username ?? this.practiceNames.get(clientId) ?? clientId
+
       for (const run of runs) {
         let roundResults = roundsMap.get(run.round)
 
@@ -2139,7 +2303,7 @@ export class RoundManager {
         }
 
         roundResults.push({
-          playerName: username,
+          playerName,
           score: run.score,
           time: run.time,
         })
@@ -2160,7 +2324,7 @@ export class RoundManager {
     return this.opts.quizz.subject
   }
 
-  getPracticeNextQuestionStatus(username: string):
+  getPracticeNextQuestionStatus(clientId: string):
     | {
         name: typeof STATUS.BUILD_SENTENCE
         data: StatusDataMap[typeof STATUS.BUILD_SENTENCE]
@@ -2169,8 +2333,10 @@ export class RoundManager {
         name: typeof STATUS.FINISHED
         data: StatusDataMap[typeof STATUS.FINISHED]
       } {
-    const completed = this.practiceProgress.get(username) ?? 0
-    const nextQuestionIndex = this.getPracticeQuestionIndex(username, completed)
+    this.clearPracticeTimeout(clientId)
+
+    const completed = this.practiceProgress.get(clientId) ?? 0
+    const nextQuestionIndex = this.getPracticeQuestionIndex(clientId, completed)
     const nextQuestion =
       nextQuestionIndex !== undefined
         ? this.opts.quizz.questions[nextQuestionIndex]
@@ -2188,33 +2354,8 @@ export class RoundManager {
     }
 
     // Completed all questions
-    const startTime = this.practiceStartTimes.get(username)
-    const practiceTime = startTime
-      ? Math.round((Date.now() - startTime) / 1000)
-      : undefined
-
-    // Record in history if not already present
-    const player = this.opts.players
-      .getAll()
-      .find((p) => p.username === username)
-
-    if (player) {
-      const roundNum = player.practiceRound ?? 1
-      let history = this.practiceHistory.get(username)
-
-      if (!history) {
-        history = []
-        this.practiceHistory.set(username, history)
-      }
-
-      if (!history.some((h) => h.round === roundNum)) {
-        history.push({
-          round: roundNum,
-          score: player.points,
-          time: practiceTime ?? 0,
-        })
-      }
-    }
+    const player = this.opts.players.findByClientId(clientId)
+    const practiceTime = player ? this.recordPracticeRound(player) : undefined
 
     return {
       name: STATUS.FINISHED,

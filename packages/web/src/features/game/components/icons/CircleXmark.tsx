@@ -5,11 +5,10 @@ interface Props {
 const CircleXmark = ({ className }: Props) => (
   <svg
     fill="#ef4444"
-    width="800px"
-    height="800px"
     viewBox="0 0 56.00 56.00"
     xmlns="http://www.w3.org/2000/svg"
     stroke="#ef4444"
+    aria-hidden="true"
     className={className}
   >
     <g strokeWidth="0" transform="translate(12.4,12.4), scale(0.6)">
