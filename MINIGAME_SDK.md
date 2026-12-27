@@ -258,7 +258,10 @@ export interface MinigameClientPlugin {
 
 - Always return the unsubscribe functions returned by `onEvent(...)` from your `useEffect` cleanup.
 - `HostView` is designed for the classroom projector (wide layout, readable from the back row).
-- `PlayerView` is designed primarily for **tablets in landscape orientation** (wide 4:3 touch layout, big thumb-friendly tap targets, minimal scrolling, while scaling gracefully on phones).
+- `PlayerView` is designed primarily for **tablets in landscape orientation** (wide 4:3 touch layout, minimal scrolling, scaling gracefully on phones). Follow the three rules in **Section 4.8**:
+  - **Full-screen edge-to-edge:** Fill 100% of the viewport (`flex h-full min-h-0 w-full flex-1`) with an opaque background or canvas — never wrap `PlayerView` in a centered card (`mx-auto`, `max-w-*`, outer `rounded-*`, outer `border`, or outer margin) that lets the Razzmatazz background show through.
+  - **Canonical touch-anywhere thumbstick:** Any game needing directional drag/steering **must** use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` so every game looks and feels identical (touch & drag work anywhere on screen, while the visual thumbstick stays parked at the bottom-center and never jumps to where the player touches).
+  - **Tap-anywhere action surface:** Any single-action tap/click/hold game must bind input across the entire screen rather than drawing a dedicated single-purpose click button (only use buttons when they serve distinct purposes like multiple choices, lanes, or secondary actions).
 - `PracticeHostView` is optional — omit it if `supportsPractice: false`, or provide it for live Practice Mode widgets.
 - The host app wraps `HostView`, `PlayerView`, and `PracticeHostView` in a React `ErrorBoundary`, so a runtime crash in your plugin will not take down the quiz.
 
@@ -628,14 +631,14 @@ const PlayerView = ({
   const myPick = snapshot?.picksByClient[me.clientId]
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4 rounded-2xl bg-slate-900 p-6 text-center text-white">
+    <div className="flex h-full min-h-0 w-full flex-1 flex-col justify-between bg-slate-900 p-6 text-center text-white select-none">
       <div className="flex items-center justify-between text-sm text-white/70">
         <span>{me.username}</span>
         <span className="tabular-nums">
           {Math.ceil(timeLeft ?? snapshot?.timeLeft ?? 0)}s
         </span>
       </div>
-      <div className="grid gap-3">
+      <div className="mx-auto grid w-full max-w-2xl grid-cols-3 gap-4">
         {CHEST_LABELS.map((label, idx) => {
           const selected = myPick === idx
 
@@ -645,7 +648,7 @@ const PlayerView = ({
               type="button"
               disabled={myPick !== undefined}
               onClick={() => sendAction("pick", { chest: idx })}
-              className={`rounded-xl px-4 py-5 text-lg font-bold transition ${
+              className={`rounded-xl px-4 py-8 text-lg font-bold transition ${
                 selected
                   ? "bg-amber-400 text-slate-950"
                   : "bg-white/10 hover:bg-white/20 disabled:opacity-40"
@@ -656,6 +659,9 @@ const PlayerView = ({
           )
         })}
       </div>
+      <p className="text-sm font-semibold text-white/60">
+        {myPick === undefined ? "Choose one chest" : "Choice locked in"}
+      </p>
     </div>
   )
 }
@@ -905,10 +911,12 @@ export const cometDodgeServerPlugin: MinigameServerPlugin<CometSession> = {
 
 ```tsx
 import { useEffect, useRef } from "react"
-import type {
-  MinigameClientPlugin,
-  MinigameHostViewProps,
-  MinigamePlayerViewProps,
+import {
+  type MinigameClientPlugin,
+  type MinigameHostViewProps,
+  type MinigamePlayerViewProps,
+  useVirtualThumbstick,
+  VirtualThumbstickOverlay,
 } from "../../sdk/client-types"
 import { cometDodgeManifest } from "./manifest"
 
@@ -1018,36 +1026,59 @@ const PlayerView = ({
   me,
   timeLeft,
   sendAction,
-}: MinigamePlayerViewProps) => (
-  <div className="mx-auto flex w-full max-w-md flex-col gap-6 rounded-2xl bg-slate-900 p-6 text-center text-white">
-    <div className="flex items-center justify-between text-sm text-white/70">
-      <span>{me.username}</span>
-      <span className="tabular-nums">{Math.ceil(timeLeft ?? 0)}s</span>
+}: MinigamePlayerViewProps) => {
+  const arenaRef = useRef<HTMLDivElement | null>(null)
+  const lastDirRef = useRef<-1 | 0 | 1>(0)
+
+  const { visual, hasMoved, handlers } = useVirtualThumbstick({
+    containerRef: arenaRef,
+    axis: "horizontal",
+    onMove: ({ dx }) => {
+      let dir: -1 | 0 | 1 = 0
+
+      if (dx < -0.2) {
+        dir = -1
+      } else if (dx > 0.2) {
+        dir = 1
+      }
+
+      if (lastDirRef.current !== dir) {
+        lastDirRef.current = dir
+        sendAction("move", { dir })
+      }
+    },
+  })
+
+  return (
+    <div
+      ref={arenaRef}
+      role="application"
+      aria-label="Comet Dodge steering area"
+      onPointerDown={handlers.onPointerDown}
+      onPointerMove={handlers.onPointerMove}
+      onPointerUp={handlers.onPointerUp}
+      onPointerCancel={handlers.onPointerCancel}
+      style={{
+        touchAction: "none",
+        overscrollBehavior: "none",
+        WebkitUserSelect: "none",
+        WebkitTouchCallout: "none",
+      }}
+      className="relative flex h-full min-h-0 w-full flex-1 cursor-grab touch-none flex-col justify-between overflow-hidden overscroll-none bg-slate-950 p-6 text-center text-white select-none active:cursor-grabbing"
+    >
+      <div className="pointer-events-none flex items-center justify-between text-sm text-white/70">
+        <span>{me.username}</span>
+        <span className="tabular-nums">{Math.ceil(timeLeft ?? 0)}s</span>
+      </div>
+
+      <VirtualThumbstickOverlay
+        visual={visual}
+        hasMoved={hasMoved}
+        hint="Drag anywhere left or right"
+      />
     </div>
-    <div className="grid grid-cols-2 gap-4">
-      <button
-        type="button"
-        onPointerDown={() => sendAction("move", { dir: -1 })}
-        onPointerUp={() => sendAction("move", { dir: 0 })}
-        onPointerCancel={() => sendAction("move", { dir: 0 })}
-        onPointerLeave={() => sendAction("move", { dir: 0 })}
-        className="h-44 touch-none rounded-2xl bg-sky-500 text-3xl font-extrabold text-slate-950 active:bg-sky-400"
-      >
-        ◀ LEFT
-      </button>
-      <button
-        type="button"
-        onPointerDown={() => sendAction("move", { dir: 1 })}
-        onPointerUp={() => sendAction("move", { dir: 0 })}
-        onPointerCancel={() => sendAction("move", { dir: 0 })}
-        onPointerLeave={() => sendAction("move", { dir: 0 })}
-        className="h-44 touch-none rounded-2xl bg-sky-500 text-3xl font-extrabold text-slate-950 active:bg-sky-400"
-      >
-        RIGHT ▶
-      </button>
-    </div>
-  </div>
-)
+  )
+}
 
 export const cometDodgeClientPlugin: MinigameClientPlugin = {
   manifest: cometDodgeManifest,
@@ -1306,18 +1337,35 @@ const PlayerView = ({ me, sendAction, onEvent }: MinigamePlayerViewProps) => {
   const isSun = myTeam === "Sun Team"
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-6 rounded-2xl bg-slate-900 p-6 text-white">
-      <p className="text-sm tracking-wider text-white/70 uppercase">{myTeam}</p>
-      <button
-        type="button"
-        onClick={() => sendAction("pull")}
-        className={`h-48 w-48 rounded-full text-3xl font-extrabold text-slate-950 shadow-xl active:scale-95 ${
-          isSun ? "bg-amber-400" : "bg-sky-400"
-        }`}
-      >
-        PULL!
-      </button>
-      <p className="text-lg font-semibold tabular-nums">Your pulls: {myPulls}</p>
+    <div
+      role="button"
+      tabIndex={0}
+      onPointerDown={() => sendAction("pull")}
+      onKeyDown={(event) => {
+        if (event.repeat) {
+          return
+        }
+
+        if (event.code === "Space" || event.key === "Enter") {
+          event.preventDefault()
+          sendAction("pull")
+        }
+      }}
+      style={{ touchAction: "none", overscrollBehavior: "none" }}
+      className={`flex h-full min-h-0 w-full flex-1 cursor-pointer touch-none flex-col items-center justify-between overflow-hidden overscroll-none p-6 text-center select-none active:brightness-110 ${
+        isSun ? "bg-amber-500 text-slate-950" : "bg-sky-500 text-slate-950"
+      }`}
+    >
+      <p className="pointer-events-none text-sm font-bold tracking-wider uppercase opacity-80">
+        {myTeam}
+      </p>
+      <div className="pointer-events-none space-y-2">
+        <p className="text-5xl font-black tracking-wide">PULL!</p>
+        <p className="text-base font-bold opacity-80">Tap anywhere on screen</p>
+      </div>
+      <p className="pointer-events-none text-lg font-bold tabular-nums">
+        Your pulls: {myPulls}
+      </p>
     </div>
   )
 }
@@ -1569,6 +1617,50 @@ Do **not** use Unicode emojis anywhere in Razzmatazz mini-games. Aim for **visua
 
 ---
 
+## 4.8 Player Screen Layout & Touch Controls
+
+`GameWrapper` and `MinigamePlayer` already hand `PlayerView` the entire `h-dvh w-full` viewport with no top or bottom chrome, and the Sandbox tablet preview frames `PlayerView` edge-to-edge in a `4:3` landscape screen. Follow these three rules on every `PlayerView`:
+
+1. **Full-Screen Edge-to-Edge `PlayerView` (No Boxed Cards):**
+   - Root container MUST fill 100% of the available screen with an opaque background or canvas:
+     ```tsx
+     className="flex h-full min-h-0 w-full flex-1 overflow-hidden overscroll-none select-none ..."
+     ```
+   - **Never** wrap the root of `PlayerView` in a centered card (`mx-auto`, `max-w-*`, outer `rounded-*`, outer `border`, outer `shadow-*`, or outer margin) that leaves a gap or lets the Razzmatazz background peek through around the edges or corners.
+   - Internal HUD pills, counters, and inner choice grids can still use rounded/bordered styling inside the full-bleed root.
+
+2. **Canonical Touch-Anywhere Thumbstick (Shared SDK Component):**
+   - Whenever a game uses a virtual thumbstick or directional drag control (movement, steering, aiming), **always** import `useVirtualThumbstick` and `VirtualThumbstickOverlay` from `../../sdk/client-types` (never from `server.ts`). This guarantees every game shares the exact same visual style and feel (matching Floor Is Lava).
+   - **Touch & drag anywhere, parked at bottom-center:** Pressing anywhere on the play surface anchors an invisible drag origin (with leash pull for quick reversals) and steers smoothly in any direction (`axis: "both" | "horizontal" | "vertical"`), while the visual thumbstick stays **fixed at the bottom-center** and tilts/morphs to show direction — it **never** jumps or appears where the player touches.
+   - **Never** hand-roll a custom thumbstick graphic or lock movement to a small corner joystick box. Secondary overlay buttons automatically avoid hijacking drags when inside `<button>` elements (and calling `event.stopPropagation()` on `onPointerDown` keeps them isolated).
+   ```tsx
+   const arenaRef = useRef<HTMLDivElement | null>(null)
+   const { visual, hasMoved, handlers } = useVirtualThumbstick({
+     containerRef: arenaRef,
+     enabled: canControl,
+     axis: "both", // Or "horizontal" / "vertical"
+     onMove: ({ dx, dy }) => sendAction("move", { dx, dy }),
+   })
+
+   return (
+     <div
+       ref={arenaRef}
+       {...handlers}
+       style={{ touchAction: "none", overscrollBehavior: "none" }}
+       className="relative flex h-full min-h-0 w-full flex-1 touch-none overflow-hidden overscroll-none select-none"
+     >
+       {/* Game canvas / world */}
+       <VirtualThumbstickOverlay visual={visual} hasMoved={hasMoved} />
+     </div>
+   )
+   ```
+
+3. **Tap-Anywhere Screen Action (No Redundant Single-Action Click Buttons):**
+   - Whenever a game's core input is a single tap/click or press-and-hold action (drop, jump, flap, pull, tap, fire), **do not** place a dedicated button on screen just for clicking unless buttons serve a real distinct purpose (such as multiple choices, separate lanes/ingredients, or distinct secondary actions).
+   - Instead, bind `onPointerDown` (and `onPointerUp`/`onPointerCancel` for hold mechanics) directly to the entire full-screen play surface, plus a `Space`/`Enter` keyboard fallback for desktop and Sandbox testing. Show clean visual feedback or a brief prompt (see `packages/minigames/src/games/sky-high-stackers/client.tsx` and `_template/client.tsx`).
+
+---
+
 ## 5. Guardrails (Avoid Broken Builds)
 
 Keep these rules front and center whenever you or an AI writes a mini-game:
@@ -1600,6 +1692,8 @@ Keep these rules front and center whenever you or an AI writes a mini-game:
    Never read or request quiz scores, streaks, or response speed to give gameplay advantages inside a Versus mini-game.
 9. **No emojis — use Nano Banana artwork (or `lucide-react` for UI chrome).**
    Default props/icons next to avatars to Razzmatazz's chunky `#1E293B`-outlined cartoon style, while allowing each game its own cohesive world theme as long as avatars stand out cleanly with no photorealistic/noisy clutter behind them (Section 4.7). Generate with the `image-generator` subagent and store clean PNGs under `packages/web/public/images/<game-id>/`.
+10. **Full-screen `PlayerView` & touch-anywhere controls.**
+    Make `PlayerView` fill the viewport edge-to-edge (`h-full min-h-0 w-full flex-1`, no outer `max-w-*`, `rounded-*`, `border`, or gap showing the background). For directional/thumbstick games, use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` (touch & drag anywhere on screen; visual thumbstick stays parked at the bottom-center and never jumps to where the player touches). For single-action tap/hold games, make the whole screen the tap target instead of drawing a redundant click button (Section 4.8).
 
 ---
 
@@ -1661,5 +1755,6 @@ Rules & Constraints:
 7. Enforce equal footing: quiz scores/streaks must NEVER affect gameplay stats or boosts.
 8. Key persistent state by player.clientId, validate/clamp unknown action.payload values on the server, always end the round via timer or win condition, and implement onPlayerReconnect + onHostReconnect.
 9. Follow strict TS flags (verbatimModuleSyntax, erasableSyntaxOnly, noUnusedLocals, noUnusedParameters) and .oxlintrc.json (max-params: 3, no semicolons, double quotes, no any, no !, no ++, capitalized comments on lines above).
-10. When finished, run: pnpm lint && pnpm test && pnpm build — and report any errors fixed.
+10. Make PlayerView full-screen edge-to-edge (h-full min-h-0 w-full flex-1 with opaque bg/canvas, NO outer max-w-*, rounded-*, border, or background peek-through). If movement uses a thumbstick/drag, import and use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` so every game looks and feels identical (touch & drag anywhere on screen, visual thumbstick stays parked at the bottom-center and never jumps to where the player touches). If input is a single tap/click/hold action, bind it to the entire screen instead of adding a redundant single-purpose button (only use buttons when they serve distinct purposes like choices, lanes, or secondary actions).
+11. When finished, run: pnpm lint && pnpm test && pnpm build — and report any errors fixed.
 ````

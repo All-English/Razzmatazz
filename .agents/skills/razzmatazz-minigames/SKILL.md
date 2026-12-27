@@ -24,7 +24,7 @@ Before writing any code:
 1. Read `MINIGAME_SDK.md`:
    - Sections 1–3 (overview, folder layout, SDK types & lifecycle)
    - The matching starter in Section 4 (choice/tap, 20 Hz Canvas arcade, team/co-op, or Practice widget)
-   - Sections 4.5–4.7 (`drawAvatar`, projector-only music & SFX, and Nano Banana artwork / no-emoji rule)
+   - Sections 4.5–4.8 (`drawAvatar`, projector-only music & SFX, Nano Banana artwork / no-emoji rule, and full-screen `PlayerView` & touch-anywhere controls)
    - Section 5 (build & runtime guardrails)
 2. Inspect `packages/minigames/src/games/_template/` (`manifest.ts`, `server.ts`, `client.tsx`) for exact repo conventions.
 
@@ -65,9 +65,27 @@ Before writing any code:
   - `HostView`: designed for a classroom projector (high contrast, large HUD,
     readable from the back of the room).
   - `PlayerView`: designed primarily for **tablets in landscape orientation**
-    (4:3 / wide touch layout, big thumb-friendly controls near the
-    edges/corners, scroll-safe / `touch-action` friendly, minimal text, while
-    remaining responsive on phones).
+    (4:3 / wide touch layout, minimal text, scroll-safe / `touch-action`
+    friendly, while remaining responsive on phones). Enforce all three rules
+    from Section 4.8 of `MINIGAME_SDK.md`:
+    - **Full-screen edge-to-edge:** fill `h-full min-h-0 w-full flex-1` with
+      an opaque background/canvas — NEVER wrap the root in a centered
+      `max-w-*` card, outer `rounded-*`, outer `border`, or margin that lets
+      the Razzmatazz background peek through.
+    - **Canonical touch-anywhere thumbstick:** if a game needs a virtual
+      thumbstick / directional drag, **always** import `useVirtualThumbstick`
+      and `VirtualThumbstickOverlay` from `../../sdk/client-types` (never
+      hand-roll a custom stick). Touch & drag work anywhere on the play
+      surface, while the visual thumbstick stays **parked at the
+      bottom-center** and never jumps to where the player touches — identical
+      across all games. Keep `event.stopPropagation()` on secondary overlay
+      buttons so they do not hijack movement.
+    - **Tap-anywhere instead of single-purpose buttons:** if a game only needs
+      a single tap/click/hold action, bind `onPointerDown` across the entire
+      play surface (with `Space`/`Enter` desktop fallback) rather than drawing
+      a dedicated click button — only use visible buttons when they serve a
+      real distinct purpose (multiple choices, lanes, ingredients, or
+      secondary actions).
 - **Host-owned soft session timer:** The lobby handles overall session time
   limits (`Unlimited / 3m / 5m / 7m / 10m`) for both Versus and Practice modes
   and wraps up after the active round ends. Only manage your game's per-round
@@ -115,8 +133,9 @@ Before writing any code:
 ## Step 4: Hard Technical Guardrails
 
 - **Strict Node vs. Browser split:** NEVER import React, `.tsx`,
-  `client-registry.ts`, or `avatar-canvas.ts` from `server.ts` or
-  `server-registry.ts`. `@razzia/socket` bundles with esbuild for Node.
+  `client-registry.ts`, `avatar-canvas.ts`, or `thumbstick.tsx` from
+  `server.ts` or `server-registry.ts`. `@razzia/socket` bundles with esbuild
+  for Node.
 - **Managed timers only:** NEVER call raw `setInterval` or `setTimeout` inside
   `server.ts`. Always use `ctx.startLoop`, `ctx.setTimer`, and `ctx.setTimeout`
   so timers clean up cleanly on end, skip, or sandbox reset.

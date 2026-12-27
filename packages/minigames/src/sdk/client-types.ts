@@ -36,3 +36,13 @@ export {
   type AvatarOutfit,
   type DrawAvatarOptions,
 } from "./avatar-canvas"
+
+export {
+  useVirtualThumbstick,
+  VirtualThumbstickOverlay,
+  type ThumbstickAxis,
+  type ThumbstickVector,
+  type ThumbstickVisual,
+  type UseVirtualThumbstickOptions,
+  type VirtualThumbstickOverlayProps,
+} from "./thumbstick"

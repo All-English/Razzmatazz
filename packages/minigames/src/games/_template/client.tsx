@@ -148,41 +148,60 @@ const PlayerView = ({
   const myTotalTaps = snapshot?.totalTapsByClient[me.clientId] ?? 0
   const displayTime = timeLeft ?? snapshot?.timeLeft ?? 0
   const isAmber = myTeam === TEAM_AMBER
-  const accentClass = isAmber
-    ? "bg-amber-500 hover:bg-amber-400 active:bg-amber-600 text-slate-950"
-    : "bg-teal-500 hover:bg-teal-400 active:bg-teal-600 text-slate-950"
+  const surfaceClass = isAmber
+    ? "bg-amber-950 active:bg-amber-900"
+    : "bg-teal-950 active:bg-teal-900"
+  const badgeClass = isAmber ? "text-amber-300" : "text-teal-300"
+
+  const handleTap = () => {
+    sendAction("tap", { amount: 1 })
+  }
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-5 rounded-2xl border border-white/10 bg-slate-900/90 p-6 text-center text-white shadow-xl">
-      <div className="flex w-full items-center justify-between text-sm text-white/70">
+    <div
+      role="button"
+      tabIndex={0}
+      onPointerDown={handleTap}
+      onKeyDown={(event) => {
+        if (event.repeat) {
+          return
+        }
+
+        if (event.code === "Space" || event.key === "Enter") {
+          event.preventDefault()
+          handleTap()
+        }
+      }}
+      style={{
+        touchAction: "none",
+        overscrollBehavior: "none",
+        WebkitUserSelect: "none",
+        WebkitTouchCallout: "none",
+      }}
+      className={`flex h-full min-h-0 w-full flex-1 cursor-pointer touch-none flex-col items-center justify-between overflow-hidden overscroll-none p-6 text-center text-white transition-colors select-none ${surfaceClass}`}
+    >
+      <div className="pointer-events-none flex w-full items-center justify-between text-sm font-semibold text-white/75">
         <span>Round {roundNumber}</span>
-        <span className="font-semibold tabular-nums">
-          {Math.ceil(displayTime)}s
-        </span>
+        <span className="tabular-nums">{Math.ceil(displayTime)}s</span>
       </div>
 
-      <div>
-        <p className="text-xs tracking-wider text-white/60 uppercase">
+      <div className="pointer-events-none space-y-3">
+        <p className={`text-xs font-bold tracking-wider uppercase ${badgeClass}`}>
           {myTeam}
         </p>
-        <h2 className="mt-1 text-2xl font-bold">{me.username}</h2>
+        <h2 className="text-3xl font-extrabold">{me.username}</h2>
+        <p className={`text-4xl font-black tracking-wide uppercase ${badgeClass}`}>
+          Tap anywhere!
+        </p>
       </div>
 
-      <button
-        type="button"
-        onClick={() => sendAction("tap", { amount: 1 })}
-        className={`h-44 w-44 cursor-pointer rounded-full text-2xl font-extrabold shadow-lg transition-transform active:scale-95 ${accentClass}`}
-      >
-        TAP!
-      </button>
-
-      <div className="grid w-full grid-cols-2 gap-3 text-center">
-        <div className="rounded-xl bg-white/5 p-3">
-          <p className="text-xs text-white/60">This Round</p>
+      <div className="pointer-events-none grid w-full max-w-md grid-cols-2 gap-3 text-center">
+        <div className="rounded-xl bg-white/10 p-3">
+          <p className="text-xs text-white/70">This Round</p>
           <p className="text-2xl font-bold tabular-nums">{myRoundTaps}</p>
         </div>
-        <div className="rounded-xl bg-white/5 p-3">
-          <p className="text-xs text-white/60">Total</p>
+        <div className="rounded-xl bg-white/10 p-3">
+          <p className="text-xs text-white/70">Total</p>
           <p className="text-2xl font-bold tabular-nums">{myTotalTaps}</p>
         </div>
       </div>
