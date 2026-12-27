@@ -6,6 +6,7 @@ import type {
 } from "@razzia/common/types/game"
 import type { SandboxState } from "@razzia/common/types/game/socket"
 import MinigameSettingsPanel from "@razzia/web/features/game/components/MinigameSettingsPanel"
+import { resolveJoinOrigin } from "@razzia/web/lib/join-url"
 import clsx from "clsx"
 import {
   CheckCircle2,
@@ -100,12 +101,11 @@ export const SandboxToolbar = ({
     }
   }, [settingsOpen])
 
-  const origin = typeof window === "undefined" ? "" : window.location.origin
-  const isLocalhost =
-    typeof window !== "undefined" &&
-    (window.location.hostname === "localhost" ||
-      window.location.hostname === "127.0.0.1" ||
-      window.location.hostname === "[::1]")
+  const { joinOrigin: origin, isLocalhost } = resolveJoinOrigin({
+    windowOrigin: typeof window === "undefined" ? "" : window.location.origin,
+    publicJoinUrl: state?.publicJoinUrl,
+    lanIp: state?.lanIp,
+  })
   const inviteCode = state?.inviteCode ?? ""
   const joinUrl = inviteCode ? `${origin}?pin=${inviteCode}` : origin
   const phase = state?.phase ?? "idle"

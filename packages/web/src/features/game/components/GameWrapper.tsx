@@ -34,6 +34,7 @@ import { useManagerStore } from "@razzia/web/features/game/stores/manager"
 import { useQuestionStore } from "@razzia/web/features/game/stores/question"
 import { MANAGER_SKIP_BTN } from "@razzia/web/features/game/utils/constants"
 import { useOnClickOutside } from "@razzia/web/hooks/useOnClickOutside"
+import { resolveJoinOrigin } from "@razzia/web/lib/join-url"
 import clsx from "clsx"
 import {
   type PropsWithChildren,
@@ -127,7 +128,13 @@ const GameWrapper = ({
     sessionTimer,
     locked,
     autoAdvance,
+    joinUrlInfo,
   } = useManagerStore()
+  const { joinOrigin } = resolveJoinOrigin({
+    windowOrigin: typeof window === "undefined" ? "" : window.location.origin,
+    publicJoinUrl: joinUrlInfo.publicJoinUrl,
+    lanIp: joinUrlInfo.lanIp,
+  })
   const mode = useGameModeStore((state) => state.mode)
   const { questionStates, setQuestionStates } = useQuestionStore()
   const { t } = useTranslation()
@@ -622,7 +629,7 @@ const GameWrapper = ({
                           >
                             <QRCodeSVG
                               className="h-full w-full"
-                              value={`${typeof window !== "undefined" ? window.location.origin : ""}?pin=${inviteCode}`}
+                              value={`${joinOrigin}?pin=${inviteCode}`}
                             />
                             <div className="absolute inset-0 flex items-center justify-center rounded-md bg-black/45 opacity-0 transition-opacity group-hover:opacity-100">
                               <Maximize2 className="size-4 text-white" />
@@ -652,7 +659,7 @@ const GameWrapper = ({
                             </button>
                             <QRCodeSVG
                               className="size-64 md:size-80 lg:size-[400px]"
-                              value={`${typeof window !== "undefined" ? window.location.origin : ""}?pin=${inviteCode}`}
+                              value={`${joinOrigin}?pin=${inviteCode}`}
                             />
                           </RadixAlertDialog.Content>
                         </RadixAlertDialog.Portal>

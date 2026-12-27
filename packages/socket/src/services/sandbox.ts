@@ -38,6 +38,7 @@ import {
   allocateInviteCode,
   registerInviteCodeChecker,
 } from "@razzia/socket/services/invite-codes"
+import { getServerJoinUrlInfo } from "@razzia/socket/utils/join-url"
 import { nanoid } from "nanoid"
 import { v7 as uuid } from "uuid"
 
@@ -279,6 +280,7 @@ const toSandboxState = (session: SandboxSessionInternal): SandboxState => {
     practiceCount: session.practiceCount,
     gameSettings: { ...session.gameSettings },
     eventLog: [...session.eventLog],
+    ...getServerJoinUrlInfo(),
   }
 }
 

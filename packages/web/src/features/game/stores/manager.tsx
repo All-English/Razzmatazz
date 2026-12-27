@@ -1,5 +1,6 @@
 import type {
   AutoAdvanceState,
+  JoinUrlInfo,
   LobbyPollState,
   Player,
   SessionTimerState,
@@ -27,6 +28,7 @@ interface ManagerStore<T> {
   locked: boolean
   autoAdvance: AutoAdvanceState
   teamConfig: TeamConfig
+  joinUrlInfo: JoinUrlInfo
 
   setConfig: (_config: ManagerConfig) => void
   setActiveQuizzId: (_id: string | null) => void
@@ -40,6 +42,7 @@ interface ManagerStore<T> {
   setLocked: (_locked: boolean) => void
   setAutoAdvance: (_state: AutoAdvanceState) => void
   setTeamConfig: (_config: TeamConfig) => void
+  setJoinUrlInfo: (_info: JoinUrlInfo) => void
 
   resetGame: () => void
   reset: () => void
@@ -56,6 +59,7 @@ const initialGameState = {
   locked: false,
   autoAdvance: { enabled: false, remainingMs: null },
   teamConfig: { ...DEFAULT_TEAM_CONFIG },
+  joinUrlInfo: {},
 }
 
 const initialState = {
@@ -81,6 +85,7 @@ export const useManagerStore = create<ManagerStore<StatusDataMap>>((set) => ({
   setLocked: (locked) => set({ locked }),
   setAutoAdvance: (autoAdvance) => set({ autoAdvance }),
   setTeamConfig: (teamConfig) => set({ teamConfig }),
+  setJoinUrlInfo: (joinUrlInfo) => set({ joinUrlInfo }),
 
   resetGame: () => set(initialGameState),
   reset: () => set(initialState),

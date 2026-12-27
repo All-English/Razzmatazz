@@ -11,6 +11,8 @@ services:
     environment:
       - MANAGER_PASSWORD=${MANAGER_PASSWORD:?Set MANAGER_PASSWORD in .env}
     # - APP_DOMAIN=https://razzmatazz.example.com
+    # - PUBLIC_JOIN_URL=http://192.168.1.50:3050
+    # - LAN_IP=192.168.1.50
     # - PUID=1000
     # - PGID=1000
 

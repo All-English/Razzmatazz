@@ -72,6 +72,7 @@ import KickConfirmDialog from "@razzia/web/components/AlertDialog"
 import LobbyPollModal from "@razzia/web/features/game/components/LobbyPollModal"
 import LobbyPollResultsCard from "@razzia/web/features/game/components/LobbyPollResultsCard"
 import MinigameSettingsPanel from "@razzia/web/features/game/components/MinigameSettingsPanel"
+import { resolveJoinOrigin } from "@razzia/web/lib/join-url"
 
 interface Props {
   data: ManagerStatusDataMap["SHOW_ROOM"]
@@ -117,7 +118,14 @@ const copyTextToClipboard = async (text: string): Promise<boolean> => {
 }
 
 const Room = ({
-  data: { text, inviteCode, locked: initialLocked, canReverseRace },
+  data: {
+    text,
+    inviteCode,
+    locked: initialLocked,
+    canReverseRace,
+    publicJoinUrl,
+    lanIp,
+  },
 }: Props) => {
   const isReverseAllowed = Boolean(canReverseRace)
   const {
@@ -129,14 +137,14 @@ const Room = ({
     locked,
     setLocked,
     teamConfig,
+    joinUrlInfo,
   } = useManagerStore()
   const { socket } = useSocket()
-  const webUrl = window.location.origin
-  const isLocalhost =
-    typeof window !== "undefined" &&
-    (window.location.hostname === "localhost" ||
-      window.location.hostname === "127.0.0.1" ||
-      window.location.hostname === "[::1]")
+  const { joinOrigin: webUrl, isLocalhost } = resolveJoinOrigin({
+    windowOrigin: typeof window === "undefined" ? "" : window.location.origin,
+    publicJoinUrl: publicJoinUrl ?? joinUrlInfo.publicJoinUrl,
+    lanIp: lanIp ?? joinUrlInfo.lanIp,
+  })
   const [livePlayers, setLivePlayers] = useState<{
     base: Player[]
     value: Player[]

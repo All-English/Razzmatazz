@@ -55,6 +55,8 @@ export interface SandboxState {
   practiceCount?: number
   gameSettings?: MinigameSettingsValues
   eventLog?: SandboxEventLogEntry[]
+  publicJoinUrl?: string
+  lanIp?: string
 }
 
 export interface Message<K extends keyof StatusDataMap = keyof StatusDataMap> {
@@ -152,6 +154,8 @@ export interface ServerToClientEvents {
     minigameOptions?: MinigameSessionOptions | null
     raceOptions?: RaceOptions | null
     canReverseRace?: boolean
+    publicJoinUrl?: string
+    lanIp?: string
     locked?: boolean
     autoAdvance?: AutoAdvanceState
     teamConfig?: TeamConfig

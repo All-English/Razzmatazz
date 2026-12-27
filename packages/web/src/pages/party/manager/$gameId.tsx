@@ -47,6 +47,7 @@ const ManagerGamePage = () => {
     setLocked,
     setAutoAdvance,
     setTeamConfig,
+    setJoinUrlInfo,
   } = useManagerStore()
   const { setQuestionStates } = useQuestionStore()
   const { setMode, setMinigameOptions, setRaceOptions } = useGameModeStore()
@@ -63,6 +64,24 @@ const ManagerGamePage = () => {
       if (name === STATUS.SHOW_ROOM) {
         if ("locked" in data && typeof data.locked === "boolean") {
           setLocked(data.locked)
+        }
+
+        const roomPublicJoinUrl =
+          "publicJoinUrl" in data && typeof data.publicJoinUrl === "string"
+            ? data.publicJoinUrl
+            : undefined
+        const roomLanIp =
+          "lanIp" in data && typeof data.lanIp === "string"
+            ? data.lanIp
+            : undefined
+
+        if (roomPublicJoinUrl !== undefined || roomLanIp !== undefined) {
+          setJoinUrlInfo({
+            ...(roomPublicJoinUrl !== undefined
+              ? { publicJoinUrl: roomPublicJoinUrl }
+              : {}),
+            ...(roomLanIp !== undefined ? { lanIp: roomLanIp } : {}),
+          })
         }
       }
 
@@ -146,8 +165,34 @@ const ManagerGamePage = () => {
       minigameOptions,
       raceOptions,
       canReverseRace,
+      publicJoinUrl,
+      lanIp,
     }) => {
       let nextStatusData = reconnectStatus.data
+
+      let resolvedPublicJoinUrl: string | undefined = undefined
+
+      if (typeof publicJoinUrl === "string") {
+        resolvedPublicJoinUrl = publicJoinUrl
+      } else if (
+        reconnectStatus.name === STATUS.SHOW_ROOM &&
+        "publicJoinUrl" in reconnectStatus.data &&
+        typeof reconnectStatus.data.publicJoinUrl === "string"
+      ) {
+        resolvedPublicJoinUrl = reconnectStatus.data.publicJoinUrl
+      }
+
+      let resolvedLanIp: string | undefined = undefined
+
+      if (typeof lanIp === "string") {
+        resolvedLanIp = lanIp
+      } else if (
+        reconnectStatus.name === STATUS.SHOW_ROOM &&
+        "lanIp" in reconnectStatus.data &&
+        typeof reconnectStatus.data.lanIp === "string"
+      ) {
+        resolvedLanIp = reconnectStatus.data.lanIp
+      }
 
       if (
         reconnectStatus.name === STATUS.SHOW_ROOM &&
@@ -178,6 +223,12 @@ const ManagerGamePage = () => {
       setLobbyPoll(lobbyPoll ?? null)
       setAutoAdvance(autoAdvance ?? { enabled: false, remainingMs: null })
       setTeamConfig(teamConfig ?? { ...DEFAULT_TEAM_CONFIG })
+      setJoinUrlInfo({
+        ...(resolvedPublicJoinUrl !== undefined
+          ? { publicJoinUrl: resolvedPublicJoinUrl }
+          : {}),
+        ...(resolvedLanIp !== undefined ? { lanIp: resolvedLanIp } : {}),
+      })
 
       let reconnectLocked = false
 

@@ -148,6 +148,8 @@ interface ManagerExtraStatus {
     inviteCode?: string
     locked?: boolean
     canReverseRace?: boolean
+    publicJoinUrl?: string
+    lanIp?: string
   }
   SHOW_RESPONSES: {
     questionType?: QuestionType

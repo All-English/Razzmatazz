@@ -43,6 +43,7 @@ import {
 import type { SprintSubmission } from "@razzia/socket/services/game/sprint-manager"
 import { allocateInviteCode } from "@razzia/socket/services/invite-codes"
 import Registry from "@razzia/socket/services/registry"
+import { getServerJoinUrlInfo } from "@razzia/socket/utils/join-url"
 import { v7 as uuid } from "uuid"
 
 const registry = Registry.getInstance()
@@ -569,6 +570,7 @@ class Game {
   reconnectManager(socket: Socket) {
     this.clearManagerLobbyTimeout()
 
+    const joinUrlInfo = getServerJoinUrlInfo()
     const hostStatus =
       this.round.getHostReconnectStatus() ??
       this.managerStatus ??
@@ -583,6 +585,7 @@ class Game {
               canReverseRace: canReverseRaceQuestions(
                 this.originalQuizz.questions,
               ),
+              ...joinUrlInfo,
             },
           }
         : {
@@ -605,6 +608,7 @@ class Game {
           minigameOptions: this.round.getMinigameOptions(),
           raceOptions: this.round.getRaceOptions(),
           canReverseRace: canReverseRaceQuestions(this.originalQuizz.questions),
+          ...joinUrlInfo,
           locked: this._locked,
           autoAdvance: this.round.getAutoAdvanceState(),
           teamConfig: this.teamConfig,
@@ -639,6 +643,7 @@ class Game {
       minigameOptions: this.round.getMinigameOptions(),
       raceOptions: this.round.getRaceOptions(),
       canReverseRace: canReverseRaceQuestions(this.originalQuizz.questions),
+      ...joinUrlInfo,
       locked: this._locked,
       autoAdvance: this.round.getAutoAdvanceState(),
       teamConfig: this.teamConfig,
@@ -958,6 +963,7 @@ class Game {
       inviteCode: this.inviteCode,
       locked: this._locked,
       canReverseRace: canReverseRaceQuestions(quizz.questions),
+      ...getServerJoinUrlInfo(),
     })
   }
 
@@ -1139,6 +1145,7 @@ class Game {
 
     const players = this.playerManager.getAll()
     const canReverseRace = canReverseRaceQuestions(this.originalQuizz.questions)
+    const joinUrlInfo = getServerJoinUrlInfo()
     const roomStatus = {
       name: STATUS.SHOW_ROOM,
       data: {
@@ -1146,6 +1153,7 @@ class Game {
         inviteCode: this.inviteCode,
         locked: this._locked,
         canReverseRace,
+        ...joinUrlInfo,
       },
     } as const
 
@@ -1164,6 +1172,7 @@ class Game {
       inviteCode: this.inviteCode,
       locked: this._locked,
       canReverseRace,
+      ...joinUrlInfo,
     })
     this.io.to(this._manager.id).emit(EVENTS.GAME.SESSION_TIMER, null)
     this.io.to(this.gameId).emit(EVENTS.GAME.LOBBY_POLL, null)
@@ -1180,6 +1189,7 @@ class Game {
       minigameOptions: null,
       raceOptions: null,
       canReverseRace,
+      ...joinUrlInfo,
       locked: this._locked,
       teamConfig: this.teamConfig,
     })

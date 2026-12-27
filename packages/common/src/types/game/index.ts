@@ -413,3 +413,8 @@ export interface LobbyPollState {
   totalPlayers: number
   myVoteOptionId?: string | null
 }
+
+export interface JoinUrlInfo {
+  publicJoinUrl?: string
+  lanIp?: string
+}
