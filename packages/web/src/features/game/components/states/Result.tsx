@@ -121,25 +121,70 @@ const Result = ({
       </h2>
 
       {/* Sentence Builder Feedback */}
-      {!isChoice && submittedChunks.length > 0 && (
+      {!isChoice && correct && submittedChunks.length > 0 && (
         <div className="mt-8 mb-4 flex max-w-3xl flex-wrap justify-center gap-2 px-4">
-          {submittedChunks.map((chunk, i) => {
-            const isWrong = chunk !== correctChunks[i]
-
-            return (
-              <div
-                key={i}
-                className={clsx(
-                  "rounded-xl border-b-4 border-black/20 px-5 py-3 text-xl font-bold text-white shadow-xl transition-all",
-                  isWrong ? "bg-red-500" : "bg-emerald-500",
-                )}
-              >
-                {chunk}
-              </div>
-            )
-          })}
+          {submittedChunks.map((chunk, i) => (
+            <div
+              key={i}
+              className="rounded-xl border-b-4 border-black/20 bg-emerald-500 px-5 py-3 text-xl font-bold text-white shadow-xl transition-all"
+            >
+              {chunk}
+            </div>
+          ))}
         </div>
       )}
+
+      {!isChoice &&
+        !correct &&
+        (submittedChunks.length > 0 || correctChunks.length > 0) && (
+          <div className="mt-6 mb-4 flex w-full max-w-2xl flex-col gap-4 rounded-2xl border border-white/15 bg-black/35 p-4 shadow-xl backdrop-blur-md sm:p-5">
+            {submittedChunks.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-black tracking-widest text-white/60 uppercase">
+                  {t("game:yourAnswer", "Your answer")}
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {submittedChunks.map((chunk, i) => {
+                    const isWrong = chunk !== correctChunks[i]
+
+                    return (
+                      <div
+                        key={i}
+                        className={clsx(
+                          "rounded-xl border-b-4 border-black/20 px-3.5 py-2 text-base font-bold text-white shadow-lg transition-all sm:text-lg",
+                          isWrong ? "bg-rose-500" : "bg-emerald-500",
+                        )}
+                      >
+                        {chunk}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {correctChunks.length > 0 && (
+              <div
+                className={clsx(
+                  "flex flex-col gap-2",
+                  submittedChunks.length > 0 && "border-t border-white/10 pt-3",
+                )}
+              >
+                <span className="text-xs font-black tracking-widest text-emerald-300/90 uppercase">
+                  {t("game:correctAnswer", "Correct answer")}
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <div className="inline-flex max-w-full items-center gap-2 rounded-xl border-b-4 border-black/20 bg-emerald-500/90 px-3.5 py-2 text-base font-bold text-white shadow-lg ring-2 ring-emerald-300/70 sm:text-lg">
+                    <span className="min-w-0 break-words">
+                      {correctChunks.join(" ")}
+                    </span>
+                    <Check className="size-4 shrink-0 stroke-[3.5]" />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
       {/* Choice Question Feedback */}
       {isChoice && (sortedSubmitted.length > 0 || sortedCorrect.length > 0) && (
