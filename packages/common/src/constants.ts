@@ -15,6 +15,7 @@ export const EVENTS = {
     SESSION_TIMER: "game:sessionTimer",
     LOBBY_POLL: "game:lobbyPoll",
     ROOM_LOCK_CHANGED: "game:roomLockChanged",
+    AUTO_ADVANCE: "game:autoAdvance",
   },
   PLAYER: {
     SUCCESS_RECONNECT: "player:successReconnect",
@@ -68,6 +69,7 @@ export const EVENTS = {
     START_POLL: "manager:startPoll",
     CLOSE_POLL: "manager:closePoll",
     SET_ROOM_LOCK: "manager:setRoomLock",
+    SET_AUTO_ADVANCE: "manager:setAutoAdvance",
   },
   QUIZZ: {
     GET: "quizz:get",

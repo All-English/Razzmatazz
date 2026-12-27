@@ -36,7 +36,9 @@
     "finalRound": "마지막 라운드",
     "roomLocked": "잠김",
     "roomOpen": "열림",
-    "timesUp": "시간 종료"
+    "timesUp": "시간 종료",
+    "autoAdvance": "자동",
+    "autoAdvanceToggle": "자동 넘김 전환"
   },
   "joinInstruction": "게임 참여 링크:",
   "leaderboard": "리더보드",
@@ -116,6 +118,7 @@
   "launchMinigameNow": "지금 미니게임 시작",
   "lobby": {
     "applyWinner": "1위 선택 적용",
+    "autoAdvance": "자동 라운드 넘김",
     "audioVolumeLabel": "오디오 볼륨",
     "autoPlaceholder": "자동",
     "changeQuizDescription": "라이브러리에서 이 로비에 불러올 퀴즈를 선택하세요.",

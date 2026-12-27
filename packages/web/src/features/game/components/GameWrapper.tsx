@@ -1,5 +1,8 @@
 import { EVENTS } from "@razzia/common/constants"
-import type { SessionTimerState } from "@razzia/common/types/game"
+import type {
+  AutoAdvanceState,
+  SessionTimerState,
+} from "@razzia/common/types/game"
 import { type Status, STATUS } from "@razzia/common/types/game/status"
 import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import background from "@razzia/web/assets/background.png"
@@ -7,6 +10,7 @@ import Button from "@razzia/web/components/Button"
 import {
   ChevronDown,
   Clock,
+  FastForward,
   Flag,
   Lock,
   LockOpen,
@@ -24,6 +28,7 @@ import {
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
 import { useAudioStore } from "@razzia/web/features/game/stores/audio"
+import { useGameModeStore } from "@razzia/web/features/game/stores/gameMode"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
 import { useQuestionStore } from "@razzia/web/features/game/stores/question"
@@ -121,7 +126,9 @@ const GameWrapper = ({
     status,
     sessionTimer,
     locked,
+    autoAdvance,
   } = useManagerStore()
+  const mode = useGameModeStore((state) => state.mode)
   const { questionStates, setQuestionStates } = useQuestionStore()
   const { t } = useTranslation()
   const [statusUi, setStatusUi] = useState<{
@@ -179,6 +186,10 @@ const GameWrapper = ({
     source: SessionTimerState
     sec: number
   } | null>(null)
+  const [autoAdvanceTick, setAutoAdvanceTick] = useState<{
+    source: AutoAdvanceState
+    sec: number
+  } | null>(null)
 
   useOnClickOutside({
     ref: volumeContainerRef,
@@ -230,6 +241,33 @@ const GameWrapper = ({
     }
 
     return Math.max(0, Math.ceil(sessionTimer.remainingMs / 1000))
+  })()
+
+  useEffect(() => {
+    if (!manager || !autoAdvance.enabled || autoAdvance.remainingMs === null) {
+      return
+    }
+
+    const anchorEndsAt = Date.now() + autoAdvance.remainingMs
+    const interval = setInterval(() => {
+      const nextSec = Math.max(0, Math.ceil((anchorEndsAt - Date.now()) / 1000))
+
+      setAutoAdvanceTick({ source: autoAdvance, sec: nextSec })
+    }, 250)
+
+    return () => clearInterval(interval)
+  }, [manager, autoAdvance])
+
+  const autoAdvanceSec = (() => {
+    if (!manager || !autoAdvance.enabled || autoAdvance.remainingMs === null) {
+      return null
+    }
+
+    if (autoAdvanceTick?.source === autoAdvance) {
+      return autoAdvanceTick.sec
+    }
+
+    return Math.max(0, Math.ceil(autoAdvance.remainingMs / 1000))
   })()
 
   const { volume, muted, setVolume, toggleMute, syncHowler } = useAudioStore()
@@ -446,6 +484,17 @@ const GameWrapper = ({
     })
   }
 
+  const handleToggleAutoAdvance = () => {
+    if (!gameId) {
+      return
+    }
+
+    socket.emit(EVENTS.MANAGER.SET_AUTO_ADVANCE, {
+      gameId,
+      enabled: !autoAdvance.enabled,
+    })
+  }
+
   const handleNext = () => {
     updateStatusUi({ isDisabled: true })
     onNext?.()
@@ -458,6 +507,24 @@ const GameWrapper = ({
   } else if (next) {
     buttonText = t(next)
   }
+
+  const isAutoAdvancePhase =
+    statusName === STATUS.SHOW_RESPONSES ||
+    statusName === STATUS.SHOW_LEADERBOARD ||
+    statusName === STATUS.MINIGAME_SUMMARY
+
+  if (autoAdvanceSec !== null && next && isAutoAdvancePhase) {
+    buttonText = `${buttonText} (${autoAdvanceSec}s)`
+  }
+
+  const showAutoAdvanceToggle = Boolean(
+    manager &&
+    gameId &&
+    mode === "versus" &&
+    statusName !== STATUS.SHOW_ROOM &&
+    statusName !== STATUS.FINISHED &&
+    statusName !== STATUS.PRACTICE_PROGRESS,
+  )
 
   const showSessionTimer = Boolean(
     manager &&
@@ -780,6 +847,33 @@ const GameWrapper = ({
                         </div>
                       )}
                     </div>
+                  )}
+
+                  {showAutoAdvanceToggle && (
+                    <button
+                      type="button"
+                      onClick={handleToggleAutoAdvance}
+                      aria-pressed={autoAdvance.enabled}
+                      title={t(
+                        "game:hud.autoAdvanceToggle",
+                        "Toggle auto-advance",
+                      )}
+                      aria-label={t(
+                        "game:hud.autoAdvanceToggle",
+                        "Toggle auto-advance",
+                      )}
+                      className={clsx(
+                        "flex h-11 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-sm font-bold shadow-md backdrop-blur-md transition-all active:scale-95",
+                        autoAdvance.enabled
+                          ? "border-emerald-300/60 bg-emerald-500/90 text-slate-950 hover:bg-emerald-400"
+                          : "border-white/20 bg-slate-900/80 text-white/90 hover:bg-slate-900/95",
+                      )}
+                    >
+                      <FastForward className="size-4 shrink-0" />
+                      <span className="hidden sm:inline">
+                        {t("game:hud.autoAdvance", "Auto")}
+                      </span>
+                    </button>
                   )}
 
                   {manager && next && (

@@ -7,6 +7,7 @@ import {
 import type {
   Answer,
   AnswerSubmission,
+  AutoAdvanceState,
   GameMode,
   GameResult,
   MinigamePlayer,
@@ -88,6 +89,9 @@ type QuestionPhase =
   "idle" | "showing" | "answering" | "results" | "leaderboard"
 
 const MINIGAME_INTRO_SEC = 3
+const AUTO_ADVANCE_RESULTS_SEC = 5
+const AUTO_ADVANCE_LEADERBOARD_SEC = 5
+const AUTO_ADVANCE_MINIGAME_SUMMARY_SEC = 6
 
 const buildPracticeOrder = (count: number, shuffle: boolean): number[] => {
   const indices = Array.from({ length: count }, (_, idx) => idx)
@@ -122,6 +126,7 @@ export interface RoundStartOptions {
   endIndex?: number
   easyMode?: boolean
   timeLimitSec?: number
+  autoAdvance?: boolean
   minigame?: MinigameSessionOptions
 }
 
@@ -190,6 +195,12 @@ export class RoundManager {
   private sessionEndsAt: number | null = null
   private sessionTimeExpired = false
   private sessionTimerTimeout: ReturnType<typeof setTimeout> | null = null
+
+  // Hands-free auto-advance state (Versus mode only)
+  private autoAdvanceEnabled = false
+  private autoAdvanceEndsAt: number | null = null
+  private autoAdvanceTimeout: ReturnType<typeof setTimeout> | null = null
+  private autoAdvanceSeq = 0
 
   private originalQuizz: Quizz
 
@@ -312,6 +323,29 @@ export class RoundManager {
     }
   }
 
+  getAutoAdvanceState(): AutoAdvanceState {
+    return {
+      enabled: this.autoAdvanceEnabled,
+      remainingMs:
+        this.autoAdvanceEndsAt !== null
+          ? Math.max(0, this.autoAdvanceEndsAt - Date.now())
+          : null,
+    }
+  }
+
+  setAutoAdvance(enabled: boolean): void {
+    this.autoAdvanceEnabled = enabled
+
+    if (!enabled) {
+      this.clearAutoAdvanceTimer()
+
+      return
+    }
+
+    this.emitAutoAdvance()
+    this.scheduleAutoAdvanceForCurrentPhase()
+  }
+
   isMinigameActiveOrPractice(): boolean {
     return this.minigameManager.isActive()
   }
@@ -428,6 +462,8 @@ export class RoundManager {
       return
     }
 
+    this.clearAutoAdvanceTimer()
+
     if (this.minigamePhase === "intro") {
       this.clearMinigameIntroTimeout()
       this.phaseSeq += 1
@@ -457,6 +493,7 @@ export class RoundManager {
       return
     }
 
+    this.clearAutoAdvanceTimer()
     this.advanceAfterMinigame()
   }
 
@@ -490,6 +527,7 @@ export class RoundManager {
     this.playersAnswers = []
     this.answeredIds.clear()
     this.cancelPendingDelay()
+    this.clearAutoAdvanceTimer()
     this.questionSeq += 1
     this.opts.cooldown.abort()
     this.questionPhase = "idle"
@@ -555,6 +593,8 @@ export class RoundManager {
 
     this.clearMinigameIntroTimeout()
     this.clearSessionTimer()
+    this.autoAdvanceEnabled = false
+    this.clearAutoAdvanceTimer()
     this.phaseSeq += 1
     this.sprintManager.reset()
     this.minigameManager.resetSession()
@@ -658,6 +698,9 @@ export class RoundManager {
     this.started = true
     this.mode = mode
     this.easyMode = options?.easyMode ?? false
+    this.autoAdvanceEnabled =
+      mode === "versus" && Boolean(options?.autoAdvance)
+    this.clearAutoAdvanceTimer()
     this.minigameOptions = options?.minigame ?? null
 
     if (
@@ -736,6 +779,7 @@ export class RoundManager {
     }
 
     this.cancelPendingDelay()
+    this.clearAutoAdvanceTimer()
     this.questionSeq += 1
     const seq = this.questionSeq
 
@@ -930,6 +974,7 @@ export class RoundManager {
     this.playersAnswers = []
     this.answeredIds.clear()
     this.questionsSinceLastMinigame += 1
+    this.scheduleAutoAdvanceForCurrentPhase()
   }
 
   removePlayerAnswer(socketId: string): void {
@@ -1042,12 +1087,12 @@ export class RoundManager {
     this.submitAnswer(socket, { submittedSentence, submittedChunks })
   }
 
-  nextQuestion(socket: Socket): void {
+  nextQuestion(socket?: Socket): void {
     if (!this.started || this.mode !== "versus") {
       return
     }
 
-    if (socket.id !== this.opts.getManagerId()) {
+    if (socket && socket.id !== this.opts.getManagerId()) {
       return
     }
 
@@ -1061,6 +1106,8 @@ export class RoundManager {
     ) {
       return
     }
+
+    this.clearAutoAdvanceTimer()
 
     const hasNextQuestion =
       this.currentQuestion + 1 < this.opts.quizz.questions.length
@@ -1112,6 +1159,8 @@ export class RoundManager {
       return
     }
 
+    this.clearAutoAdvanceTimer()
+
     const isLastRound =
       this.currentQuestion + 1 === this.opts.quizz.questions.length
     const shouldEndForTimer =
@@ -1133,6 +1182,7 @@ export class RoundManager {
     })
 
     this.tempOldLeaderboard = null
+    this.scheduleAutoAdvanceForCurrentPhase()
   }
 
   // Practice Mode
@@ -1873,6 +1923,7 @@ export class RoundManager {
     this.opts.cooldown.abort()
     this.clearMinigameIntroTimeout()
     this.clearSessionTimer()
+    this.clearAutoAdvanceTimer()
     this.emitSessionTimer()
     this.phaseSeq += 1
     this.sprintManager.abort()
@@ -2089,9 +2140,11 @@ export class RoundManager {
     this.lastMinigameSummary = summaryData
 
     this.opts.broadcast(STATUS.MINIGAME_SUMMARY, summaryData)
+    this.scheduleAutoAdvanceForCurrentPhase()
   }
 
   private advanceAfterMinigame(): void {
+    this.clearAutoAdvanceTimer()
     this.clearMinigameIntroTimeout()
     this.phaseSeq += 1
     this.minigamePhase = "none"
@@ -2161,6 +2214,79 @@ export class RoundManager {
     if (this.minigameIntroTimeout) {
       clearTimeout(this.minigameIntroTimeout)
       this.minigameIntroTimeout = null
+    }
+  }
+
+  private emitAutoAdvance(): void {
+    this.opts.io
+      .to(this.opts.getManagerId())
+      .emit(EVENTS.GAME.AUTO_ADVANCE, this.getAutoAdvanceState())
+  }
+
+  private clearAutoAdvanceTimer(emit = true): void {
+    this.autoAdvanceSeq += 1
+
+    if (this.autoAdvanceTimeout !== null) {
+      clearTimeout(this.autoAdvanceTimeout)
+      this.autoAdvanceTimeout = null
+    }
+
+    this.autoAdvanceEndsAt = null
+
+    if (emit) {
+      this.emitAutoAdvance()
+    }
+  }
+
+  private scheduleAutoAdvance(seconds: number, onTrigger: () => void): void {
+    this.clearAutoAdvanceTimer(false)
+    this.autoAdvanceSeq += 1
+    const seq = this.autoAdvanceSeq
+    this.autoAdvanceEndsAt = Date.now() + seconds * 1000
+    this.emitAutoAdvance()
+
+    this.autoAdvanceTimeout = setTimeout(() => {
+      if (
+        seq !== this.autoAdvanceSeq ||
+        !this.autoAdvanceEnabled ||
+        !this.started ||
+        this.mode !== "versus"
+      ) {
+        return
+      }
+
+      this.autoAdvanceTimeout = null
+      this.autoAdvanceEndsAt = null
+      this.emitAutoAdvance()
+      onTrigger()
+    }, seconds * 1000)
+  }
+
+  private scheduleAutoAdvanceForCurrentPhase(): void {
+    if (!this.autoAdvanceEnabled || !this.started || this.mode !== "versus") {
+      return
+    }
+
+    if (this.minigamePhase === "summary") {
+      this.scheduleAutoAdvance(AUTO_ADVANCE_MINIGAME_SUMMARY_SEC, () => {
+        this.advanceAfterMinigame()
+      })
+
+      return
+    }
+
+    if (this.minigamePhase === "none" && this.questionPhase === "results") {
+      this.scheduleAutoAdvance(AUTO_ADVANCE_RESULTS_SEC, () => {
+        this.showLeaderboard()
+      })
+
+      return
+    }
+
+    if (this.minigamePhase === "none" && this.questionPhase === "leaderboard") {
+      this.scheduleAutoAdvance(AUTO_ADVANCE_LEADERBOARD_SEC, () => {
+        this.nextQuestion()
+      })
     }
   }
 

@@ -36,7 +36,9 @@
     "finalRound": "Dernière manche",
     "roomLocked": "Verrouillée",
     "roomOpen": "Ouverte",
-    "timesUp": "Temps écoulé"
+    "timesUp": "Temps écoulé",
+    "autoAdvance": "Auto",
+    "autoAdvanceToggle": "Activer/désactiver l'avance automatique"
   },
   "joinInstruction": "Rejoins la partie sur",
   "leaderboard": "Classement",
@@ -117,6 +119,7 @@
   "launchMinigameNow": "Lancer le mini-jeu maintenant",
   "lobby": {
     "applyWinner": "Appliquer le gagnant",
+    "autoAdvance": "Avance automatique des manches",
     "audioVolumeLabel": "Volume audio",
     "autoPlaceholder": "Auto",
     "changeQuizDescription": "Sélectionnez un quiz de votre bibliothèque à charger dans ce salon.",

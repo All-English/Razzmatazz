@@ -166,6 +166,11 @@ export interface SessionTimerState {
   expired: boolean
 }
 
+export interface AutoAdvanceState {
+  enabled: boolean
+  remainingMs: number | null
+}
+
 export interface PracticeProgress {
   playerId: string
   username: string

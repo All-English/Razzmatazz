@@ -36,7 +36,9 @@
     "finalRound": "最終ラウンド",
     "roomLocked": "ロック中",
     "roomOpen": "開放中",
-    "timesUp": "終了時間"
+    "timesUp": "終了時間",
+    "autoAdvance": "自動",
+    "autoAdvanceToggle": "自動進行の切替"
   },
   "joinInstruction": "以下でゲームに参加してください",
   "leaderboard": "リーダーボード",
@@ -115,6 +117,7 @@
   "launchMinigameNow": "今すぐミニゲームを開始",
   "lobby": {
     "applyWinner": "最多得票を適用",
+    "autoAdvance": "ラウンド自動進行",
     "audioVolumeLabel": "音量",
     "autoPlaceholder": "自動",
     "changeQuizDescription": "ライブラリからこのロビーに読み込むクイズを選択します。",

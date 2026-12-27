@@ -1,4 +1,5 @@
 import type {
+  AutoAdvanceState,
   LobbyPollState,
   Player,
   SessionTimerState,
@@ -22,6 +23,7 @@ interface ManagerStore<T> {
   sessionTimer: SessionTimerState | null
   lobbyPoll: LobbyPollState | null
   locked: boolean
+  autoAdvance: AutoAdvanceState
 
   setConfig: (_config: ManagerConfig) => void
   setActiveQuizzId: (_id: string | null) => void
@@ -33,6 +35,7 @@ interface ManagerStore<T> {
   setSessionTimer: (_timer: SessionTimerState | null) => void
   setLobbyPoll: (_poll: LobbyPollState | null) => void
   setLocked: (_locked: boolean) => void
+  setAutoAdvance: (_state: AutoAdvanceState) => void
 
   resetGame: () => void
   reset: () => void
@@ -47,6 +50,7 @@ const initialGameState = {
   sessionTimer: null,
   lobbyPoll: null,
   locked: false,
+  autoAdvance: { enabled: false, remainingMs: null },
 }
 
 const initialState = {
@@ -70,6 +74,7 @@ export const useManagerStore = create<ManagerStore<StatusDataMap>>((set) => ({
   setSessionTimer: (sessionTimer) => set({ sessionTimer }),
   setLobbyPoll: (lobbyPoll) => set({ lobbyPoll }),
   setLocked: (locked) => set({ locked }),
+  setAutoAdvance: (autoAdvance) => set({ autoAdvance }),
 
   resetGame: () => set(initialGameState),
   reset: () => set(initialState),

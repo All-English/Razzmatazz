@@ -36,7 +36,9 @@
     "finalRound": "Letzte Runde",
     "roomLocked": "Gesperrt",
     "roomOpen": "Offen",
-    "timesUp": "Zeit abgelaufen"
+    "timesUp": "Zeit abgelaufen",
+    "autoAdvance": "Auto",
+    "autoAdvanceToggle": "Automatisch weiter umschalten"
   },
   "joinInstruction": "Tritt dem Spiel bei auf",
   "leaderboard": "Bestenliste",
@@ -116,6 +118,7 @@
   "launchMinigameNow": "Minispiel jetzt starten",
   "lobby": {
     "applyWinner": "Gewinner übernehmen",
+    "autoAdvance": "Runden automatisch weiterschalten",
     "audioVolumeLabel": "Lautstärke",
     "autoPlaceholder": "Auto",
     "changeQuizDescription": "Wähle ein Quiz aus deiner Bibliothek aus, um es in diese Lobby zu laden.",

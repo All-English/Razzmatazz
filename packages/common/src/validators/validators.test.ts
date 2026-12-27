@@ -575,16 +575,25 @@ describe("clientEventValidators", () => {
     ].safeParse({
       gameId: "game-1",
       mode: "practice",
-      options: { timeLimitSec: 300, shuffle: true },
+      options: { timeLimitSec: 300, shuffle: true, autoAdvance: true },
     })
 
     expect(startResult.success).toBe(true)
 
     if (startResult.success) {
       expect(startResult.data).toMatchObject({
-        options: { timeLimitSec: 300, shuffle: true },
+        options: { timeLimitSec: 300, shuffle: true, autoAdvance: true },
       })
     }
+
+    const setAutoResult = clientEventValidators[
+      EVENTS.MANAGER.SET_AUTO_ADVANCE
+    ].safeParse({
+      gameId: "g1",
+      enabled: true,
+    })
+
+    expect(setAutoResult.success).toBe(true)
 
     const sandboxResult = clientEventValidators[
       EVENTS.SANDBOX.CREATE
@@ -794,6 +803,7 @@ describe("clientEventValidators", () => {
         [EVENTS.SANDBOX.SYNC, null],
         [EVENTS.SANDBOX.UPDATE_SETTINGS, null],
         [EVENTS.SANDBOX.UPDATE_SETTINGS, { sandboxId: "", gameSettings: {} }],
+        [EVENTS.MANAGER.SET_AUTO_ADVANCE, { gameId: "g1", enabled: "yes" }],
         [
           EVENTS.SANDBOX.UPDATE_SETTINGS,
           { sandboxId: "sb-1", gameSettings: { bad: null } },

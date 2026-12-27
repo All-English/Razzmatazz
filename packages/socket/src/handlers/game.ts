@@ -421,6 +421,10 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
     withManagerGame(gameId, (game) => game.setLocked(locked)),
   )
 
+  socket.on(EVENTS.MANAGER.SET_AUTO_ADVANCE, ({ gameId, enabled }) =>
+    withManagerGame(gameId, (game) => game.setAutoAdvance(enabled)),
+  )
+
   socket.on(EVENTS.MANAGER.START_GAME, ({ gameId, mode, options }) =>
     withManagerGame(gameId, (game) =>
       game.start(socket, mode ?? "versus", options),

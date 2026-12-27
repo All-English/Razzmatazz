@@ -36,7 +36,9 @@
     "finalRound": "Ultimo round",
     "roomLocked": "Bloccata",
     "roomOpen": "Aperta",
-    "timesUp": "Tempo scaduto"
+    "timesUp": "Tempo scaduto",
+    "autoAdvance": "Auto",
+    "autoAdvanceToggle": "Attiva/disattiva avanzamento automatico"
   },
   "joinInstruction": "Unisciti al gioco su",
   "leaderboard": "Classifica",
@@ -117,6 +119,7 @@
   "launchMinigameNow": "Gioca il minigioco ora",
   "lobby": {
     "applyWinner": "Applica vincitore",
+    "autoAdvance": "Avanzamento automatico dei round",
     "audioVolumeLabel": "Volume audio",
     "autoPlaceholder": "Auto",
     "changeQuizDescription": "Seleziona un quiz dalla tua libreria da caricare in questa sala.",

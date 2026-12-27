@@ -44,6 +44,7 @@ const ManagerGamePage = () => {
     setSessionTimer,
     setLobbyPoll,
     setLocked,
+    setAutoAdvance,
   } = useManagerStore()
   const { setQuestionStates } = useQuestionStore()
   const { setMode, setMinigameOptions } = useGameModeStore()
@@ -65,6 +66,7 @@ const ManagerGamePage = () => {
 
       if (name === STATUS.SHOW_ROOM || name === STATUS.FINISHED) {
         setSessionTimer(null)
+        setAutoAdvance({ enabled: false, remainingMs: null })
       }
 
       if (name !== STATUS.SHOW_ROOM) {
@@ -90,6 +92,10 @@ const ManagerGamePage = () => {
 
   useEvent(EVENTS.GAME.ROOM_LOCK_CHANGED, (locked) => {
     setLocked(locked)
+  })
+
+  useEvent(EVENTS.GAME.AUTO_ADVANCE, (state) => {
+    setAutoAdvance(state)
   })
 
   useEffect(() => {
@@ -122,6 +128,7 @@ const ManagerGamePage = () => {
       sessionTimer,
       lobbyPoll,
       locked,
+      autoAdvance,
       minigameOptions,
     }) => {
       setGameId(reconnectGameId)
@@ -132,6 +139,7 @@ const ManagerGamePage = () => {
       setActiveQuizzId(quizzId)
       setSessionTimer(sessionTimer ?? null)
       setLobbyPoll(lobbyPoll ?? null)
+      setAutoAdvance(autoAdvance ?? { enabled: false, remainingMs: null })
 
       let reconnectLocked = false
 

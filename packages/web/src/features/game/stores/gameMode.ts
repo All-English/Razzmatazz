@@ -13,6 +13,7 @@ interface GameModeStore {
   gameSettingsById: Record<string, MinigameSettingsValues>
   shuffle: boolean
   easyMode: boolean
+  autoAdvance: boolean
   isLimitEnabled: boolean
   startIndex: number
   endIndex: number
@@ -27,6 +28,7 @@ interface GameModeStore {
   ) => void
   setShuffle: (_shuffle: boolean) => void
   setEasyMode: (_easyMode: boolean) => void
+  setAutoAdvance: (_autoAdvance: boolean) => void
   setIsLimitEnabled: (_enabled: boolean) => void
   setStartIndex: (_index: number) => void
   setEndIndex: (_index: number) => void
@@ -41,6 +43,7 @@ export const useGameModeStore = create<GameModeStore>((set) => ({
   gameSettingsById: {},
   shuffle: false,
   easyMode: false,
+  autoAdvance: false,
   isLimitEnabled: false,
   startIndex: 1,
   endIndex: 1,
@@ -60,6 +63,7 @@ export const useGameModeStore = create<GameModeStore>((set) => ({
     })),
   setShuffle: (shuffle) => set({ shuffle }),
   setEasyMode: (easyMode) => set({ easyMode }),
+  setAutoAdvance: (autoAdvance) => set({ autoAdvance }),
   setIsLimitEnabled: (isLimitEnabled) => set({ isLimitEnabled }),
   setStartIndex: (startIndex) => set({ startIndex }),
   setEndIndex: (endIndex) => set({ endIndex }),

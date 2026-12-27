@@ -143,6 +143,8 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
     setShuffle,
     easyMode,
     setEasyMode,
+    autoAdvance,
+    setAutoAdvance,
     isLimitEnabled,
     setIsLimitEnabled,
     startIndex,
@@ -672,6 +674,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
     const startOptions = {
       shuffle,
       easyMode: isEasyModeLockedOn ? true : easyMode,
+      ...(gameMode === "versus" ? { autoAdvance } : {}),
       ...(timeLimitMin !== null ? { timeLimitSec: timeLimitMin * 60 } : {}),
       ...(isLimitEnabled
         ? {
@@ -1103,6 +1106,22 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                       )}
                     </p>
                   )}
+
+                  <label className="mt-2.5 flex cursor-pointer items-center gap-3 text-sm font-semibold text-white select-none hover:text-white/90">
+                    <div className="relative shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={autoAdvance}
+                        onChange={(e) => setAutoAdvance(e.target.checked)}
+                        className="peer sr-only"
+                      />
+                      <div className="peer-checked:bg-primary peer-checked:border-primary h-5 w-9 rounded-full border border-white/20 bg-white/10 transition-all duration-200" />
+                      <div className="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-200 peer-checked:translate-x-4" />
+                    </div>
+                    <span>
+                      {t("game:lobby.autoAdvance", "Auto-Advance Rounds")}
+                    </span>
+                  </label>
                 </div>
               )}
 

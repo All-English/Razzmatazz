@@ -181,6 +181,10 @@ class Game {
     this.io.to(this._manager.id).emit(EVENTS.GAME.ROOM_LOCK_CHANGED, locked)
   }
 
+  setAutoAdvance(enabled: boolean): void {
+    this.round.setAutoAdvance(enabled)
+  }
+
   getQuizzId(): string {
     return this.quizzId
   }
@@ -456,6 +460,7 @@ class Game {
           lobbyPoll: this.started ? null : this.buildLobbyPollState(),
           minigameOptions: this.round.getMinigameOptions(),
           locked: this._locked,
+          autoAdvance: this.round.getAutoAdvanceState(),
         })
         socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
         this.syncManagerAfterReconnect(socket)
@@ -486,6 +491,7 @@ class Game {
       lobbyPoll: this.started ? null : this.buildLobbyPollState(),
       minigameOptions: this.round.getMinigameOptions(),
       locked: this._locked,
+      autoAdvance: this.round.getAutoAdvanceState(),
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
     this.syncManagerAfterReconnect(socket)

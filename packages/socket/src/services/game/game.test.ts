@@ -2914,7 +2914,7 @@ describe("Wave 2 security, rate limits, engine guards, and local acks", () => {
     expect(hostManifests.some((m) => m.devOnly)).toBe(true)
 
     // Versus game checks
-    const game = new Game(server.io, host.socket, twoQuestionQuiz)
+    const game = new Game(server.io, host.socket, sampleQuiz)
     registry.addGame(game)
     game.join(alice.socket, "Alice")
     game.join(bob.socket, "Bob")
@@ -3065,5 +3065,199 @@ describe("Wave 2 security, rate limits, engine guards, and local acks", () => {
     })
 
     manager.logout(host.socket)
+  })
+})
+
+describe("Versus hands-free auto-advance", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    Registry.getInstance().cleanup()
+    vi.clearAllMocks()
+    vi.useRealTimers()
+  })
+
+  it("auto-advances through responses, leaderboard, next question, and finished without manual clicks", async () => {
+    const server = createMockServer()
+    const host = createMockSocket("auto-host", "auto-host-client")
+    const alice = createMockSocket("auto-alice", "auto-alice-client")
+    const game = new Game(server.io, host.socket, twoQuestionQuiz)
+
+    game.join(alice.socket, "Alice")
+    const startPromise = game.start(host.socket, "versus", {
+      autoAdvance: true,
+    })
+    await advanceToBuildSentence()
+    await startPromise
+
+    // Submit answer to finish question 1 early -> SHOW_RESPONSES
+    game.submitAnswer(alice.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    await vi.advanceTimersByTimeAsync(0)
+
+    const getHostStatuses = () =>
+      server.emitted
+        .filter(
+          (e) =>
+            e.target === host.socket.id && e.event === EVENTS.GAME.STATUS,
+        )
+        .map((e) => (e.args[0] as { name: string }).name)
+
+    expect(getHostStatuses().at(-1)).toBe(STATUS.SHOW_RESPONSES)
+
+    // 5s -> SHOW_LEADERBOARD
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(getHostStatuses().at(-1)).toBe(STATUS.SHOW_LEADERBOARD)
+
+    // 5s -> Question 2 SHOW_QUESTION
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(
+      server.emitted
+        .filter((e) => e.event === EVENTS.GAME.STATUS)
+        .map((e) => (e.args[0] as { name: string }).name)
+        .at(-1),
+    ).toBe(STATUS.SHOW_QUESTION)
+
+    // Wait for Q2 cooldown (3s) then answer Q2 -> SHOW_RESPONSES
+    await vi.advanceTimersByTimeAsync(3_000)
+    game.submitAnswer(alice.socket, {
+      submittedSentence: "Bye now",
+      submittedChunks: ["Bye", "now"],
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(getHostStatuses().at(-1)).toBe(STATUS.SHOW_RESPONSES)
+
+    // 5s on last question -> FINISHED
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(getHostStatuses().at(-1)).toBe(STATUS.FINISHED)
+
+    game.destroy()
+  })
+
+  it("cancels countdown when toggled off, resumes when toggled on, and reports state on reconnect", async () => {
+    const server = createMockServer()
+    const host = createMockSocket("auto-h2", "auto-h2-client")
+    const alice = createMockSocket("auto-a2", "auto-a2-client")
+    const game = new Game(server.io, host.socket, twoQuestionQuiz)
+
+    game.join(alice.socket, "Alice")
+    const startPromise = game.start(host.socket, "versus", {
+      autoAdvance: true,
+    })
+    await advanceToBuildSentence()
+    await startPromise
+
+    game.submitAnswer(alice.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    await vi.advanceTimersByTimeAsync(0)
+
+    // Toggle off after 2s -> should not advance
+    await vi.advanceTimersByTimeAsync(2_000)
+    game.setAutoAdvance(false)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    const getLastHostStatus = () =>
+      server.emitted
+        .filter(
+          (e) =>
+            e.target === host.socket.id && e.event === EVENTS.GAME.STATUS,
+        )
+        .map((e) => (e.args[0] as { name: string }).name)
+        .at(-1)
+
+    expect(getLastHostStatus()).toBe(STATUS.SHOW_RESPONSES)
+
+    // Reconnect reports enabled: false, remainingMs: null
+    game.reconnectManager(host.socket)
+    const lastReconnect = host.emitted
+      .filter((e) => e.event === EVENTS.MANAGER.SUCCESS_RECONNECT)
+      .at(-1)
+    expect(lastReconnect?.args[0]).toMatchObject({
+      autoAdvance: { enabled: false, remainingMs: null },
+    })
+
+    // Toggle back on -> schedules fresh 5s countdown
+    game.setAutoAdvance(true)
+    await vi.advanceTimersByTimeAsync(2_000)
+    game.reconnectManager(host.socket)
+    const activeReconnect = host.emitted
+      .filter((e) => e.event === EVENTS.MANAGER.SUCCESS_RECONNECT)
+      .at(-1)
+    expect(activeReconnect).toBeDefined()
+
+    if (!activeReconnect) {
+      throw new Error("Expected SUCCESS_RECONNECT event")
+    }
+
+    const reconnectAuto = (
+      activeReconnect.args[0] as {
+        autoAdvance: { enabled: boolean; remainingMs: number | null }
+      }
+    ).autoAdvance
+    expect(reconnectAuto.enabled).toBe(true)
+    expect(reconnectAuto.remainingMs).toBeGreaterThan(0)
+    expect(reconnectAuto.remainingMs).toBeLessThanOrEqual(3_000)
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(getLastHostStatus()).toBe(STATUS.SHOW_LEADERBOARD)
+
+    game.destroy()
+  })
+
+  it("clears the old timer on manual advance so it does not double-advance", async () => {
+    const server = createMockServer()
+    const host = createMockSocket("auto-h3", "auto-h3-client")
+    const alice = createMockSocket("auto-a3", "auto-a3-client")
+    const game = new Game(server.io, host.socket, twoQuestionQuiz)
+
+    game.join(alice.socket, "Alice")
+    const startPromise = game.start(host.socket, "versus", {
+      autoAdvance: true,
+    })
+    await advanceToBuildSentence()
+    await startPromise
+
+    game.submitAnswer(alice.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    await vi.advanceTimersByTimeAsync(0)
+
+    // Advance manually after 2s; 3s later (when old 5s timer would fire) must still be on leaderboard
+    await vi.advanceTimersByTimeAsync(2_000)
+    game.showLeaderboard(host.socket)
+
+    const getLeaderboardCount = () =>
+      server.emitted.filter(
+        (e) =>
+          e.target === host.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.SHOW_LEADERBOARD,
+      ).length
+
+    const getShowQuestionCount = () =>
+      server.emitted.filter(
+        (e) =>
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.SHOW_QUESTION,
+      ).length
+
+    expect(getLeaderboardCount()).toBe(1)
+    expect(getShowQuestionCount()).toBe(1)
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(getShowQuestionCount()).toBe(1)
+
+    // Remaining 2s of the new leaderboard timer advances to Q2 once
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(getShowQuestionCount()).toBe(2)
+
+    game.destroy()
   })
 })

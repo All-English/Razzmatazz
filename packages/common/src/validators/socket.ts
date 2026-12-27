@@ -115,6 +115,7 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
         shuffle: z.boolean().optional(),
         easyMode: z.boolean().optional(),
         timeLimitSec: z.number().int().positive().max(86_400).optional(),
+        autoAdvance: z.boolean().optional(),
         minigame: minigameSessionOptionsSchema.optional(),
       })
       .refine(
@@ -169,6 +170,10 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
   [EVENTS.MANAGER.SET_ROOM_LOCK]: z.object({
     gameId: z.string().optional(),
     locked: z.boolean(),
+  }),
+  [EVENTS.MANAGER.SET_AUTO_ADVANCE]: z.object({
+    gameId: z.string().optional(),
+    enabled: z.boolean(),
   }),
 
   // Quizz actions

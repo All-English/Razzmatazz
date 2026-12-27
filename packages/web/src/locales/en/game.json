@@ -26,7 +26,9 @@
     "finalRound": "Final Round",
     "roomLocked": "Locked",
     "roomOpen": "Open",
-    "timesUp": "Time's Up"
+    "timesUp": "Time's Up",
+    "autoAdvance": "Auto",
+    "autoAdvanceToggle": "Toggle auto-advance"
   },
   "joinInstruction": "Join the game at",
   "leaderboard": "Leaderboard",
@@ -119,6 +121,7 @@
   "launchMinigameNow": "Play Mini-Game Now",
   "lobby": {
     "applyWinner": "Apply Winner",
+    "autoAdvance": "Auto-Advance Rounds",
     "audioVolumeLabel": "Audio Volume",
     "autoPlaceholder": "Auto",
     "changeQuizDescription": "Select a quiz from your library to load into this lobby.",

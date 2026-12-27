@@ -1,6 +1,7 @@
 import { EVENTS } from "@razzia/common/constants"
 import type {
   AnswerSubmission,
+  AutoAdvanceState,
   GameMode,
   GameResult,
   GameUpdateQuestion,
@@ -105,6 +106,7 @@ export interface ServerToClientEvents {
   [EVENTS.GAME.SESSION_TIMER]: (_timer: SessionTimerState | null) => void
   [EVENTS.GAME.LOBBY_POLL]: (_poll: LobbyPollState | null) => void
   [EVENTS.GAME.ROOM_LOCK_CHANGED]: (_locked: boolean) => void
+  [EVENTS.GAME.AUTO_ADVANCE]: (_state: AutoAdvanceState) => void
 
   // Player events
   [EVENTS.PLAYER.CHECK_PIN_RESULT]: (_data: { valid: boolean }) => void
@@ -141,6 +143,7 @@ export interface ServerToClientEvents {
     lobbyPoll?: LobbyPollState | null
     minigameOptions?: MinigameSessionOptions | null
     locked?: boolean
+    autoAdvance?: AutoAdvanceState
   }) => void
   [EVENTS.MANAGER.CONFIG]: (_config: ManagerConfig) => void
   [EVENTS.QUIZZ.DATA]: (_quizz: QuizzWithId) => void
@@ -211,6 +214,7 @@ export interface ClientToServerEvents {
         shuffle?: boolean
         easyMode?: boolean
         timeLimitSec?: number
+        autoAdvance?: boolean
         minigame?: MinigameSessionOptions
       }
     },
@@ -285,6 +289,9 @@ export interface ClientToServerEvents {
   [EVENTS.MANAGER.CLOSE_POLL]: (_message: MessageGameId) => void
   [EVENTS.MANAGER.SET_ROOM_LOCK]: (
     _message: MessageGameId & { locked: boolean },
+  ) => void
+  [EVENTS.MANAGER.SET_AUTO_ADVANCE]: (
+    _message: MessageGameId & { enabled: boolean },
   ) => void
 
   // Player actions
