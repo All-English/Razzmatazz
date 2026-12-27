@@ -7,6 +7,10 @@ import type {
   QuestionOptions,
   QuestionType,
   QuizPlayerStat,
+  RacePenaltyMode,
+  RacePlayerProgress,
+  RacePromptDirection,
+  RaceRoundSummary,
   SessionAward,
   TeamId,
   TeamStanding,
@@ -24,6 +28,7 @@ export const STATUS = {
   WAIT: "WAIT",
   PRACTICE_PROGRESS: "PRACTICE_PROGRESS",
   SPRINT_PROGRESS: "SPRINT_PROGRESS",
+  RACE_PROGRESS: "RACE_PROGRESS",
   MINIGAME_INTRO: "MINIGAME_INTRO",
   MINIGAME_ACTIVE: "MINIGAME_ACTIVE",
   MINIGAME_SUMMARY: "MINIGAME_SUMMARY",
@@ -54,6 +59,14 @@ export interface CommonStatusDataMap {
     easyMode?: boolean
     sprintMode?: boolean
     practiceMinigameId?: string | null
+    raceMode?: boolean
+    raceProgress?: number
+    raceGoal?: number
+    raceRank?: number
+    raceTotalPlayers?: number
+    racePenaltyMode?: RacePenaltyMode
+    raceRound?: number
+    raceCardId?: number
   }
   SHOW_RESULT: {
     questionType?: QuestionType
@@ -71,8 +84,21 @@ export interface CommonStatusDataMap {
     teamId?: TeamId
     teamRank?: number
     teamPoints?: number
+    raceMode?: boolean
+    raceProgress?: number
+    raceGoal?: number
+    raceReset?: boolean
+    racePenaltyMode?: RacePenaltyMode
   }
-  WAIT: { text: string; correctSentences?: string[] }
+  WAIT: {
+    text: string
+    correctSentences?: string[]
+    raceFinishedRank?: number
+    raceGoal?: number
+    raceFinishTimeMs?: number
+    raceWinnersFilled?: number
+    raceWinnerTarget?: number
+  }
   FINISHED: {
     subject: string
     top: Array<Pick<Player, "username" | "points" | "avatar" | "accessory">>
@@ -87,6 +113,11 @@ export interface CommonStatusDataMap {
     teamId?: TeamId
     teamRank?: number
     teamPoints?: number
+    raceSummary?: RaceRoundSummary
+    raceCanStartNext?: boolean
+    raceFinishRank?: number | null
+    raceProgress?: number
+    raceGoal?: number
   }
   MINIGAME_INTRO: {
     minigameId: string
@@ -112,7 +143,12 @@ export interface CommonStatusDataMap {
 }
 
 interface ManagerExtraStatus {
-  SHOW_ROOM: { text: string; inviteCode?: string; locked?: boolean }
+  SHOW_ROOM: {
+    text: string
+    inviteCode?: string
+    locked?: boolean
+    canReverseRace?: boolean
+  }
   SHOW_RESPONSES: {
     questionType?: QuestionType
     prompt: string
@@ -146,6 +182,17 @@ interface ManagerExtraStatus {
     status: "active" | "unlocked" | "failed"
     recentSolver?: string
     endingSession?: boolean
+  }
+  RACE_PROGRESS: {
+    subject: string
+    raceRound: number
+    goal: number
+    penaltyMode: RacePenaltyMode
+    direction: RacePromptDirection
+    winnerTarget: number
+    winnersFilled: number
+    startedAt: number
+    players: RacePlayerProgress[]
   }
 }
 

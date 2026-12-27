@@ -8,7 +8,7 @@ const gameIdObject = z.object({ gameId: nonEmptyString })
 const optionalGameIdObject = z.object({ gameId: z.string().optional() })
 const sandboxIdObject = z.object({ sandboxId: nonEmptyString })
 const noPayload = z.undefined()
-const gameModeSchema = z.enum(["versus", "practice"])
+const gameModeSchema = z.enum(["versus", "practice", "race"])
 const teamIdSchema = z.enum(["red", "blue", "green", "gold"])
 const teamCountSchema = z.union([z.literal(2), z.literal(3), z.literal(4)])
 const teamAssignmentSchema = z.enum(["auto", "self"])
@@ -29,6 +29,18 @@ const minigameSessionOptionsSchema = z.object({
   totalRounds: z.number().int().min(0).max(100).optional(),
   practiceMinigameId: z.string().optional(),
   gameSettings: minigameSettingsValuesSchema.optional(),
+})
+
+const raceOptionsSchema = z.object({
+  penaltyMode: z.enum(["reset", "keep"]),
+  winnerCount: z.union([
+    z.literal(1),
+    z.literal(3),
+    z.literal(10),
+    z.literal("all"),
+  ]),
+  goal: z.number().int().min(1).max(200).optional(),
+  direction: z.enum(["normal", "reversed"]),
 })
 
 const minigameActionMessageSchema = z.object({
@@ -86,6 +98,21 @@ const indexedSubmissionMessageSchema = z.object({
     }),
 })
 
+const raceSubmissionMessageSchema = z.object({
+  gameId: z.string().optional(),
+  data: z
+    .object({
+      questionIndex: z.number().int().min(0),
+      cardId: z.number().int().min(0).optional(),
+      submittedSentence: submissionSentenceSchema.optional(),
+      submittedChunks: submissionChunksSchema.optional(),
+      answerIds: answerIdsSchema.optional(),
+    })
+    .refine(hasSubmissionPayload, {
+      message: "Submission must include answerIds or sentence data",
+    }),
+})
+
 export type ValidatedClientEvent = Exclude<
   keyof ClientToServerEvents,
   "disconnect"
@@ -121,6 +148,7 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
         timeLimitSec: z.number().int().positive().max(86_400).optional(),
         autoAdvance: z.boolean().optional(),
         minigame: minigameSessionOptionsSchema.optional(),
+        race: raceOptionsSchema.optional(),
       })
       .refine(
         (opts) =>
@@ -290,6 +318,10 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
   // Sprint actions
   [EVENTS.SPRINT.SUBMIT]: indexedSubmissionMessageSchema,
   [EVENTS.SPRINT.SKIP_TO_MINIGAME]: optionalGameIdObject,
+
+  // Race actions
+  [EVENTS.RACE.SUBMIT]: raceSubmissionMessageSchema,
+  [EVENTS.RACE.NEXT_RACE]: optionalGameIdObject,
 
   // Sandbox actions
   [EVENTS.SANDBOX.CREATE]: z.object({

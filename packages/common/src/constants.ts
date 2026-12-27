@@ -113,6 +113,11 @@ export const EVENTS = {
     SUBMIT: "sprint:submit",
     SKIP_TO_MINIGAME: "sprint:skipToMinigame",
   },
+  RACE: {
+    PROGRESS: "race:progress",
+    SUBMIT: "race:submit",
+    NEXT_RACE: "race:nextRace",
+  },
   SANDBOX: {
     CREATE: "sandbox:create",
     DESTROY: "sandbox:destroy",

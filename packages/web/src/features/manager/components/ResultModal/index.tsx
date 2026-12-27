@@ -7,7 +7,7 @@ import ResultModalStats from "@razzia/web/features/manager/components/ResultModa
 import ResultModalTable from "@razzia/web/features/manager/components/ResultModal/ResultModalTable"
 import { ResultModalProvider } from "@razzia/web/features/manager/contexts/result-modal-context"
 import clsx from "clsx"
-import { Award, ListChecks } from "lucide-react"
+import { Award, Flag, ListChecks } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -118,6 +118,15 @@ const ResultModal = ({ result, onClose }: Props) => {
       >
         <ResultModalProvider result={result} onClose={onClose}>
           <ResultModalHeader showPagination={!showAwardsTab} />
+
+          {result.mode === "race" && (
+            <div className="flex shrink-0 items-center gap-2 border-b border-amber-200 bg-amber-50 px-5 py-2">
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold tracking-wider text-amber-800 uppercase ring-1 ring-amber-300/70">
+                <Flag className="size-3 shrink-0" />
+                <span>{t("game:raceMode", "Race")}</span>
+              </span>
+            </div>
+          )}
 
           {hasAwardsOrStats && (
             <div className="flex shrink-0 gap-1 border-b border-gray-200 bg-gray-50 px-5 py-2">

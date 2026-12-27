@@ -3,12 +3,21 @@ import type {
   MinigameSessionOptions,
   MinigameSettingsValues,
   MinigameSettingValue,
+  RaceOptions,
 } from "@razzia/common/types/game"
 import { create } from "zustand"
+
+const DEFAULT_RACE_OPTIONS: RaceOptions = {
+  penaltyMode: "reset",
+  winnerCount: 1,
+  goal: undefined,
+  direction: "normal",
+}
 
 interface GameModeStore {
   mode: GameMode
   minigameOptions: MinigameSessionOptions | null
+  raceOptions: RaceOptions
   timeLimitMin: number | null
   gameSettingsById: Record<string, MinigameSettingsValues>
   shuffle: boolean
@@ -20,6 +29,8 @@ interface GameModeStore {
   rangeQuizId: string | null
   setMode: (_mode: GameMode) => void
   setMinigameOptions: (_options: MinigameSessionOptions | null) => void
+  setRaceOptions: (_options: RaceOptions) => void
+  updateRaceOptions: (_patch: Partial<RaceOptions>) => void
   setTimeLimitMin: (_minutes: number | null) => void
   setGameSetting: (
     _gameId: string,
@@ -39,6 +50,7 @@ interface GameModeStore {
 export const useGameModeStore = create<GameModeStore>((set) => ({
   mode: "practice",
   minigameOptions: null,
+  raceOptions: DEFAULT_RACE_OPTIONS,
   timeLimitMin: null,
   gameSettingsById: {},
   shuffle: false,
@@ -50,6 +62,14 @@ export const useGameModeStore = create<GameModeStore>((set) => ({
   rangeQuizId: null,
   setMode: (mode) => set({ mode }),
   setMinigameOptions: (minigameOptions) => set({ minigameOptions }),
+  setRaceOptions: (raceOptions) => set({ raceOptions }),
+  updateRaceOptions: (patch) =>
+    set((state) => ({
+      raceOptions: {
+        ...state.raceOptions,
+        ...patch,
+      },
+    })),
   setTimeLimitMin: (timeLimitMin) => set({ timeLimitMin }),
   setGameSetting: (gameId, settingId, value) =>
     set((state) => ({

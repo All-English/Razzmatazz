@@ -8,6 +8,7 @@ import PlayerFinished from "@razzia/web/features/game/components/states/PlayerFi
 import Podium from "@razzia/web/features/game/components/states/Podium"
 import PracticeDashboard from "@razzia/web/features/game/components/states/PracticeDashboard"
 import Question from "@razzia/web/features/game/components/states/Question"
+import RaceProgress from "@razzia/web/features/game/components/states/RaceProgress"
 import Responses from "@razzia/web/features/game/components/states/Responses"
 import Result from "@razzia/web/features/game/components/states/Result"
 import Room from "@razzia/web/features/game/components/states/Room"
@@ -58,6 +59,7 @@ export const GAME_STATE_COMPONENTS_MANAGER = {
   [STATUS.FINISHED]: Podium,
   [STATUS.PRACTICE_PROGRESS]: PracticeDashboard,
   [STATUS.SPRINT_PROGRESS]: SprintProgress,
+  [STATUS.RACE_PROGRESS]: RaceProgress,
   [STATUS.MINIGAME_INTRO]: MinigameIntro,
   [STATUS.MINIGAME_ACTIVE]: MinigameHost,
   [STATUS.MINIGAME_SUMMARY]: MinigameSummary,
@@ -110,6 +112,7 @@ export const MANAGER_SKIP_BTN = {
   [STATUS.WAIT]: null,
   [STATUS.PRACTICE_PROGRESS]: null,
   [STATUS.SPRINT_PROGRESS]: null,
+  [STATUS.RACE_PROGRESS]: null,
   [STATUS.MINIGAME_INTRO]: "common:skip",
   [STATUS.MINIGAME_ACTIVE]: "common:skip",
   [STATUS.MINIGAME_SUMMARY]: null,

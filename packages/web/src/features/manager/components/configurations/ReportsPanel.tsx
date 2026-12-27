@@ -3,6 +3,7 @@ import AlertDialog from "@razzia/web/components/AlertDialog"
 import ResultModal from "@razzia/web/features/manager/components/ResultModal"
 import { useConfig } from "@razzia/web/features/manager/contexts/config-context"
 import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
+import clsx from "clsx"
 import { Calendar, Loader2, Trash2, Trophy, Users } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import toast from "react-hot-toast"
@@ -119,10 +120,25 @@ const ReportsPanel = () => {
                     {r.subject}
                   </p>
                   {r.mode && (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-semibold tracking-wider text-gray-600 uppercase dark:bg-zinc-800 dark:text-zinc-300">
-                      {r.mode === "practice"
-                        ? t("manager:result.practiceMode")
-                        : t("manager:result.liveMode")}
+                    <span
+                      className={clsx(
+                        "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase",
+                        r.mode === "race"
+                          ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                          : "bg-gray-100 text-gray-600 dark:bg-zinc-800 dark:text-zinc-300",
+                      )}
+                    >
+                      {(() => {
+                        if (r.mode === "practice") {
+                          return t("manager:result.practiceMode")
+                        }
+
+                        if (r.mode === "race") {
+                          return t("game:raceMode", "Race")
+                        }
+
+                        return t("manager:result.liveMode")
+                      })()}
                     </span>
                   )}
                 </div>

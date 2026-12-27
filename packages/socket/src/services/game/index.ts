@@ -21,7 +21,10 @@ import {
   type Status,
   type StatusDataMap,
 } from "@razzia/common/types/game/status"
-import { getQuestionLobbyPreviews } from "@razzia/common/utils/questions"
+import {
+  canReverseRaceQuestions,
+  getQuestionLobbyPreviews,
+} from "@razzia/common/utils/questions"
 import {
   balancePlayerTeams,
   DEFAULT_TEAM_CONFIG,
@@ -32,6 +35,7 @@ import type { MinigameAction } from "@razzia/minigames/sdk"
 import { saveResult } from "@razzia/socket/services/config"
 import { CooldownTimer } from "@razzia/socket/services/game/cooldown-timer"
 import { PlayerManager } from "@razzia/socket/services/game/player-manager"
+import type { RaceSubmission } from "@razzia/socket/services/game/race-manager"
 import {
   RoundManager,
   type RoundStartOptions,
@@ -576,6 +580,9 @@ class Game {
               text: "game:waitingForPlayers",
               inviteCode: this.inviteCode,
               locked: this._locked,
+              canReverseRace: canReverseRaceQuestions(
+                this.originalQuizz.questions,
+              ),
             },
           }
         : {
@@ -596,6 +603,8 @@ class Game {
           sessionTimer: this.round.getSessionTimerState(),
           lobbyPoll: this.started ? null : this.buildLobbyPollState(),
           minigameOptions: this.round.getMinigameOptions(),
+          raceOptions: this.round.getRaceOptions(),
+          canReverseRace: canReverseRaceQuestions(this.originalQuizz.questions),
           locked: this._locked,
           autoAdvance: this.round.getAutoAdvanceState(),
           teamConfig: this.teamConfig,
@@ -628,6 +637,8 @@ class Game {
       sessionTimer: this.round.getSessionTimerState(),
       lobbyPoll: this.started ? null : this.buildLobbyPollState(),
       minigameOptions: this.round.getMinigameOptions(),
+      raceOptions: this.round.getRaceOptions(),
+      canReverseRace: canReverseRaceQuestions(this.originalQuizz.questions),
       locked: this._locked,
       autoAdvance: this.round.getAutoAdvanceState(),
       teamConfig: this.teamConfig,
@@ -640,6 +651,14 @@ class Game {
   }
 
   private syncManagerAfterReconnect(socket: Socket) {
+    if (this.mode === "race" && this.started) {
+      const progress = this.round.getLastRaceProgress()
+
+      if (progress) {
+        socket.emit(EVENTS.RACE.PROGRESS, progress)
+      }
+    }
+
     if (this.round.getMinigamePhase() === "sprint") {
       const progress = this.round.getLastSprintProgress()
 
@@ -899,6 +918,8 @@ class Game {
 
     if (this.started && this.mode === "practice") {
       this.round.emitPracticeProgress()
+    } else if (this.started && this.mode === "race") {
+      this.round.handlePlayerDisconnect(player.clientId)
     } else {
       this.round.checkAllAnswered()
     }
@@ -931,6 +952,13 @@ class Game {
         correctSentences: getQuestionLobbyPreviews(quizz.questions),
       })
     }
+
+    this.sendStatus(this._manager.id, STATUS.SHOW_ROOM, {
+      text: "game:waitingForPlayers",
+      inviteCode: this.inviteCode,
+      locked: this._locked,
+      canReverseRace: canReverseRaceQuestions(quizz.questions),
+    })
   }
 
   async start(
@@ -1000,6 +1028,14 @@ class Game {
 
   sprintSkipToMinigame(socket: Socket): void {
     this.round.sprintSkipToMinigame(socket)
+  }
+
+  raceSubmit(socket: Socket, submission: RaceSubmission): void {
+    this.round.raceSubmit(socket, submission)
+  }
+
+  startNextRace(socket: Socket): Promise<void> {
+    return this.round.startNextRace(socket)
   }
 
   submitAnswer(socket: Socket, submission: AnswerSubmission): void {
@@ -1102,12 +1138,14 @@ class Game {
     this.lobbyPoll = null
 
     const players = this.playerManager.getAll()
+    const canReverseRace = canReverseRaceQuestions(this.originalQuizz.questions)
     const roomStatus = {
       name: STATUS.SHOW_ROOM,
       data: {
         text: "game:waitingForPlayers",
         inviteCode: this.inviteCode,
         locked: this._locked,
+        canReverseRace,
       },
     } as const
 
@@ -1125,6 +1163,7 @@ class Game {
       text: "game:waitingForPlayers",
       inviteCode: this.inviteCode,
       locked: this._locked,
+      canReverseRace,
     })
     this.io.to(this._manager.id).emit(EVENTS.GAME.SESSION_TIMER, null)
     this.io.to(this.gameId).emit(EVENTS.GAME.LOBBY_POLL, null)
@@ -1139,6 +1178,8 @@ class Game {
       sessionTimer: null,
       lobbyPoll: null,
       minigameOptions: null,
+      raceOptions: null,
+      canReverseRace,
       locked: this._locked,
       teamConfig: this.teamConfig,
     })

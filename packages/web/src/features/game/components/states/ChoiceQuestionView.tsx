@@ -5,7 +5,10 @@ import {
   PRACTICE_MODE_TIME,
   QUESTION_TYPES,
 } from "@razzia/common/constants"
-import type { QuestionMediaType } from "@razzia/common/types/game"
+import type {
+  QuestionMediaType,
+  RacePenaltyMode,
+} from "@razzia/common/types/game"
 import type { CommonStatusDataMap } from "@razzia/common/types/game/status"
 import QuestionMedia from "@razzia/web/components/QuestionMedia"
 import AnswerButton from "@razzia/web/features/game/components/AnswerButton"
@@ -21,7 +24,15 @@ import {
   SFX,
 } from "@razzia/web/features/game/utils/constants"
 import clsx from "clsx"
-import { Check, CheckSquare, CircleDot, Zap } from "lucide-react"
+import {
+  Check,
+  CheckSquare,
+  CircleDot,
+  Flag,
+  RotateCcw,
+  Trophy,
+  Zap,
+} from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import useSound from "use-sound"
@@ -36,7 +47,94 @@ const DISABLED_MUSIC_MEDIA: QuestionMediaType[] = [
   MEDIA_TYPES.VIDEO,
 ]
 
-const ChoiceQuestionView = ({
+interface RaceProgressHeaderProps {
+  progress: number
+  goal: number
+  rank?: number
+  totalPlayers?: number
+  penaltyMode?: RacePenaltyMode
+  round?: number
+}
+
+export const RaceProgressHeader = ({
+  progress,
+  goal,
+  rank,
+  totalPlayers,
+  penaltyMode,
+  round,
+}: RaceProgressHeaderProps) => {
+  const { t } = useTranslation()
+  const isFastMode = penaltyMode === "keep"
+  const pct = goal > 0 ? Math.min(100, Math.max(0, (progress / goal) * 100)) : 0
+
+  return (
+    <div className="flex w-full max-w-4xl flex-col gap-2 rounded-2xl border border-white/15 bg-black/45 px-4 py-2.5 shadow-lg backdrop-blur-md">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {round !== undefined && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-xs font-black tracking-wide text-white/90 uppercase">
+              <Flag className="size-3.5 shrink-0" />
+              <span>{t("game:race.roundBadge", { round })}</span>
+            </span>
+          )}
+          {penaltyMode !== undefined && (
+            <span
+              className={clsx(
+                "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-black tracking-wide uppercase",
+                isFastMode
+                  ? "border-sky-300/40 bg-sky-500/20 text-sky-200"
+                  : "border-rose-300/40 bg-rose-500/20 text-rose-200",
+              )}
+            >
+              {isFastMode ? (
+                <Zap className="size-3.5 shrink-0" />
+              ) : (
+                <RotateCcw className="size-3.5 shrink-0" />
+              )}
+              <span>
+                {isFastMode
+                  ? t("game:race.fastMode")
+                  : t("game:race.classicMode")}
+              </span>
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <span className="text-sm font-black text-white tabular-nums">
+            {t("game:race.progressBanner", { progress, goal })}
+          </span>
+          {rank !== undefined && rank > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-500/20 px-2.5 py-0.5 text-xs font-black text-amber-200 tabular-nums">
+              <Trophy className="size-3.5 shrink-0 text-amber-300" />
+              <span>
+                #{rank}
+                {totalPlayers !== undefined && totalPlayers > 0 && (
+                  <span className="text-amber-100/70"> / {totalPlayers}</span>
+                )}
+              </span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
+        <div
+          className={clsx(
+            "h-full rounded-full transition-all duration-300",
+            isFastMode
+              ? "bg-gradient-to-r from-sky-400 to-emerald-400"
+              : "bg-gradient-to-r from-amber-400 to-rose-400",
+          )}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  )
+}
+
+const ChoiceQuestionViewInner = ({
   data: {
     questionType,
     prompt,
@@ -46,6 +144,14 @@ const ChoiceQuestionView = ({
     totalPlayer,
     questionIndex,
     sprintMode,
+    raceMode,
+    raceProgress,
+    raceGoal,
+    raceRank,
+    raceTotalPlayers,
+    racePenaltyMode,
+    raceRound,
+    raceCardId,
   },
   manager,
 }: Props) => {
@@ -54,9 +160,10 @@ const ChoiceQuestionView = ({
   const { t } = useTranslation()
 
   const isMulti = questionType === QUESTION_TYPES.MULTI
-  const isPracticeMode = time === PRACTICE_MODE_TIME
-  const isSprintMode = Boolean(sprintMode)
-  const isSelfPacedRetry = isPracticeMode || isSprintMode
+  const isRaceMode = Boolean(raceMode)
+  const isPracticeMode = !isRaceMode && time === PRACTICE_MODE_TIME
+  const isSprintMode = !isRaceMode && Boolean(sprintMode)
+  const isSelfPacedRetry = !isRaceMode && (isPracticeMode || isSprintMode)
 
   const [cooldown, setCooldown] = useState(time)
   const [totalAnswer, setTotalAnswer] = useState(0)
@@ -171,7 +278,7 @@ const ChoiceQuestionView = ({
   }, [t, clearResetTimer, isSprintMode])
 
   useEvent(EVENTS.GAME.PRACTICE_WRONG, () => {
-    if (manager || wrongFeedbackRef.current) {
+    if (manager || isRaceMode || wrongFeedbackRef.current) {
       return
     }
 
@@ -184,7 +291,16 @@ const ChoiceQuestionView = ({
         return
       }
 
-      if (isSprintMode) {
+      if (isRaceMode) {
+        socket.emit(EVENTS.RACE.SUBMIT, {
+          gameId,
+          data: {
+            questionIndex,
+            ...(raceCardId !== undefined ? { cardId: raceCardId } : {}),
+            answerIds,
+          },
+        })
+      } else if (isSprintMode) {
         socket.emit(EVENTS.SPRINT.SUBMIT, {
           gameId,
           data: { questionIndex, answerIds },
@@ -201,7 +317,16 @@ const ChoiceQuestionView = ({
         })
       }
     },
-    [player, gameId, isSprintMode, isPracticeMode, socket, questionIndex],
+    [
+      player,
+      gameId,
+      isRaceMode,
+      isSprintMode,
+      isPracticeMode,
+      socket,
+      questionIndex,
+      raceCardId,
+    ],
   )
 
   const handleSingleSelect = useCallback(
@@ -257,7 +382,7 @@ const ChoiceQuestionView = ({
   return (
     <div className="flex h-full flex-1 flex-col justify-between overflow-hidden">
       {/* Manager HUD at Top */}
-      {manager && !isSelfPacedRetry && (
+      {manager && !isSelfPacedRetry && !isRaceMode && (
         <div className="mx-auto flex w-full max-w-5xl items-start justify-between gap-4 px-4 pt-6 md:gap-6 md:px-6 md:pt-8">
           {/* Timer */}
           <div className="flex min-w-0 flex-1 flex-col items-center rounded-2xl border border-white/10 bg-black/40 px-3 py-4 shadow-2xl backdrop-blur-xl transition-all md:min-w-[240px] md:rounded-3xl md:p-8">
@@ -286,7 +411,23 @@ const ChoiceQuestionView = ({
         </div>
       )}
 
-      <div className="mx-auto inline-flex h-full w-full max-w-7xl flex-1 flex-col items-center justify-center gap-6 px-4 py-6 md:gap-8">
+      <div
+        className={clsx(
+          "mx-auto inline-flex h-full w-full max-w-7xl flex-1 flex-col items-center justify-center px-4",
+          isRaceMode ? "gap-4 py-4 md:gap-5" : "gap-6 py-6 md:gap-8",
+        )}
+      >
+        {isRaceMode && !manager && raceGoal !== undefined && (
+          <RaceProgressHeader
+            progress={raceProgress ?? 0}
+            goal={raceGoal}
+            rank={raceRank}
+            totalPlayers={raceTotalPlayers}
+            penaltyMode={racePenaltyMode}
+            round={raceRound}
+          />
+        )}
+
         {/* Badges */}
         <div className="flex flex-wrap items-center justify-center gap-2.5">
           {isSprintMode && (
@@ -349,8 +490,8 @@ const ChoiceQuestionView = ({
         {/* Player Interactive View */}
         {!manager && (
           <div className="flex w-full max-w-4xl flex-col gap-4 md:gap-5">
-            {/* Compact timer & answer count (hidden in practice and sprint modes) */}
-            {!isSelfPacedRetry && time < 9000 && (
+            {/* Compact timer & answer count (hidden in practice, sprint, and race modes) */}
+            {!isSelfPacedRetry && !isRaceMode && time < 9000 && (
               <div className="flex w-full justify-between gap-2 text-lg font-bold text-white">
                 {time >= 0 ? (
                   <div className="flex flex-col items-center rounded-xl border border-white/10 bg-black/40 px-4 py-1 backdrop-blur-sm">
@@ -450,7 +591,7 @@ const ChoiceQuestionView = ({
             )}
 
             {/* Waiting message in versus mode after submitting */}
-            {submitted && !isSelfPacedRetry && (
+            {submitted && !isSelfPacedRetry && !isRaceMode && (
               <div className="w-full">
                 <div className="w-full rounded-2xl border border-white/15 bg-white/20 px-6 py-4 text-center text-lg font-bold text-white backdrop-blur-sm">
                   {t("game:waitingForAnswers")}
@@ -462,6 +603,12 @@ const ChoiceQuestionView = ({
       </div>
     </div>
   )
+}
+
+const ChoiceQuestionView = (props: Props) => {
+  const cardKey = `${props.data.questionIndex}:${props.data.raceCardId ?? "none"}`
+
+  return <ChoiceQuestionViewInner key={cardKey} {...props} />
 }
 
 export default ChoiceQuestionView

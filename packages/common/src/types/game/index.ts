@@ -187,7 +187,49 @@ export interface GameResultMeta {
   mode?: GameMode
 }
 
-export type GameMode = "versus" | "practice"
+export type GameMode = "versus" | "practice" | "race"
+
+export type RacePenaltyMode = "reset" | "keep"
+
+export type RacePromptDirection = "normal" | "reversed"
+
+export type RaceWinnerTarget = 1 | 3 | 10 | "all"
+
+export interface RaceOptions {
+  penaltyMode: RacePenaltyMode
+  winnerCount: RaceWinnerTarget
+  goal?: number
+  direction: RacePromptDirection
+}
+
+export interface RacePlayerProgress {
+  playerId: string
+  clientId: string
+  username: string
+  avatar?: string
+  accessory?: string
+  connected: boolean
+  progress: number
+  goal: number
+  bestStreak: number
+  correctCount: number
+  wrongCount: number
+  resets: number
+  finishRank: number | null
+  finishTimeMs: number | null
+  lastEvent?: "correct" | "wrong" | "reset" | "finished" | null
+  lastEventSeq?: number
+}
+
+export interface RaceRoundSummary {
+  raceRound: number
+  goal: number
+  penaltyMode: RacePenaltyMode
+  winnerCount: RaceWinnerTarget
+  resolvedWinnerTarget: number
+  direction: RacePromptDirection
+  standings: RacePlayerProgress[]
+}
 
 export interface SessionTimerState {
   totalSec: number

@@ -8,7 +8,9 @@ import {
 import type { QuestionMediaType } from "@razzia/common/types/game"
 import type { CommonStatusDataMap } from "@razzia/common/types/game/status"
 import QuestionMedia from "@razzia/web/components/QuestionMedia"
-import ChoiceQuestionView from "@razzia/web/features/game/components/states/ChoiceQuestionView"
+import ChoiceQuestionView, {
+  RaceProgressHeader,
+} from "@razzia/web/features/game/components/states/ChoiceQuestionView"
 import {
   useEvent,
   useSocket,
@@ -96,6 +98,14 @@ const SentenceBuilderInner = ({
     correctChunks = [],
     easyMode,
     sprintMode,
+    raceMode,
+    raceProgress,
+    raceGoal,
+    raceRank,
+    raceTotalPlayers,
+    racePenaltyMode,
+    raceRound,
+    raceCardId,
   },
   manager,
 }: Props) => {
@@ -103,9 +113,11 @@ const SentenceBuilderInner = ({
   const { player, gameId } = usePlayerStore()
   const { t } = useTranslation()
 
-  const isPracticeMode = time === PRACTICE_MODE_TIME
-  const isSprintMode = Boolean(sprintMode)
-  const isSelfPacedRetry = isPracticeMode || isSprintMode
+  const isRaceMode = Boolean(raceMode)
+  const isPracticeMode = !isRaceMode && time === PRACTICE_MODE_TIME
+  const isSprintMode = !isRaceMode && Boolean(sprintMode)
+  const isSelfPacedRetry = !isRaceMode && (isPracticeMode || isSprintMode)
+  const allowRetryStyle = isSelfPacedRetry || (!isRaceMode && Boolean(easyMode))
 
   const [cooldown, setCooldown] = useState(time)
   const [totalAnswer, setTotalAnswer] = useState(0)
@@ -403,7 +415,7 @@ const SentenceBuilderInner = ({
 
   // Practice & sprint mode: wrong answer — flash red for mismatches, keep current order
   useEvent(EVENTS.GAME.PRACTICE_WRONG, () => {
-    if (wrongFeedbackRef.current) {
+    if (isRaceMode || wrongFeedbackRef.current) {
       return
     }
 
@@ -943,7 +955,7 @@ const SentenceBuilderInner = ({
         ? JSON.stringify(chunks) === JSON.stringify(correctChunks)
         : false
 
-    if (isSelfPacedRetry || easyMode) {
+    if (allowRetryStyle) {
       if (isCorrect) {
         if (isSelfPacedRetry) {
           sfxCorrect()
@@ -954,7 +966,17 @@ const SentenceBuilderInner = ({
       }
     }
 
-    if (isSprintMode) {
+    if (isRaceMode) {
+      socket.emit(EVENTS.RACE.SUBMIT, {
+        gameId,
+        data: {
+          questionIndex,
+          ...(raceCardId !== undefined ? { cardId: raceCardId } : {}),
+          submittedSentence: sentence,
+          submittedChunks: chunks,
+        },
+      })
+    } else if (isSprintMode) {
       socket.emit(EVENTS.SPRINT.SUBMIT, {
         gameId,
         data: {
@@ -994,10 +1016,12 @@ const SentenceBuilderInner = ({
     socket,
     sfxPop,
     sfxCorrect,
+    isRaceMode,
+    raceCardId,
     isPracticeMode,
     isSprintMode,
     isSelfPacedRetry,
-    easyMode,
+    allowRetryStyle,
     questionIndex,
     correctChunks,
     scrambledChunks.length,
@@ -1014,7 +1038,7 @@ const SentenceBuilderInner = ({
   return (
     <div className="flex h-full flex-1 flex-col justify-between overflow-hidden">
       {/* Manager HUD at Top */}
-      {manager && !isSelfPacedRetry && (
+      {manager && !isSelfPacedRetry && !isRaceMode && (
         <div className="mx-auto flex w-full max-w-5xl items-start justify-between gap-4 px-4 pt-6 md:gap-6 md:px-6 md:pt-8">
           {/* Timer */}
           <div className="flex min-w-0 flex-1 flex-col items-center rounded-2xl border border-white/10 bg-black/40 px-3 py-4 shadow-2xl backdrop-blur-xl transition-all md:min-w-[240px] md:rounded-3xl md:p-8">
@@ -1043,7 +1067,23 @@ const SentenceBuilderInner = ({
         </div>
       )}
 
-      <div className="mx-auto inline-flex h-full w-full max-w-7xl flex-1 flex-col items-center justify-center gap-8 px-4 py-6">
+      <div
+        className={clsx(
+          "mx-auto inline-flex h-full w-full max-w-7xl flex-1 flex-col items-center justify-center px-4",
+          isRaceMode ? "gap-4 py-4" : "gap-8 py-6",
+        )}
+      >
+        {isRaceMode && !manager && raceGoal !== undefined && (
+          <RaceProgressHeader
+            progress={raceProgress ?? 0}
+            goal={raceGoal}
+            rank={raceRank}
+            totalPlayers={raceTotalPlayers}
+            penaltyMode={racePenaltyMode}
+            round={raceRound}
+          />
+        )}
+
         {isSprintMode && (
           <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/40 bg-amber-500/20 px-4 py-1 text-xs font-black tracking-widest text-amber-200 uppercase shadow-md backdrop-blur-md">
             <span aria-hidden="true">⚡</span>
@@ -1145,7 +1185,7 @@ const SentenceBuilderInner = ({
                     if (isDraggingThis) {
                       tileToneClass =
                         "border-2 border-dashed border-white/70 bg-transparent opacity-25 shadow-none"
-                    } else if (isSelfPacedRetry || easyMode) {
+                    } else if (allowRetryStyle) {
                       tileToneClass = isWrong ? "bg-red-600" : "bg-[#0F766E]"
                     }
 
@@ -1211,8 +1251,8 @@ const SentenceBuilderInner = ({
               </p>
             </div>
 
-            {/* Timer & answer count (hidden in practice and sprint modes) */}
-            {!isSelfPacedRetry && time < 9000 && (
+            {/* Timer & answer count (hidden in practice, sprint, and race modes) */}
+            {!isSelfPacedRetry && !isRaceMode && time < 9000 && (
               <div className="flex w-full justify-between gap-1 text-lg font-bold text-white">
                 {hasTimeLimit ? (
                   <div className="flex flex-col items-center rounded-lg bg-black/40 px-4 text-lg font-bold">
@@ -1287,7 +1327,7 @@ const SentenceBuilderInner = ({
               >
                 <div className="swap-accordion-inner">
                   <div className="w-full pt-0.5">
-                    {!submitted || isSelfPacedRetry || Boolean(easyMode) ? (
+                    {!submitted || allowRetryStyle || isRaceMode ? (
                       <button
                         type="button"
                         onClick={handleSubmit}
@@ -1320,7 +1360,7 @@ const SentenceBuilderInner = ({
 
 const SentenceBuilder = (props: Props) => {
   const questionType = props.data.questionType ?? QUESTION_TYPES.SENTENCE
-  const questionKey = `${props.data.questionIndex}-${props.data.prompt}`
+  const questionKey = `${questionType}-${props.data.questionIndex}-${props.data.raceCardId ?? "none"}-${props.data.prompt}`
 
   if (
     questionType === QUESTION_TYPES.SINGLE ||

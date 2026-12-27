@@ -16,6 +16,7 @@ import type {
   Player,
   PracticeProgress,
   QuizzWithId,
+  RaceOptions,
   SessionAward,
   SessionTimerState,
   TeamConfig,
@@ -30,6 +31,8 @@ export type Server = ServerIO<ClientToServerEvents, ServerToClientEvents>
 export type Socket = SocketIO<ClientToServerEvents, ServerToClientEvents>
 
 export type SprintProgressData = StatusDataMap["SPRINT_PROGRESS"]
+
+export type RaceProgressData = StatusDataMap["RACE_PROGRESS"]
 
 export interface SandboxEventLogEntry {
   ts: number
@@ -147,6 +150,8 @@ export interface ServerToClientEvents {
     sessionTimer?: SessionTimerState | null
     lobbyPoll?: LobbyPollState | null
     minigameOptions?: MinigameSessionOptions | null
+    raceOptions?: RaceOptions | null
+    canReverseRace?: boolean
     locked?: boolean
     autoAdvance?: AutoAdvanceState
     teamConfig?: TeamConfig
@@ -196,6 +201,9 @@ export interface ServerToClientEvents {
   // Sprint events
   [EVENTS.SPRINT.PROGRESS]: (_data: SprintProgressData) => void
 
+  // Race events
+  [EVENTS.RACE.PROGRESS]: (_data: RaceProgressData) => void
+
   // Sandbox events
   [EVENTS.SANDBOX.CREATED]: (_state: SandboxState) => void
   [EVENTS.SANDBOX.STATE]: (_state: SandboxState) => void
@@ -222,6 +230,7 @@ export interface ClientToServerEvents {
         timeLimitSec?: number
         autoAdvance?: boolean
         minigame?: MinigameSessionOptions
+        race?: RaceOptions
       }
     },
   ) => void
@@ -380,6 +389,14 @@ export interface ClientToServerEvents {
     >,
   ) => void
   [EVENTS.SPRINT.SKIP_TO_MINIGAME]: (_message: MessageGameId) => void
+
+  // Race actions
+  [EVENTS.RACE.SUBMIT]: (
+    _message: MessageWithoutStatus<
+      { questionIndex: number; cardId?: number } & AnswerSubmission
+    >,
+  ) => void
+  [EVENTS.RACE.NEXT_RACE]: (_message: MessageGameId) => void
 
   // Sandbox actions
   [EVENTS.SANDBOX.CREATE]: (_data: {

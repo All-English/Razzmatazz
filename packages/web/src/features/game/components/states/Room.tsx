@@ -8,6 +8,8 @@ import type {
   MinigameSessionOptions,
   MinigameTriggerMode,
   Player,
+  RaceOptions,
+  RaceWinnerTarget,
   TeamConfig,
   TeamCount,
   TeamId,
@@ -33,24 +35,30 @@ import {
   type FolderNode,
 } from "@razzia/web/features/manager/components/configurations/FolderSidebar"
 import {
+  ArrowLeftRight,
   ArrowRightLeft,
   BarChart3,
+  BookOpen,
   Check,
   CheckCircle2,
   Copy,
+  Flag,
   Folder,
   FolderHeart,
   FolderOpen,
   Lock,
   LockOpen,
   Maximize2,
+  RotateCcw,
   Search,
   Shuffle,
+  Swords,
   Users,
   Volume1,
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -70,6 +78,8 @@ interface Props {
 }
 
 const TIME_LIMIT_PRESETS: Array<number | null> = [null, 3, 5, 7, 10]
+const RACE_WINNER_OPTIONS: readonly RaceWinnerTarget[] = [1, 3, 10, "all"]
+const RACE_GOAL_PRESETS: readonly number[] = [6, 8, 10, 12, 15]
 
 const copyTextToClipboard = async (text: string): Promise<boolean> => {
   try {
@@ -106,7 +116,10 @@ const copyTextToClipboard = async (text: string): Promise<boolean> => {
   }
 }
 
-const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
+const Room = ({
+  data: { text, inviteCode, locked: initialLocked, canReverseRace },
+}: Props) => {
+  const isReverseAllowed = Boolean(canReverseRace)
   const {
     gameId,
     players,
@@ -143,6 +156,8 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
     setMode: setGameMode,
     minigameOptions: savedMinigameOptions,
     setMinigameOptions,
+    raceOptions,
+    updateRaceOptions,
     timeLimitMin,
     setTimeLimitMin,
     gameSettingsById,
@@ -269,6 +284,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
   const [searchQuery, setSearchQuery] = useState("")
   const [playerToRemove, setPlayerToRemove] = useState<Player | null>(null)
   const [pollModalOpen, setPollModalOpen] = useState(false)
+  const [raceGoalDraft, setRaceGoalDraft] = useState<string | null>(null)
   const [isStarting, setIsStarting] = useState(false)
   const modalRef = useRef<HTMLDivElement>(null)
 
@@ -359,6 +375,11 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
       effectiveStartIndex < 1 ||
       effectiveEndIndex < effectiveStartIndex ||
       effectiveEndIndex > activeQuizQuestionCount)
+
+  const autoRaceGoalCount =
+    isLimitEnabled && !isRangeInvalid
+      ? Math.max(1, effectiveEndIndex - effectiveStartIndex + 1)
+      : Math.max(1, activeQuizQuestionCount)
 
   const renderFolderButton = (node: FolderNode, depth: number) => {
     const isSelected = selectedFolder === node.path
@@ -500,6 +521,8 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
       }
     } else if (winner.id === "mode:practice") {
       setGameMode("practice")
+    } else if (winner.id === "mode:race" || winner.id === "race") {
+      setGameMode("race")
     } else if (winner.id === "minigame:none") {
       setGameMode("versus")
       setMinigameSelection("none")
@@ -719,8 +742,35 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
 
     setMinigameOptions(nextMinigame ?? null)
 
+    const resolvedRaceGoal = (() => {
+      if (raceGoalDraft === null) {
+        return raceOptions.goal
+      }
+
+      const trimmed = raceGoalDraft.trim()
+
+      if (trimmed === "") {
+        return undefined
+      }
+
+      const parsed = parseInt(trimmed, 10)
+
+      if (Number.isFinite(parsed)) {
+        return Math.max(1, Math.min(200, parsed))
+      }
+
+      return raceOptions.goal
+    })()
+
+    const raceConfig: RaceOptions = {
+      penaltyMode: raceOptions.penaltyMode,
+      winnerCount: raceOptions.winnerCount,
+      ...(resolvedRaceGoal !== undefined ? { goal: resolvedRaceGoal } : {}),
+      direction: isReverseAllowed ? raceOptions.direction : "normal",
+    }
+
     const startOptions = {
-      shuffle,
+      shuffle: gameMode === "race" ? true : shuffle,
       easyMode: isEasyModeLockedOn ? true : easyMode,
       ...(gameMode === "versus" ? { autoAdvance } : {}),
       ...(timeLimitMin !== null ? { timeLimitSec: timeLimitMin * 60 } : {}),
@@ -731,6 +781,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
           }
         : {}),
       ...(nextMinigame ? { minigame: nextMinigame } : {}),
+      ...(gameMode === "race" ? { race: raceConfig } : {}),
     }
 
     setIsStarting(true)
@@ -1134,12 +1185,12 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
         </div>
 
         {/* Right Column: Compact Settings Dashboard */}
-        <div className="flex w-full shrink-0 flex-col gap-4 self-stretch rounded-2xl border border-white/15 bg-white/10 p-5 shadow-2xl backdrop-blur-md lg:w-96 lg:self-start">
-          <h3 className="flex items-center justify-center gap-1.5 border-b border-white/10 pb-2 text-center text-lg font-bold text-white">
+        <div className="flex w-full shrink-0 flex-col gap-3 self-stretch rounded-2xl border border-white/15 bg-white/10 p-4 shadow-2xl backdrop-blur-md lg:sticky lg:top-4 lg:max-h-[calc(100dvh-5.75rem)] lg:w-96 lg:self-start">
+          <h3 className="flex shrink-0 items-center justify-center gap-1.5 border-b border-white/10 pb-1.5 text-center text-base font-bold text-white">
             ⚙️ {t("game:lobbySettings", "Lobby Settings")}
           </h3>
 
-          <div className="flex flex-col gap-4">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
             {/* Active Quiz and Change Quiz Button */}
             <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 p-3 sm:flex-row">
               <div className="min-w-0 flex-1 text-center sm:text-left">
@@ -1166,26 +1217,45 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
               <span className="text-xs font-semibold tracking-wider text-white/60 uppercase">
                 {t("game:gameModeLabel", "Game Mode")}
               </span>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-3 gap-2">
                 <button
+                  type="button"
                   onClick={() => setGameMode("versus")}
-                  className={`rounded-xl py-2.5 text-sm font-bold transition-all ${
+                  className={clsx(
+                    "flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-bold whitespace-nowrap transition-all sm:text-sm",
                     gameMode === "versus"
-                      ? "bg-primary shadow-primary/20 scale-[1.02] text-white shadow-lg"
-                      : "bg-white/10 text-white/70 hover:bg-white/15"
-                  }`}
+                      ? "bg-primary shadow-primary/20 scale-[1.02] text-slate-950 shadow-lg"
+                      : "bg-white/10 text-white/70 hover:bg-white/15",
+                  )}
                 >
-                  ⚔️ {t("game:versusMode")}
+                  <Swords className="size-3.5 shrink-0" />
+                  <span>{t("game:versusMode")}</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => setGameMode("practice")}
-                  className={`rounded-xl py-2.5 text-sm font-bold transition-all ${
+                  className={clsx(
+                    "flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-bold whitespace-nowrap transition-all sm:text-sm",
                     gameMode === "practice"
                       ? "scale-[1.02] bg-emerald-500 text-white shadow-lg shadow-emerald-500/20"
-                      : "bg-white/10 text-white/70 hover:bg-white/15"
-                  }`}
+                      : "bg-white/10 text-white/70 hover:bg-white/15",
+                  )}
                 >
-                  📖 {t("game:practiceMode")}
+                  <BookOpen className="size-3.5 shrink-0" />
+                  <span>{t("game:practiceMode")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGameMode("race")}
+                  className={clsx(
+                    "flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-bold whitespace-nowrap transition-all sm:text-sm",
+                    gameMode === "race"
+                      ? "scale-[1.02] bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20"
+                      : "bg-white/10 text-white/70 hover:bg-white/15",
+                  )}
+                >
+                  <Flag className="size-3.5 shrink-0" />
+                  <span>{t("game:raceMode")}</span>
                 </button>
               </div>
             </div>
@@ -1235,19 +1305,21 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
 
             {/* Shuffle & Limit Range Options */}
             <div className="flex flex-col gap-3.5 border-t border-white/10 pt-3.5">
-              <label className="flex cursor-pointer items-center gap-3 text-sm font-semibold text-white select-none hover:text-white/90">
-                <div className="relative shrink-0">
-                  <input
-                    type="checkbox"
-                    checked={shuffle}
-                    onChange={(e) => setShuffle(e.target.checked)}
-                    className="peer sr-only"
-                  />
-                  <div className="peer-checked:bg-primary peer-checked:border-primary h-5 w-9 rounded-full border border-white/20 bg-white/10 transition-all duration-200" />
-                  <div className="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-200 peer-checked:translate-x-4" />
-                </div>
-                <span>{t("manager:quizz.shuffle")}</span>
-              </label>
+              {gameMode !== "race" && (
+                <label className="flex cursor-pointer items-center gap-3 text-sm font-semibold text-white select-none hover:text-white/90">
+                  <div className="relative shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={shuffle}
+                      onChange={(e) => setShuffle(e.target.checked)}
+                      className="peer sr-only"
+                    />
+                    <div className="peer-checked:bg-primary peer-checked:border-primary h-5 w-9 rounded-full border border-white/20 bg-white/10 transition-all duration-200" />
+                    <div className="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-200 peer-checked:translate-x-4" />
+                  </div>
+                  <span>{t("manager:quizz.shuffle")}</span>
+                </label>
+              )}
 
               {gameMode === "versus" && (
                 <div className="flex flex-col gap-1">
@@ -1522,9 +1594,253 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
               </div>
             </div>
 
-            {/* Mini-Game Options */}
-            <div className="flex flex-col gap-3 border-t border-white/10 pt-3.5">
-              {gameMode === "versus" ? (
+            {/* Mode-specific Options */}
+            <div className="flex flex-col gap-2.5 border-t border-white/10 pt-2.5">
+              {gameMode === "race" && (
+                <div className="flex flex-col gap-2.5">
+                  {/* Penalty Mode */}
+                  <div className="flex flex-col gap-1">
+                    <span className="text-xs font-semibold tracking-wider text-white/60 uppercase">
+                      {t("game:race.modeLabel")}
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateRaceOptions({ penaltyMode: "reset" })
+                        }
+                        className={clsx(
+                          "flex cursor-pointer flex-col items-start gap-0.5 rounded-xl border p-2 text-left transition-all",
+                          raceOptions.penaltyMode === "reset"
+                            ? "border-rose-300/70 bg-rose-500/25 text-white shadow-md"
+                            : "border-white/10 bg-white/5 text-white/75 hover:bg-white/10",
+                        )}
+                      >
+                        <span className="flex items-center gap-1.5 text-xs font-black">
+                          <RotateCcw className="size-3.5 shrink-0 text-rose-300" />
+                          <span>{t("game:race.classicMode")}</span>
+                        </span>
+                        <span className="text-[10px] leading-snug text-white/70">
+                          {t("game:race.classicDesc")}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateRaceOptions({ penaltyMode: "keep" })
+                        }
+                        className={clsx(
+                          "flex cursor-pointer flex-col items-start gap-0.5 rounded-xl border p-2 text-left transition-all",
+                          raceOptions.penaltyMode === "keep"
+                            ? "border-emerald-300/70 bg-emerald-500/25 text-white shadow-md"
+                            : "border-white/10 bg-white/5 text-white/75 hover:bg-white/10",
+                        )}
+                      >
+                        <span className="flex items-center gap-1.5 text-xs font-black">
+                          <Zap className="size-3.5 shrink-0 text-emerald-300" />
+                          <span>{t("game:race.fastMode")}</span>
+                        </span>
+                        <span className="text-[10px] leading-snug text-white/70">
+                          {t("game:race.fastDesc")}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Winners */}
+                  <div className="flex flex-col gap-1">
+                    <span className="text-xs font-semibold tracking-wider text-white/60 uppercase">
+                      {t("game:race.winnersLabel")}
+                    </span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {RACE_WINNER_OPTIONS.map((option) => {
+                        const isSelected = raceOptions.winnerCount === option
+
+                        return (
+                          <button
+                            key={String(option)}
+                            type="button"
+                            onClick={() =>
+                              updateRaceOptions({ winnerCount: option })
+                            }
+                            className={clsx(
+                              "cursor-pointer rounded-lg px-2 py-1 text-xs font-bold transition-all",
+                              isSelected
+                                ? "bg-amber-400 text-slate-950 shadow"
+                                : "bg-white/10 text-white/75 hover:bg-white/15",
+                            )}
+                          >
+                            {option === "all"
+                              ? t("game:race.winnersAll")
+                              : option}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Finish Goal */}
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold tracking-wider text-white/60 uppercase">
+                        {t("game:race.goalLabel")}
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={200}
+                        placeholder={t("game:lobby.autoPlaceholder", "Auto")}
+                        aria-label={t("game:race.goalLabel")}
+                        value={
+                          raceGoalDraft ??
+                          (raceOptions.goal === undefined
+                            ? ""
+                            : String(raceOptions.goal))
+                        }
+                        onFocus={() =>
+                          setRaceGoalDraft(
+                            raceOptions.goal === undefined
+                              ? ""
+                              : String(raceOptions.goal),
+                          )
+                        }
+                        onChange={(e) => {
+                          const raw = e.target.value
+                          setRaceGoalDraft(raw)
+
+                          if (raw.trim() === "") {
+                            updateRaceOptions({ goal: undefined })
+
+                            return
+                          }
+
+                          const parsed = parseInt(raw, 10)
+
+                          if (Number.isFinite(parsed) && parsed >= 1) {
+                            updateRaceOptions({
+                              goal: Math.min(200, parsed),
+                            })
+                          }
+                        }}
+                        onBlur={(e) => {
+                          const trimmed = e.target.value.trim()
+
+                          if (trimmed === "") {
+                            updateRaceOptions({ goal: undefined })
+                          } else {
+                            const parsed = parseInt(trimmed, 10)
+                            updateRaceOptions({
+                              goal: Number.isFinite(parsed)
+                                ? Math.max(1, Math.min(200, parsed))
+                                : undefined,
+                            })
+                          }
+
+                          setRaceGoalDraft(null)
+                        }}
+                        className="focus:ring-primary w-20 rounded-lg border border-white/20 bg-white/10 px-2 py-1 text-center text-xs font-bold text-white placeholder-white/40 focus:ring-1 focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRaceGoalDraft(null)
+                          updateRaceOptions({ goal: undefined })
+                        }}
+                        className={clsx(
+                          "cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all",
+                          raceOptions.goal === undefined
+                            ? "bg-amber-400 text-slate-950 shadow"
+                            : "bg-white/10 text-white/75 hover:bg-white/15",
+                        )}
+                      >
+                        {t("game:race.goalAuto", { count: autoRaceGoalCount })}
+                      </button>
+                      {RACE_GOAL_PRESETS.map((preset) => {
+                        const isSelected = raceOptions.goal === preset
+
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              setRaceGoalDraft(null)
+                              updateRaceOptions({ goal: preset })
+                            }}
+                            className={clsx(
+                              "cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-bold tabular-nums transition-all",
+                              isSelected
+                                ? "bg-amber-400 text-slate-950 shadow"
+                                : "bg-white/10 text-white/75 hover:bg-white/15",
+                            )}
+                          >
+                            {preset}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Prompt Direction */}
+                  <div className="flex flex-col gap-1">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-white/60 uppercase">
+                      <ArrowLeftRight className="size-3.5 shrink-0" />
+                      <span>{t("game:race.directionLabel")}</span>
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateRaceOptions({ direction: "normal" })
+                        }
+                        className={clsx(
+                          "cursor-pointer rounded-lg px-2.5 py-1 text-xs font-bold transition-all",
+                          !isReverseAllowed || raceOptions.direction === "normal"
+                            ? "bg-amber-400 text-slate-950 shadow"
+                            : "bg-white/10 text-white/75 hover:bg-white/15",
+                        )}
+                      >
+                        {t("game:race.directionNormal")}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!isReverseAllowed}
+                        onClick={() =>
+                          updateRaceOptions({ direction: "reversed" })
+                        }
+                        className={clsx(
+                          "rounded-lg px-2.5 py-1 text-xs font-bold transition-all",
+                          !isReverseAllowed &&
+                            "cursor-not-allowed bg-white/5 text-white/35",
+                          isReverseAllowed &&
+                            raceOptions.direction === "reversed" &&
+                            "cursor-pointer bg-sky-400 text-slate-950 shadow",
+                          isReverseAllowed &&
+                            raceOptions.direction !== "reversed" &&
+                            "cursor-pointer bg-white/10 text-white/75 hover:bg-white/15",
+                        )}
+                      >
+                        {t("game:race.directionReversed")}
+                      </button>
+                    </div>
+                    {!isReverseAllowed && (
+                      <p className="text-[11px] leading-snug text-amber-200/80">
+                        {t("game:race.directionReversedHint")}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Shuffled Choices Hint */}
+                  <p className="flex items-center gap-1.5 text-[11px] leading-snug text-white/65">
+                    <Shuffle className="size-3.5 shrink-0 text-white/50" />
+                    <span>{t("game:race.shuffledChoicesHint")}</span>
+                  </p>
+                </div>
+              )}
+
+              {gameMode === "versus" && (
                 <>
                   <label className="flex flex-col gap-1.5">
                     <span className="text-xs font-semibold tracking-wider text-white/60 uppercase">
@@ -1790,7 +2106,9 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                       />
                     )}
                 </>
-              ) : (
+              )}
+
+              {gameMode === "practice" && (
                 <>
                   <label className="flex flex-col gap-1.5">
                     <span className="text-xs font-semibold tracking-wider text-white/60 uppercase">
@@ -1842,11 +2160,11 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
             </div>
 
             {/* Poll Class Button */}
-            <div className="border-t border-white/10 pt-3.5">
+            <div className="border-t border-white/10 pt-2.5">
               <button
                 type="button"
                 onClick={() => setPollModalOpen(true)}
-                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-amber-300/35 bg-amber-400/15 px-4 py-2.5 text-sm font-bold text-amber-100 transition-all hover:bg-amber-400/25 active:scale-[0.98]"
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-amber-300/35 bg-amber-400/15 px-4 py-2 text-sm font-bold text-amber-100 transition-all hover:bg-amber-400/25 active:scale-[0.98]"
               >
                 <BarChart3 className="size-4 text-amber-300" />
                 <span>{t("game:lobby.pollClass", "Poll Class")}</span>
@@ -1857,7 +2175,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
             </div>
 
             {/* Audio Volume Control */}
-            <div className="flex flex-col gap-2 border-t border-white/10 pt-3.5">
+            <div className="flex flex-col gap-1.5 border-t border-white/10 pt-2.5">
               <div className="flex items-center justify-between text-xs font-semibold tracking-wider text-white/60 uppercase">
                 <span>{t("game:lobby.audioVolumeLabel", "Audio Volume")}</span>
                 <span className="text-white/80 tabular-nums">
@@ -1912,29 +2230,34 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
               </div>
             </div>
 
-            {/* Start Game Action */}
-            <div className="flex flex-col items-center border-t border-white/10 pt-4">
-              <button
-                type="button"
-                onClick={handleStartGame}
-                disabled={isRangeInvalid || isStarting}
-                className={clsx(
-                  "flex w-full items-center justify-center gap-1.5 rounded-xl py-3.5 text-lg font-extrabold shadow-lg transition-all duration-300 hover:scale-[1.01] active:scale-95",
-                  (isRangeInvalid || isStarting) &&
-                    "cursor-not-allowed bg-white/10 text-white/30 shadow-none",
-                  !isRangeInvalid &&
-                    !isStarting &&
-                    gameMode === "practice" &&
-                    "bg-emerald-600 text-white shadow-emerald-600/20 hover:bg-emerald-500",
-                  !isRangeInvalid &&
-                    !isStarting &&
-                    gameMode !== "practice" &&
-                    "bg-primary shadow-primary/20 text-slate-950 hover:brightness-110",
-                )}
-              >
-                🚀 {t("manager:quizz.startGame")}
-              </button>
-            </div>
+          </div>
+
+          {/* Start Game Action (pinned above fold) */}
+          <div className="flex shrink-0 flex-col items-center border-t border-white/10 pt-3">
+            <button
+              type="button"
+              onClick={handleStartGame}
+              disabled={isRangeInvalid || isStarting}
+              className={clsx(
+                "flex w-full items-center justify-center gap-1.5 rounded-xl py-3 text-lg font-extrabold shadow-lg transition-all duration-300 hover:scale-[1.01] active:scale-95",
+                (isRangeInvalid || isStarting) &&
+                  "cursor-not-allowed bg-white/10 text-white/30 shadow-none",
+                !isRangeInvalid &&
+                  !isStarting &&
+                  gameMode === "practice" &&
+                  "bg-emerald-600 text-white shadow-emerald-600/20 hover:bg-emerald-500",
+                !isRangeInvalid &&
+                  !isStarting &&
+                  gameMode === "race" &&
+                  "bg-amber-500 text-slate-950 shadow-amber-500/20 hover:bg-amber-400",
+                !isRangeInvalid &&
+                  !isStarting &&
+                  gameMode === "versus" &&
+                  "bg-primary shadow-primary/20 text-slate-950 hover:brightness-110",
+              )}
+            >
+              🚀 {t("manager:quizz.startGame")}
+            </button>
           </div>
         </div>
       </div>

@@ -8,7 +8,15 @@ import AvatarPickerModal from "@razzia/web/features/game/components/AvatarPicker
 import { useSocket } from "@razzia/web/features/game/contexts/socket-context"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
 import clsx from "clsx"
-import { Check, CheckCircle2, Sparkles, Vote } from "lucide-react"
+import {
+  Check,
+  CheckCircle2,
+  Clock,
+  Flag,
+  Sparkles,
+  Trophy,
+  Vote,
+} from "lucide-react"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -16,7 +24,33 @@ interface Props {
   data: PlayerStatusDataMap["WAIT"]
 }
 
-const Wait = ({ data: { text, correctSentences } }: Props) => {
+const formatRaceTime = (ms: number): string => {
+  const totalTenths = Math.max(0, Math.round(ms / 100))
+  const minutes = Math.floor(totalTenths / 600)
+  const remainingTenths = totalTenths % 600
+  const seconds = Math.floor(remainingTenths / 10)
+  const tenths = remainingTenths % 10
+
+  if (minutes > 0) {
+    const paddedSeconds = String(seconds).padStart(2, "0")
+
+    return `${minutes}m ${paddedSeconds}.${tenths}s`
+  }
+
+  return `${seconds}.${tenths}s`
+}
+
+const Wait = ({
+  data: {
+    text,
+    correctSentences,
+    raceFinishedRank,
+    raceGoal,
+    raceFinishTimeMs,
+    raceWinnersFilled,
+    raceWinnerTarget,
+  },
+}: Props) => {
   const { t } = useTranslation()
   const { socket } = useSocket()
   const { gameId, player, setPlayer, lobbyPoll, setMyPollVote, teamConfig } =
@@ -111,6 +145,58 @@ const Wait = ({ data: { text, correctSentences } }: Props) => {
       }
     }
   }, [correctSentences])
+
+  if (raceFinishedRank !== undefined) {
+    return (
+      <section className="relative mx-auto flex w-full max-w-7xl flex-1 flex-col items-center justify-center p-6 text-white select-none">
+        <div className="flex w-full max-w-lg flex-col items-center gap-5 rounded-3xl border border-amber-300/35 bg-black/50 p-7 text-center shadow-2xl backdrop-blur-xl">
+          <div className="flex size-20 items-center justify-center rounded-full border border-amber-300/40 bg-amber-400/20 text-amber-300 shadow-lg">
+            <Trophy className="size-10" />
+          </div>
+
+          <h2 className="text-3xl font-black tracking-tight text-white drop-shadow-md md:text-4xl">
+            {t("game:race.finishedWaitingTitle", { rank: raceFinishedRank })}
+          </h2>
+
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            {raceFinishTimeMs !== undefined && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-sm font-black text-white tabular-nums">
+                <Clock className="size-4 shrink-0 text-amber-300" />
+                <span>{formatRaceTime(raceFinishTimeMs)}</span>
+              </span>
+            )}
+            {raceWinnersFilled !== undefined &&
+              raceWinnerTarget !== undefined && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/40 bg-emerald-500/20 px-3.5 py-1.5 text-sm font-black text-emerald-100 tabular-nums">
+                  <Flag className="size-4 shrink-0 text-emerald-300" />
+                  <span>
+                    {t("game:race.winnersProgress", {
+                      filled: raceWinnersFilled,
+                      target: raceWinnerTarget,
+                    })}
+                  </span>
+                </span>
+              )}
+            {raceGoal !== undefined && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-300/40 bg-sky-500/20 px-3.5 py-1.5 text-sm font-black text-sky-100 tabular-nums">
+                <span>
+                  {t("game:race.progressBanner", {
+                    progress: raceGoal,
+                    goal: raceGoal,
+                  })}
+                </span>
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2.5 text-base font-semibold text-white/75">
+            <Clock className="size-4 shrink-0 animate-pulse text-amber-300" />
+            <span>{t("game:race.finishedWaitingSub")}</span>
+          </div>
+        </div>
+      </section>
+    )
+  }
 
   return (
     <section className="relative mx-auto flex w-full max-w-7xl flex-1 flex-col items-center justify-center gap-6 p-6 text-white select-none">

@@ -50,6 +50,10 @@ const LobbyPollModal = ({
           id: "mode:practice",
           label: t("game:lobby.pollOptionPractice", "Practice"),
         },
+        {
+          id: "mode:race",
+          label: t("game:lobby.pollOptionRace", "Race"),
+        },
       ]
     }
 
@@ -61,6 +65,10 @@ const LobbyPollModal = ({
       {
         id: "mode:practice",
         label: t("game:lobby.pollOptionPractice", "Practice"),
+      },
+      {
+        id: "mode:race",
+        label: t("game:lobby.pollOptionRace", "Race"),
       },
     ]
   }, [versusGames.length, t])

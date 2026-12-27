@@ -638,6 +638,22 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
     withManagerGame(gameId, (game) => game.sprintSkipToMinigame(socket)),
   )
 
+  socket.on(EVENTS.RACE.SUBMIT, ({ gameId, data }) =>
+    withGame(gameId, socket, (game) =>
+      game.raceSubmit(socket, {
+        questionIndex: data.questionIndex,
+        cardId: data.cardId,
+        submittedSentence: data.submittedSentence,
+        submittedChunks: data.submittedChunks,
+        answerIds: data.answerIds,
+      }),
+    ),
+  )
+
+  socket.on(EVENTS.RACE.NEXT_RACE, ({ gameId }) =>
+    withManagerGame(gameId, (game) => game.startNextRace(socket)),
+  )
+
   socket.on(EVENTS.MANAGER.PLAY_AGAIN, ({ gameId }) =>
     withManagerGame(gameId, (game) => game.playAgain(socket)),
   )

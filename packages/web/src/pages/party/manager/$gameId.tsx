@@ -49,7 +49,7 @@ const ManagerGamePage = () => {
     setTeamConfig,
   } = useManagerStore()
   const { setQuestionStates } = useQuestionStore()
-  const { setMode, setMinigameOptions } = useGameModeStore()
+  const { setMode, setMinigameOptions, setRaceOptions } = useGameModeStore()
   const { t } = useTranslation()
 
   useEffect(() => {
@@ -69,6 +69,13 @@ const ManagerGamePage = () => {
       if (name === STATUS.SHOW_ROOM || name === STATUS.FINISHED) {
         setSessionTimer(null)
         setAutoAdvance({ enabled: false, remainingMs: null })
+      }
+
+      if (
+        name === STATUS.RACE_PROGRESS ||
+        (name === STATUS.FINISHED && "raceSummary" in data && data.raceSummary)
+      ) {
+        setQuestionStates(null)
       }
 
       if (name !== STATUS.SHOW_ROOM) {
@@ -137,12 +144,35 @@ const ManagerGamePage = () => {
       autoAdvance,
       teamConfig,
       minigameOptions,
+      raceOptions,
+      canReverseRace,
     }) => {
+      let nextStatusData = reconnectStatus.data
+
+      if (
+        reconnectStatus.name === STATUS.SHOW_ROOM &&
+        typeof canReverseRace === "boolean" &&
+        (!("canReverseRace" in reconnectStatus.data) ||
+          reconnectStatus.data.canReverseRace === undefined)
+      ) {
+        nextStatusData = {
+          ...reconnectStatus.data,
+          canReverseRace,
+        }
+      }
+
       setGameId(reconnectGameId)
       setInviteCode(inviteCode)
-      setStatus(reconnectStatus.name, reconnectStatus.data)
+      setStatus(reconnectStatus.name, nextStatusData)
       setPlayers(players)
-      setQuestionStates(currentQuestion)
+      setQuestionStates(
+        reconnectStatus.name === STATUS.RACE_PROGRESS ||
+          (reconnectStatus.name === STATUS.FINISHED &&
+            "raceSummary" in reconnectStatus.data &&
+            reconnectStatus.data.raceSummary)
+          ? null
+          : currentQuestion,
+      )
       setActiveQuizzId(quizzId)
       setSessionTimer(sessionTimer ?? null)
       setLobbyPoll(lobbyPoll ?? null)
@@ -168,6 +198,10 @@ const ManagerGamePage = () => {
 
       if (minigameOptions !== undefined) {
         setMinigameOptions(minigameOptions)
+      }
+
+      if (raceOptions) {
+        setRaceOptions(raceOptions)
       }
     },
   )
@@ -244,7 +278,8 @@ const ManagerGamePage = () => {
         onNext={handleSkip}
         onBack={
           status.name === STATUS.SHOW_ROOM ||
-          status.name === STATUS.PRACTICE_PROGRESS
+          status.name === STATUS.PRACTICE_PROGRESS ||
+          status.name === STATUS.RACE_PROGRESS
             ? triggerExitConfirmation
             : undefined
         }
@@ -252,7 +287,9 @@ const ManagerGamePage = () => {
           status.name === STATUS.FINISHED ? triggerExitConfirmation : undefined
         }
         onEndEarly={
-          status.name !== STATUS.FINISHED && status.name !== STATUS.SHOW_ROOM
+          status.name !== STATUS.FINISHED &&
+          status.name !== STATUS.SHOW_ROOM &&
+          status.name !== STATUS.RACE_PROGRESS
             ? handleEndEarly
             : undefined
         }

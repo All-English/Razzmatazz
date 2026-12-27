@@ -263,3 +263,156 @@ export function formatChoiceAnswerSummary(
     .map((id) => `${String.fromCharCode(65 + id)}: ${answers[id]}`)
     .join(", ")
 }
+
+function durstenfeldShuffle<T>(items: readonly T[]): T[] {
+  const next = [...items]
+
+  for (let i = next.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const temp = next[i]
+    next[i] = next[j]
+    next[j] = temp
+  }
+
+  return next
+}
+
+function getReversibleQuestionData(
+  question: Question,
+): { prompt: string; normalizedPrompt: string; correctAnswer: string } | null {
+  if (!isSingleQuestion(question) || question.solutions.length !== 1) {
+    return null
+  }
+
+  const [solutionIndex] = question.solutions
+
+  if (
+    !Number.isInteger(solutionIndex) ||
+    solutionIndex < 0 ||
+    solutionIndex >= question.answers.length
+  ) {
+    return null
+  }
+
+  const prompt = question.prompt.trim()
+  const correctAnswer = question.answers[solutionIndex].trim()
+
+  if (prompt.length === 0 || correctAnswer.length === 0) {
+    return null
+  }
+
+  return {
+    prompt,
+    normalizedPrompt: prompt.toLowerCase(),
+    correctAnswer,
+  }
+}
+
+export function canReverseRaceQuestions(questions: Question[]): boolean {
+  const distinctPrompts = new Set<string>()
+
+  for (const question of questions) {
+    const data = getReversibleQuestionData(question)
+
+    if (!data) {
+      continue
+    }
+
+    distinctPrompts.add(data.normalizedPrompt)
+
+    if (distinctPrompts.size >= MAX_ANSWERS) {
+      return true
+    }
+  }
+
+  return false
+}
+
+export function buildReversedRaceQuestion(
+  questions: Question[],
+  index: number,
+): Question {
+  const source = questions[index]
+
+  if (
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index >= questions.length ||
+    !isSingleQuestion(source) ||
+    !canReverseRaceQuestions(questions)
+  ) {
+    return source
+  }
+
+  const target = getReversibleQuestionData(source)
+
+  if (!target) {
+    return source
+  }
+
+  const distractorByKey = new Map<string, string>()
+
+  for (let i = 0; i < questions.length; i += 1) {
+    if (i === index) {
+      continue
+    }
+
+    const candidate = getReversibleQuestionData(questions[i])
+
+    if (
+      !candidate ||
+      candidate.normalizedPrompt === target.normalizedPrompt ||
+      distractorByKey.has(candidate.normalizedPrompt)
+    ) {
+      continue
+    }
+
+    distractorByKey.set(candidate.normalizedPrompt, candidate.prompt)
+  }
+
+  const distractors = durstenfeldShuffle(
+    Array.from(distractorByKey.values()),
+  ).slice(0, MAX_ANSWERS - 1)
+  const options = durstenfeldShuffle([
+    { text: target.prompt, isCorrect: true },
+    ...distractors.map((text) => ({ text, isCorrect: false })),
+  ])
+  const answers = options.map((option) => option.text)
+  const solutionIndex = options.findIndex((option) => option.isCorrect)
+
+  return {
+    ...source,
+    prompt: target.correctAnswer,
+    answers,
+    solutions: [solutionIndex],
+  }
+}
+
+export function shuffleChoiceQuestionAnswers(question: Question): Question {
+  if (!isChoiceQuestion(question)) {
+    return question
+  }
+
+  const solutionSet = new Set(question.solutions)
+  const indexedAnswers = question.answers.map((answer, originalIndex) => ({
+    answer,
+    isSolution: solutionSet.has(originalIndex),
+  }))
+  const shuffled = durstenfeldShuffle(indexedAnswers)
+  const answers: string[] = []
+  const solutions: number[] = []
+
+  for (let i = 0; i < shuffled.length; i += 1) {
+    answers.push(shuffled[i].answer)
+
+    if (shuffled[i].isSolution) {
+      solutions.push(i)
+    }
+  }
+
+  return {
+    ...question,
+    answers,
+    solutions,
+  }
+}

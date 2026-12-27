@@ -531,6 +531,59 @@ describe("clientEventValidators", () => {
         },
       ],
       [EVENTS.SPRINT.SKIP_TO_MINIGAME, { gameId: "game-1" }],
+      [
+        EVENTS.MANAGER.START_GAME,
+        {
+          gameId: "game-1",
+          mode: "race",
+          options: {
+            timeLimitSec: 300,
+            race: {
+              penaltyMode: "reset",
+              winnerCount: 3,
+              goal: 10,
+              direction: "normal",
+            },
+          },
+        },
+      ],
+      [
+        EVENTS.MANAGER.START_GAME,
+        {
+          gameId: "game-1",
+          mode: "race",
+          options: {
+            race: {
+              penaltyMode: "keep",
+              winnerCount: "all",
+              direction: "reversed",
+            },
+          },
+        },
+      ],
+      [
+        EVENTS.RACE.SUBMIT,
+        {
+          gameId: "game-1",
+          data: {
+            questionIndex: 0,
+            cardId: 2,
+            answerIds: [1],
+          },
+        },
+      ],
+      [
+        EVENTS.RACE.SUBMIT,
+        {
+          data: {
+            questionIndex: 3,
+            submittedSentence: "Hello world",
+            submittedChunks: ["Hello", "world"],
+          },
+        },
+      ],
+      [EVENTS.RACE.NEXT_RACE, { gameId: "game-1" }],
+      [EVENTS.RACE.NEXT_RACE, {}],
       [EVENTS.SANDBOX.CREATE, { minigameId: "bomber" }],
       [
         EVENTS.SANDBOX.CREATE,
@@ -800,6 +853,93 @@ describe("clientEventValidators", () => {
           EVENTS.SPRINT.SUBMIT,
           { gameId: "g1", data: { questionIndex: 0, answerIds: [] } },
         ],
+        [
+          EVENTS.MANAGER.START_GAME,
+          {
+            gameId: "g1",
+            mode: "race",
+            options: {
+              race: {
+                penaltyMode: "invalid",
+                winnerCount: 3,
+                direction: "normal",
+              },
+            },
+          },
+        ],
+        [
+          EVENTS.MANAGER.START_GAME,
+          {
+            gameId: "g1",
+            mode: "race",
+            options: {
+              race: {
+                penaltyMode: "reset",
+                winnerCount: 5,
+                direction: "normal",
+              },
+            },
+          },
+        ],
+        [
+          EVENTS.MANAGER.START_GAME,
+          {
+            gameId: "g1",
+            mode: "race",
+            options: {
+              race: {
+                penaltyMode: "reset",
+                winnerCount: 1,
+                goal: 0,
+                direction: "normal",
+              },
+            },
+          },
+        ],
+        [
+          EVENTS.MANAGER.START_GAME,
+          {
+            gameId: "g1",
+            mode: "race",
+            options: {
+              race: {
+                penaltyMode: "reset",
+                winnerCount: 10,
+                goal: 201,
+                direction: "normal",
+              },
+            },
+          },
+        ],
+        [
+          EVENTS.MANAGER.START_GAME,
+          {
+            gameId: "g1",
+            mode: "race",
+            options: {
+              race: {
+                penaltyMode: "keep",
+                winnerCount: 1,
+                direction: "sideways",
+              },
+            },
+          },
+        ],
+        [EVENTS.RACE.SUBMIT, { gameId: "g1" }],
+        [
+          EVENTS.RACE.SUBMIT,
+          { gameId: "g1", data: { questionIndex: 0, cardId: -1, answerIds: [0] } },
+        ],
+        [
+          EVENTS.RACE.SUBMIT,
+          { gameId: "g1", data: { questionIndex: 0, cardId: 1.5, answerIds: [0] } },
+        ],
+        [
+          EVENTS.RACE.SUBMIT,
+          { gameId: "g1", data: { questionIndex: 0 } },
+        ],
+        [EVENTS.RACE.NEXT_RACE, null],
+        [EVENTS.RACE.NEXT_RACE, { gameId: 123 }],
         [EVENTS.SANDBOX.CREATE, null],
         [EVENTS.SANDBOX.CREATE, { minigameId: "" }],
         [EVENTS.SANDBOX.CREATE, { minigameId: "bomber", botCount: -1 }],

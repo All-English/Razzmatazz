@@ -7,6 +7,8 @@ import type {
   SingleChoiceQuestion,
 } from "@razzia/common/types/game"
 import {
+  buildReversedRaceQuestion,
+  canReverseRaceQuestions,
   countChoiceResponses,
   evaluateQuestionAnswer,
   formatChoiceAnswerSummary,
@@ -17,8 +19,9 @@ import {
   isMultiQuestion,
   isSentenceQuestion,
   isSingleQuestion,
+  shuffleChoiceQuestionAnswers,
 } from "@razzia/common/utils/questions"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 const legacySentenceQ: SentenceQuestion = {
   prompt: "나는 학교에 갑니다.",
@@ -353,5 +356,190 @@ describe("formatChoiceAnswerSummary", () => {
     expect(formatChoiceAnswerSummary(answers, null)).toBeNull()
     expect(formatChoiceAnswerSummary(answers, undefined)).toBeNull()
     expect(formatChoiceAnswerSummary(answers, [99])).toBeNull()
+  })
+})
+
+const makeSingleQ = (
+  prompt: string,
+  answers: string[],
+  solutions: number[],
+): SingleChoiceQuestion => ({
+  type: QUESTION_TYPES.SINGLE,
+  prompt,
+  answers,
+  solutions,
+  cooldown: 5,
+  time: 20,
+})
+
+const reversibleDeck: Question[] = [
+  makeSingleQ("Apple", ["Red fruit", "Citrus", "Berry", "Melon"], [0]),
+  makeSingleQ("Banana", ["Yellow fruit", "Berry", "Root", "Nut"], [0]),
+  makeSingleQ("Carrot", ["Orange vegetable", "Leaf", "Grain", "Fruit"], [0]),
+  makeSingleQ("Spinach", ["Leafy green", "Root", "Fruit", "Seed"], [0]),
+  makeSingleQ("Broccoli", ["Green floret", "Berry", "Grain", "Bulb"], [0]),
+]
+
+describe("canReverseRaceQuestions", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("returns true when at least 4 qualifying single-choice questions have distinct prompts", () => {
+    expect(canReverseRaceQuestions(reversibleDeck.slice(0, 4))).toBe(true)
+    expect(canReverseRaceQuestions(reversibleDeck)).toBe(true)
+  })
+
+  it("returns false when fewer than 4 qualifying or distinct prompts exist", () => {
+    expect(canReverseRaceQuestions(reversibleDeck.slice(0, 3))).toBe(false)
+
+    // Duplicate prompts differing only in case and whitespace collapse to 3 distinct
+    expect(
+      canReverseRaceQuestions([
+        makeSingleQ("Apple", ["Red fruit", "Other"], [0]),
+        makeSingleQ("  apple  ", ["Crisp fruit", "Other"], [0]),
+        makeSingleQ("Banana", ["Yellow fruit", "Other"], [0]),
+        makeSingleQ("Carrot", ["Orange vegetable", "Other"], [0]),
+      ]),
+    ).toBe(false)
+
+    // Non-single, multi-solution, out-of-range solution, empty answer, empty prompt do not qualify
+    expect(
+      canReverseRaceQuestions([
+        makeSingleQ("Apple", ["Red fruit", "Other"], [0]),
+        makeSingleQ("Banana", ["Yellow fruit", "Other"], [0]),
+        makeSingleQ("Carrot", ["Orange vegetable", "Other"], [0]),
+        legacySentenceQ,
+        buildMultiQ(),
+        makeSingleQ("TwoSolutions", ["A", "B"], [0, 1]),
+        makeSingleQ("BadIndex", ["A", "B"], [5]),
+        makeSingleQ("EmptyAnswer", ["   ", "B"], [0]),
+        makeSingleQ("   ", ["Valid", "B"], [0]),
+      ]),
+    ).toBe(false)
+  })
+})
+
+describe("buildReversedRaceQuestion", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("flips answer into prompt, selects 3 distinct prompt distractors, shuffles, and remaps solution without mutating input", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.25)
+
+    const snapshot = structuredClone(reversibleDeck)
+    const reversed = buildReversedRaceQuestion(reversibleDeck, 0)
+
+    expect(reversibleDeck).toEqual(snapshot)
+    expect(isSingleQuestion(reversed)).toBe(true)
+
+    if (isSingleQuestion(reversed)) {
+      expect(reversed.prompt).toBe("Red fruit")
+      expect(reversed.answers).toHaveLength(4)
+      expect(reversed.solutions).toHaveLength(1)
+      expect(reversed.answers[reversed.solutions[0]]).toBe("Apple")
+
+      const normalized = reversed.answers.map((answer) =>
+        answer.trim().toLowerCase(),
+      )
+      expect(new Set(normalized).size).toBe(4)
+
+      for (const answer of reversed.answers) {
+        expect(["Apple", "Banana", "Carrot", "Spinach", "Broccoli"]).toContain(
+          answer,
+        )
+      }
+    }
+  })
+
+  it("keeps distractors case-insensitively distinct even with duplicate prompts in deck", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
+
+    const deck: Question[] = [
+      makeSingleQ("Apple", ["Red fruit", "Other"], [0]),
+      makeSingleQ("  apple ", ["Duplicate", "Other"], [0]),
+      makeSingleQ("Banana", ["Yellow fruit", "Other"], [0]),
+      makeSingleQ("banana", ["Another yellow", "Other"], [0]),
+      makeSingleQ("Carrot", ["Orange vegetable", "Other"], [0]),
+      makeSingleQ("Spinach", ["Leafy green", "Other"], [0]),
+    ]
+
+    const reversed = buildReversedRaceQuestion(deck, 0)
+
+    if (isSingleQuestion(reversed)) {
+      const normalized = reversed.answers.map((answer) =>
+        answer.trim().toLowerCase(),
+      )
+      expect(new Set(normalized).size).toBe(4)
+      expect(reversed.answers[reversed.solutions[0]]).toBe("Apple")
+    }
+  })
+
+  it("returns original question unchanged when ineligible or cannot reverse", () => {
+    const shortDeck = reversibleDeck.slice(0, 3)
+    expect(buildReversedRaceQuestion(shortDeck, 0)).toBe(shortDeck[0])
+
+    const mixedDeck: Question[] = [
+      ...reversibleDeck.slice(0, 4),
+      legacySentenceQ,
+      buildMultiQ(),
+      makeSingleQ("MultiSol", ["A", "B"], [0, 1]),
+    ]
+
+    expect(buildReversedRaceQuestion(mixedDeck, 4)).toBe(legacySentenceQ)
+    expect(buildReversedRaceQuestion(mixedDeck, 5)).toBe(mixedDeck[5])
+    expect(buildReversedRaceQuestion(mixedDeck, 6)).toBe(mixedDeck[6])
+    expect(buildReversedRaceQuestion(mixedDeck, -1)).toBeUndefined()
+    expect(buildReversedRaceQuestion(mixedDeck, 99)).toBeUndefined()
+  })
+})
+
+describe("shuffleChoiceQuestionAnswers", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("returns sentence questions unchanged", () => {
+    expect(shuffleChoiceQuestionAnswers(legacySentenceQ)).toBe(legacySentenceQ)
+  })
+
+  it("shuffles single-choice answers and remaps solution without mutating input", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+
+    const snapshot = structuredClone(singleQ)
+    const shuffled = shuffleChoiceQuestionAnswers(singleQ)
+
+    expect(singleQ).toEqual(snapshot)
+    expect(shuffled).not.toBe(singleQ)
+    expect(isSingleQuestion(shuffled)).toBe(true)
+
+    if (isSingleQuestion(shuffled)) {
+      expect(shuffled.answers).toEqual(["Paris", "Berlin", "Rome", "London"])
+      expect(shuffled.solutions).toEqual([0])
+      expect(shuffled.answers[shuffled.solutions[0]]).toBe("Paris")
+    }
+  })
+
+  it("shuffles multi-choice answers and returns sorted remapped solutions", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.2)
+
+    const multi = buildMultiQ(SCORING_MODES.STRICT)
+    const snapshot = structuredClone(multi)
+    const shuffled = shuffleChoiceQuestionAnswers(multi)
+
+    expect(multi).toEqual(snapshot)
+    expect(isMultiQuestion(shuffled)).toBe(true)
+
+    if (isMultiQuestion(shuffled)) {
+      expect(shuffled.options).toEqual({ scoringMode: SCORING_MODES.STRICT })
+      expect(shuffled.answers.toSorted()).toEqual(multi.answers.toSorted())
+      expect(shuffled.solutions).toEqual(
+        [...shuffled.solutions].sort((a, b) => a - b),
+      )
+      expect(
+        shuffled.solutions.map((idx) => shuffled.answers[idx]).toSorted(),
+      ).toEqual(["Blue", "Red"])
+    }
   })
 })

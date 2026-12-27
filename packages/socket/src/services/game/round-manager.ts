@@ -20,12 +20,16 @@ import type {
   QuestionResult,
   QuizPlayerStat,
   Quizz,
+  RaceOptions,
+  RacePlayerProgress,
+  RaceRoundSummary,
   SessionAward,
   SessionTimerState,
   TeamConfig,
   TeamStanding,
 } from "@razzia/common/types/game"
 import type {
+  RaceProgressData,
   Server,
   Socket,
   SprintProgressData,
@@ -36,6 +40,7 @@ import {
   type StatusDataMap,
 } from "@razzia/common/types/game/status"
 import {
+  canReverseRaceQuestions,
   countChoiceResponses,
   evaluateQuestionAnswer,
   formatChoiceAnswerSummary,
@@ -53,6 +58,10 @@ import {
   type MinigameRoundCompleteInfo,
 } from "@razzia/socket/services/game/minigame-manager"
 import type { PlayerManager } from "@razzia/socket/services/game/player-manager"
+import {
+  RaceManager,
+  type RaceSubmission,
+} from "@razzia/socket/services/game/race-manager"
 import {
   buildActiveQuestionPayload,
   SprintManager,
@@ -127,6 +136,37 @@ const toMinigamePlayer = (player: Player): MinigamePlayer => ({
   ...(player.teamId ? { teamId: player.teamId } : {}),
 })
 
+const DEFAULT_RACE_OPTIONS: RaceOptions = {
+  penaltyMode: "reset",
+  winnerCount: 1,
+  direction: "normal",
+}
+
+const computeRacePoints = (entry: RacePlayerProgress): number =>
+  entry.correctCount * 100 +
+  (entry.finishRank ? Math.max(0, 500 - (entry.finishRank - 1) * 50) : 0)
+
+const buildRaceTop = (
+  standings: RacePlayerProgress[],
+): StatusDataMap[typeof STATUS.FINISHED]["top"] =>
+  standings.slice(0, 3).map((entry) => ({
+    username: entry.username,
+    points: computeRacePoints(entry),
+    ...(entry.avatar ? { avatar: entry.avatar } : {}),
+    ...(entry.accessory ? { accessory: entry.accessory } : {}),
+  }))
+
+const buildRaceQuizStats = (
+  standings: RacePlayerProgress[],
+): QuizPlayerStat[] =>
+  standings.map((entry) => ({
+    clientId: entry.clientId,
+    username: entry.username,
+    correctCount: entry.correctCount,
+    wrongCount: entry.wrongCount,
+    points: computeRacePoints(entry),
+  }))
+
 export interface RoundStartOptions {
   shuffle?: boolean
   startIndex?: number
@@ -136,12 +176,14 @@ export interface RoundStartOptions {
   autoAdvance?: boolean
   teamConfig?: TeamConfig
   minigame?: MinigameSessionOptions
+  race?: RaceOptions
 }
 
 export class RoundManager {
   private readonly opts: RoundManagerOptions
   private readonly minigameManager: MinigameManager
   private readonly sprintManager: SprintManager
+  private readonly raceManager: RaceManager
   private started = false
   private mode: GameMode = "practice"
   private easyMode = false
@@ -197,6 +239,14 @@ export class RoundManager {
     string,
     ReturnType<typeof setTimeout>
   >()
+
+  // Race mode state
+  private raceOptions: RaceOptions | null = null
+  private raceRound = 0
+  private raceResultsSaved = false
+  private lastRaceProgress: RaceProgressData | null = null
+  private lastRaceSummary: RaceRoundSummary | null = null
+  private lastRaceCanStartNext = false
 
   // Session soft timer state (projector-only)
   private sessionTimerTotalSec: number | null = null
@@ -276,6 +326,34 @@ export class RoundManager {
         }
       },
     })
+
+    this.raceManager = new RaceManager({
+      getQuestions: () => this.opts.quizz.questions,
+      getPlayers: () => this.opts.players.getAll(),
+      getPlayerById: (socketId) => this.opts.players.findById(socketId),
+      getSubject: () => this.opts.quizz.subject,
+      sendStatus: (target, status, data) =>
+        this.opts.send(target, status, data),
+      emitProgress: (data) => {
+        this.lastRaceProgress = data
+        this.opts.send(this.opts.getManagerId(), STATUS.RACE_PROGRESS, data)
+        this.opts.io.to(this.opts.gameId).emit(EVENTS.RACE.PROGRESS, data)
+      },
+      emitUpdateQuestion: (socketId, data) => {
+        this.opts.io.to(socketId).emit(EVENTS.GAME.UPDATE_QUESTION, data)
+      },
+      onQuizAttempt: ({ player, correct, points }) => {
+        this.recordQuizStat(player, correct, points)
+      },
+      onFinish: (summary) => {
+        this.handleRaceFinished(summary)
+      },
+      onEmptyQuiz: () => {
+        if (this.started && this.mode === "race") {
+          this.finishRaceEarly()
+        }
+      },
+    })
   }
 
   updateQuizz(quizz: Quizz): void {
@@ -299,11 +377,43 @@ export class RoundManager {
     return this.minigameOptions ? structuredClone(this.minigameOptions) : null
   }
 
+  getRaceOptions(): RaceOptions | null {
+    return this.raceOptions ? structuredClone(this.raceOptions) : null
+  }
+
+  getRaceRound(): number {
+    return this.raceRound
+  }
+
+  getCanReverseRace(): boolean {
+    return canReverseRaceQuestions(this.originalQuizz.questions)
+  }
+
+  getLastRaceProgress(): RaceProgressData | null {
+    return this.lastRaceProgress
+  }
+
   getReconnectInfo(clientId?: string) {
     if (this.mode === "practice" && clientId) {
       return {
         current: (this.practiceProgress.get(clientId) ?? 0) + 1,
         total: this.opts.quizz.questions.length,
+      }
+    }
+
+    if (this.mode === "race") {
+      if (clientId) {
+        return this.raceManager.getPlayerQuestionCounter(clientId)
+      }
+
+      const total =
+        this.raceManager.getGoal() > 0
+          ? this.raceManager.getGoal()
+          : Math.max(1, this.opts.quizz.questions.length)
+
+      return {
+        current: Math.max(1, this.raceRound),
+        total,
       }
     }
 
@@ -370,6 +480,28 @@ export class RoundManager {
     name: Status
     data: StatusDataMap[Status]
   } | null {
+    if (
+      this.mode === "race" &&
+      this.started &&
+      this.raceManager.isActive() &&
+      this.lastRaceProgress
+    ) {
+      return {
+        name: STATUS.RACE_PROGRESS,
+        data: this.lastRaceProgress,
+      }
+    }
+
+    if (this.mode === "race" && !this.started && this.lastRaceSummary) {
+      return {
+        name: STATUS.FINISHED,
+        data: this.buildHostRaceFinishedData(
+          this.lastRaceSummary,
+          this.lastRaceCanStartNext,
+        ),
+      }
+    }
+
     if (this.minigamePhase === "sprint") {
       return {
         name: STATUS.SPRINT_PROGRESS,
@@ -408,6 +540,27 @@ export class RoundManager {
     status: { name: Status; data: StatusDataMap[Status] }
     currentQuestion: { current: number; total: number }
   } | null {
+    if (this.mode === "race" && this.started && this.raceManager.isActive()) {
+      return this.raceManager.getReconnectStatusForPlayer(player)
+    }
+
+    if (this.mode === "race" && !this.started && this.lastRaceSummary) {
+      return {
+        status: {
+          name: STATUS.FINISHED,
+          data: this.buildPlayerRaceFinishedData(
+            player.clientId,
+            this.lastRaceSummary,
+            this.lastRaceCanStartNext,
+          ),
+        },
+        currentQuestion: {
+          current: this.lastRaceSummary.goal,
+          total: this.lastRaceSummary.goal,
+        },
+      }
+    }
+
     if (this.minigamePhase === "sprint") {
       return this.sprintManager.getReconnectStatusForPlayer(player)
     }
@@ -456,6 +609,7 @@ export class RoundManager {
   handlePlayerReconnect(player: Player): void {
     this.clearPracticeTimeout(player.clientId)
     this.sprintManager.cancelPendingNextForPlayer(player.clientId)
+    this.raceManager.handlePlayerReconnect(player)
     this.minigameManager.handlePlayerReconnect(toMinigamePlayer(player))
   }
 
@@ -463,9 +617,16 @@ export class RoundManager {
     this.minigameManager.handleHostReconnect()
   }
 
+  handlePlayerDisconnect(clientId: string): void {
+    if (this.started && this.mode === "race" && this.raceManager.isActive()) {
+      this.raceManager.handlePlayerDisconnect(clientId)
+    }
+  }
+
   handlePlayerLeave(player: Player): void {
     this.clearPracticeTimeout(player.clientId)
     this.sprintManager.cancelPendingNextForPlayer(player.clientId)
+    this.raceManager.handlePlayerLeave(player.clientId)
     this.minigameManager.handlePlayerLeave(toMinigamePlayer(player))
   }
 
@@ -569,6 +730,68 @@ export class RoundManager {
     this.sprintManager.skipToMinigame()
   }
 
+  raceSubmit(socket: Socket, submission: RaceSubmission): void {
+    if (!this.started || this.mode !== "race" || !this.raceManager.isActive()) {
+      return
+    }
+
+    this.raceManager.submit(socket.id, submission)
+  }
+
+  async startNextRace(socket: Socket): Promise<void> {
+    if (
+      this.started ||
+      this.mode !== "race" ||
+      this.sessionTimeExpired ||
+      socket.id !== this.opts.getManagerId() ||
+      this.raceOptions === null
+    ) {
+      return
+    }
+
+    if (this.opts.players.count() === 0) {
+      socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:game.noPlayersConnected")
+
+      return
+    }
+
+    if (this.opts.quizz.questions.length === 0) {
+      socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:quizz.noQuestions")
+
+      return
+    }
+
+    this.cancelPendingDelay()
+    this.questionSeq += 1
+    const seq = this.questionSeq
+
+    this.raceRound += 1
+    this.raceResultsSaved = false
+    this.lastRaceProgress = null
+    this.lastRaceSummary = null
+    this.lastRaceCanStartNext = false
+    this.quizStats.clear()
+    this.started = true
+    this.questionPhase = "idle"
+    this.opts.onNewQuestion()
+
+    this.opts.broadcast(STATUS.SHOW_START, {
+      time: 3,
+      subject: this.opts.quizz.subject,
+    })
+
+    const completedIntro = await this.waitSeconds(3)
+
+    if (!completedIntro || seq !== this.questionSeq || !this.isStarted()) {
+      return
+    }
+
+    this.raceManager.start({
+      options: this.raceOptions,
+      raceRound: this.raceRound,
+    })
+  }
+
   updatePlayerId(oldId: string, newId: string): void {
     if (oldId === newId) {
       return
@@ -611,6 +834,13 @@ export class RoundManager {
     this.tempOldTeamLeaderboard = null
     this.phaseSeq += 1
     this.sprintManager.reset()
+    this.raceManager.reset()
+    this.raceOptions = null
+    this.raceRound = 0
+    this.raceResultsSaved = false
+    this.lastRaceProgress = null
+    this.lastRaceSummary = null
+    this.lastRaceCanStartNext = false
     this.minigameManager.resetSession()
     this.minigameOptions = null
     this.activePracticeMinigameId = null
@@ -664,6 +894,7 @@ export class RoundManager {
 
     const isPerPlayerMode =
       mode === "practice" ||
+      mode === "race" ||
       (options?.minigame?.trigger === "class-sprint" &&
         options.minigame.selection !== "none")
 
@@ -722,6 +953,26 @@ export class RoundManager {
     this.tempOldTeamLeaderboard = null
     this.minigameOptions = options?.minigame ?? null
 
+    if (mode === "race") {
+      this.raceOptions = options?.race
+        ? structuredClone(options.race)
+        : { ...DEFAULT_RACE_OPTIONS }
+      this.raceRound = 1
+      this.raceResultsSaved = false
+      this.lastRaceProgress = null
+      this.lastRaceSummary = null
+      this.lastRaceCanStartNext = false
+      this.quizStats.clear()
+      this.opts.onNewQuestion()
+    } else {
+      this.raceOptions = null
+      this.raceRound = 0
+      this.raceResultsSaved = false
+      this.lastRaceProgress = null
+      this.lastRaceSummary = null
+      this.lastRaceCanStartNext = false
+    }
+
     if (
       mode === "versus" &&
       this.minigameOptions &&
@@ -762,6 +1013,11 @@ export class RoundManager {
 
     if (mode === "practice") {
       this.startPracticeMode()
+    } else if (mode === "race") {
+      this.raceManager.start({
+        options: this.raceOptions ?? { ...DEFAULT_RACE_OPTIONS },
+        raceRound: this.raceRound,
+      })
     } else if (
       this.minigameOptions?.trigger === "class-sprint" &&
       this.minigameOptions.selection !== "none"
@@ -1743,6 +1999,20 @@ export class RoundManager {
 
         this.emitPracticeProgress()
       }
+    } else if (this.mode === "race") {
+      const player = this.opts.players.findById(socket.id)
+
+      if (this.raceManager.isActive()) {
+        if (player) {
+          this.raceManager.handlePlayerJoin(player)
+        }
+      } else if (lastBroadcastStatus) {
+        this.opts.send(
+          socket.id,
+          lastBroadcastStatus.name,
+          lastBroadcastStatus.data,
+        )
+      }
     } else if (this.minigamePhase === "sprint") {
       const player = this.opts.players.findById(socket.id)
 
@@ -1803,8 +2073,164 @@ export class RoundManager {
       return
     }
 
+    if (this.mode === "race") {
+      this.finishRaceEarly()
+
+      return
+    }
+
     this.broadcastAnswerCount.cancel()
     this.finishGame()
+  }
+
+  private buildHostRaceFinishedData(
+    summary: RaceRoundSummary,
+    raceCanStartNext: boolean,
+  ): StatusDataMap[typeof STATUS.FINISHED] {
+    return {
+      subject: this.opts.quizz.subject,
+      top: buildRaceTop(summary.standings),
+      quizStats: buildRaceQuizStats(summary.standings),
+      raceSummary: summary,
+      raceCanStartNext,
+    }
+  }
+
+  private buildPlayerRaceFinishedData(
+    clientId: string,
+    summary: RaceRoundSummary,
+    raceCanStartNext: boolean,
+  ): StatusDataMap[typeof STATUS.FINISHED] {
+    const rankIdx = summary.standings.findIndex(
+      (entry) => entry.clientId === clientId,
+    )
+    const entry = rankIdx >= 0 ? summary.standings[rankIdx] : undefined
+
+    return {
+      subject: this.opts.quizz.subject,
+      top: buildRaceTop(summary.standings),
+      rank: rankIdx >= 0 ? rankIdx + 1 : 0,
+      quizStats: buildRaceQuizStats(summary.standings),
+      raceSummary: summary,
+      raceCanStartNext,
+      raceFinishRank: entry ? entry.finishRank : null,
+      raceProgress: entry ? entry.progress : 0,
+      raceGoal: summary.goal,
+    }
+  }
+
+  private finishRaceEarly(): void {
+    if (!this.started || this.mode !== "race") {
+      return
+    }
+
+    this.cancelPendingDelay()
+    this.questionSeq += 1
+
+    if (this.raceManager.isActive()) {
+      this.raceManager.endEarly()
+
+      return
+    }
+
+    const activeOptions = this.raceOptions ?? { ...DEFAULT_RACE_OPTIONS }
+    const { questions } = this.opts.quizz
+    const resolvedGoal =
+      typeof activeOptions.goal === "number" &&
+      Number.isFinite(activeOptions.goal)
+        ? Math.max(1, Math.min(200, Math.floor(activeOptions.goal)))
+        : Math.max(1, questions.length)
+    const resolvedDirection =
+      activeOptions.direction === "reversed" &&
+      canReverseRaceQuestions(questions)
+        ? "reversed"
+        : "normal"
+    const connectedCount = this.opts.players.connectedCount()
+    const floor = Math.max(1, connectedCount)
+    const resolvedWinnerTarget =
+      activeOptions.winnerCount === "all"
+        ? floor
+        : Math.min(activeOptions.winnerCount, floor)
+    const standings: RacePlayerProgress[] = this.opts.players
+      .getAll()
+      .map((player) => ({
+        playerId: player.id,
+        clientId: player.clientId,
+        username: player.username,
+        ...(player.avatar ? { avatar: player.avatar } : {}),
+        ...(player.accessory ? { accessory: player.accessory } : {}),
+        connected: player.connected,
+        progress: 0,
+        goal: resolvedGoal,
+        bestStreak: 0,
+        correctCount: 0,
+        wrongCount: 0,
+        resets: 0,
+        finishRank: null,
+        finishTimeMs: null,
+        lastEvent: null,
+        lastEventSeq: 0,
+      }))
+
+    this.handleRaceFinished({
+      raceRound: this.raceRound || 1,
+      goal: resolvedGoal,
+      penaltyMode: activeOptions.penaltyMode,
+      winnerCount: activeOptions.winnerCount,
+      resolvedWinnerTarget,
+      direction: resolvedDirection,
+      standings,
+    })
+  }
+
+  private handleRaceFinished(summary: RaceRoundSummary): void {
+    this.cancelPendingDelay()
+    this.questionSeq += 1
+    this.started = false
+    this.questionPhase = "idle"
+    this.opts.cooldown.abort()
+
+    const raceCanStartNext = !this.sessionTimeExpired
+    this.lastRaceProgress = null
+    this.lastRaceSummary = summary
+    this.lastRaceCanStartNext = raceCanStartNext
+
+    const quizStats = buildRaceQuizStats(summary.standings)
+
+    if (!this.raceResultsSaved) {
+      this.raceResultsSaved = true
+      this.opts.onGameFinished({
+        id: `${Date.now()}-${nanoid(8)}`,
+        subject: this.opts.quizz.subject,
+        date: new Date().toISOString(),
+        mode: "race",
+        players: summary.standings.map((entry, idx) => ({
+          username: entry.username,
+          points: computeRacePoints(entry),
+          rank: idx + 1,
+        })),
+        questions: [],
+        quizStats,
+      })
+    }
+
+    this.opts.send(
+      this.opts.getManagerId(),
+      STATUS.FINISHED,
+      this.buildHostRaceFinishedData(summary, raceCanStartNext),
+    )
+
+    for (const player of this.opts.players.getAll()) {
+      this.opts.send(
+        player.id,
+        STATUS.FINISHED,
+        this.buildPlayerRaceFinishedData(
+          player.clientId,
+          summary,
+          raceCanStartNext,
+        ),
+      )
+    }
   }
 
   private finishPracticeGame(): void {
@@ -2440,12 +2866,35 @@ export class RoundManager {
   private handleSessionTimeExpired(): void {
     this.sessionTimerTimeout = null
 
-    if (!this.started) {
+    if (!this.started && this.mode !== "race") {
       return
     }
 
     this.sessionTimeExpired = true
     this.emitSessionTimer()
+
+    if (this.mode === "race" && !this.started && this.lastRaceSummary) {
+      this.lastRaceCanStartNext = false
+      this.opts.send(
+        this.opts.getManagerId(),
+        STATUS.FINISHED,
+        this.buildHostRaceFinishedData(this.lastRaceSummary, false),
+      )
+
+      for (const player of this.opts.players.getAll()) {
+        this.opts.send(
+          player.id,
+          STATUS.FINISHED,
+          this.buildPlayerRaceFinishedData(
+            player.clientId,
+            this.lastRaceSummary,
+            false,
+          ),
+        )
+      }
+
+      return
+    }
 
     if (this.mode !== "practice") {
       return
