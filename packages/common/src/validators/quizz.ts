@@ -2,6 +2,7 @@ import {
   MAX_ANSWERS,
   MEDIA_TYPES,
   MIN_ANSWERS,
+  NO_TIME_LIMIT,
   QUESTION_TYPES,
   SCORING_MODES,
 } from "@razzia/common/constants"
@@ -11,14 +12,21 @@ export const questionMediaValidator = z.object({
   type: z
     .enum([MEDIA_TYPES.IMAGE, MEDIA_TYPES.VIDEO, MEDIA_TYPES.AUDIO])
     .optional(),
-  url: z.url("errors:quizz.invalidMediaUrl"),
+  url: z.url("errors:quizz.invalidMediaUrl").refine((value) => {
+    try {
+      const parsed = new URL(value)
+      return parsed.protocol === "http:" || parsed.protocol === "https:"
+    } catch {
+      return false
+    }
+  }, "errors:quizz.invalidMediaUrl"),
 })
 
 const baseQuestionFields = {
   prompt: z.string().min(1, "errors:quizz.promptEmpty"),
   media: questionMediaValidator.optional(),
   cooldown: z.number().int().min(3),
-  time: z.number().int().min(-1),
+  time: z.union([z.literal(NO_TIME_LIMIT), z.number().int().min(1)]),
 }
 
 export const sentenceQuestionValidator = z.object({

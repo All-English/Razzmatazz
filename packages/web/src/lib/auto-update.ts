@@ -4,14 +4,19 @@ export const MIN_CHECK_INTERVAL_MS = 10_000
 
 export const POLL_INTERVAL_MS = 60_000
 
-const QUIZ_EDITOR_ROUTE_PATTERN = /^\/manager\/quizz\/.+/
-
 export const isSafeToAutoReload = (pathname: string): boolean => {
   if (pathname === "/party" || pathname.startsWith("/party/")) {
     return false
   }
 
-  if (QUIZ_EDITOR_ROUTE_PATTERN.test(pathname)) {
+  if (pathname === "/manager/quizz" || pathname.startsWith("/manager/quizz/")) {
+    return false
+  }
+
+  if (
+    pathname === "/manager/sandbox" ||
+    pathname.startsWith("/manager/sandbox/")
+  ) {
     return false
   }
 
@@ -76,7 +81,22 @@ export const clearReloadGuardIfCurrent = (currentBuildId: string): void => {
   }
 }
 
-export const triggerReloadForBuild = (remoteBuildId: string): boolean => {
+export const triggerReloadForBuild = (
+  remoteBuildId: string,
+  force = false,
+): boolean => {
+  if (force) {
+    try {
+      window.sessionStorage.setItem(RELOAD_GUARD_KEY, remoteBuildId)
+    } catch {
+      // Manual refresh bypasses storage guard even in restricted browsers.
+    }
+
+    window.location.reload()
+
+    return true
+  }
+
   try {
     const guardBuildId = window.sessionStorage.getItem(RELOAD_GUARD_KEY)
 
@@ -86,7 +106,8 @@ export const triggerReloadForBuild = (remoteBuildId: string): boolean => {
 
     window.sessionStorage.setItem(RELOAD_GUARD_KEY, remoteBuildId)
   } catch {
-    // Proceed with reload even when sessionStorage is unavailable.
+    // Do not auto-reload when sessionStorage throws; fall back to manual banner.
+    return false
   }
 
   window.location.reload()

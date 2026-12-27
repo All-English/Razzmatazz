@@ -103,7 +103,7 @@ export interface CommonStatusDataMap {
 }
 
 interface ManagerExtraStatus {
-  SHOW_ROOM: { text: string; inviteCode?: string }
+  SHOW_ROOM: { text: string; inviteCode?: string; locked?: boolean }
   SHOW_RESPONSES: {
     questionType?: QuestionType
     prompt: string

@@ -9,6 +9,7 @@ import { EVENTS } from "@razzia/common/constants"
 import type {
   MinigamePlayer,
   MinigameRoundResult,
+  MinigameSettingsValues,
   SessionAward,
 } from "@razzia/common/types/game"
 import type {
@@ -23,11 +24,15 @@ import {
   type StatusDataMap,
 } from "@razzia/common/types/game/status"
 import { usernameValidator } from "@razzia/common/validators/auth"
-import type { MinigameAction } from "@razzia/minigames/sdk"
+import {
+  type MinigameAction,
+  resolveMinigameSettings,
+} from "@razzia/minigames/sdk"
 import { listMinigameManifests } from "@razzia/minigames/server-registry"
 import {
   MinigameManager,
   type MinigameEventPacket,
+  type MinigameStartResult,
 } from "@razzia/socket/services/game/minigame-manager"
 import Registry from "@razzia/socket/services/registry"
 import { createInviteCode } from "@razzia/socket/utils/game"
@@ -50,6 +55,7 @@ interface SandboxCreateOptions {
   minigameId: string
   mode?: "versus" | "practice"
   botCount?: number
+  gameSettings?: MinigameSettingsValues
 }
 
 interface SandboxSessionInternal {
@@ -65,6 +71,7 @@ interface SandboxSessionInternal {
   roundNumber: number
   practiceCount: number
   practiceProgressByClient: Map<string, { completed: number; round: number }>
+  gameSettings: MinigameSettingsValues
   bots: MinigamePlayer[]
   livePlayers: MinigamePlayer[]
   pendingPlayerLeaves: Map<string, ReturnType<typeof setTimeout>>
@@ -73,6 +80,19 @@ interface SandboxSessionInternal {
   eventLog: SandboxEventLogEntry[]
   botSeq: number
   minigameManager: MinigameManager
+}
+
+const resolveSessionSettings = (
+  minigameId: string,
+  incoming?: MinigameSettingsValues,
+): MinigameSettingsValues => {
+  const manifest = listMinigameManifests(true).find((m) => m.id === minigameId)
+
+  if (!manifest) {
+    return {}
+  }
+
+  return resolveMinigameSettings(manifest, incoming)
 }
 
 const pushEventLog = (
@@ -191,6 +211,25 @@ const buildLivePlayerStatus = (
     }
   }
 
+  if (session.phase === "awards" && session.awards) {
+    const currentPlayers = session.minigameManager.getCurrentPlayers()
+
+    return {
+      name: STATUS.FINISHED,
+      data: {
+        subject: `Sandbox: ${session.minigameId}`,
+        top: currentPlayers.slice(0, 3).map((player) => ({
+          username: player.username,
+          points: 0,
+          ...(player.avatar ? { avatar: player.avatar } : {}),
+          ...(player.accessory ? { accessory: player.accessory } : {}),
+        })),
+        rank: session.mode === "practice" ? 0 : 1,
+        awards: session.awards,
+      },
+    }
+  }
+
   return {
     name: STATUS.WAIT,
     data: { text: "game:waitingForPlayers" },
@@ -232,6 +271,7 @@ const toSandboxState = (session: SandboxSessionInternal): SandboxState => {
     lastResult: session.lastResult,
     awards: session.awards,
     practiceCount: session.practiceCount,
+    gameSettings: { ...session.gameSettings },
     eventLog: [...session.eventLog],
   }
 }
@@ -440,6 +480,12 @@ class SandboxService {
       },
     })
 
+    const resolvedSettings = resolveSessionSettings(
+      options.minigameId,
+      options.gameSettings,
+    )
+    minigameManager.setGameSettings(options.minigameId, resolvedSettings)
+
     const session: SandboxSessionInternal = {
       sandboxId,
       inviteCode,
@@ -453,6 +499,7 @@ class SandboxService {
       roundNumber: 0,
       practiceCount: 0,
       practiceProgressByClient: new Map(),
+      gameSettings: resolvedSettings,
       bots: [],
       livePlayers: [],
       pendingPlayerLeaves: new Map(),
@@ -530,7 +577,11 @@ class SandboxService {
     }
   }
 
-  syncManagerSocket(session: SandboxSessionInternal, socket: Socket): void {
+  syncManagerSocket(
+    session: SandboxSessionInternal,
+    socket: Socket,
+    ioArg?: Server,
+  ): void {
     if (!this.sessionsById.has(session.sandboxId)) {
       return
     }
@@ -541,11 +592,26 @@ class SandboxService {
     }
 
     if (session.managerSocketId !== socket.id) {
+      const io = ioArg ?? this.io
+      if (io && session.managerSocketId) {
+        io.in(session.managerSocketId).socketsLeave(session.sandboxId)
+      }
       session.managerSocketId = socket.id
       socket.join(session.sandboxId)
     }
 
     session.managerConnected = true
+  }
+
+  updateSettings(
+    io: Server,
+    session: SandboxSessionInternal,
+    gameSettings: MinigameSettingsValues,
+  ): void {
+    const resolved = resolveSessionSettings(session.minigameId, gameSettings)
+    session.gameSettings = resolved
+    session.minigameManager.setGameSettings(session.minigameId, resolved)
+    this.emitState(io, session)
   }
 
   addBot(
@@ -628,40 +694,60 @@ class SandboxService {
       return
     }
 
-    session.minigameId = targetId
+    if (targetId !== session.minigameId) {
+      session.minigameId = targetId
+      session.gameSettings = resolveSessionSettings(targetId)
+    }
+
+    session.minigameManager.setGameSettings(targetId, session.gameSettings)
     session.lastResult = undefined
     session.awards = undefined
 
+    const onBeforeStart = (started: MinigameStartResult) => {
+      session.phase = "active"
+      session.roundNumber = started.roundNumber
+
+      if (session.mode === "practice") {
+        session.practiceCount = 0
+        session.practiceProgressByClient.clear()
+      }
+
+      const activeData: StatusDataMap[typeof STATUS.MINIGAME_ACTIVE] = {
+        minigameId: started.minigameId,
+        name: started.name,
+        roundNumber: started.roundNumber,
+        players: started.players,
+        isPractice: session.mode === "practice" ? true : undefined,
+      }
+
+      broadcastStatusToLivePlayers(io, session, {
+        name: STATUS.MINIGAME_ACTIVE,
+        data: activeData,
+      })
+      this.emitState(io, session)
+    }
+
     const started =
       session.mode === "practice"
-        ? session.minigameManager.startPractice(targetId)
-        : session.minigameManager.startRound(targetId)
+        ? session.minigameManager.startPractice(targetId, onBeforeStart)
+        : session.minigameManager.startRound(targetId, undefined, onBeforeStart)
 
     if (!started) {
+      if (session.phase === "active") {
+        session.phase = "idle"
+        broadcastStatusToLivePlayers(io, session, {
+          name: STATUS.WAIT,
+          data: { text: "game:waitingForPlayers" },
+        })
+        this.emitState(io, session)
+      }
+
       return
     }
 
-    session.phase = "active"
-    session.roundNumber = started.roundNumber
-
-    if (session.mode === "practice") {
-      session.practiceCount = 0
-      session.practiceProgressByClient.clear()
+    if (session.phase === "active") {
+      this.emitState(io, session)
     }
-
-    const activeData: StatusDataMap[typeof STATUS.MINIGAME_ACTIVE] = {
-      minigameId: started.minigameId,
-      name: started.name,
-      roundNumber: started.roundNumber,
-      players: started.players,
-      isPractice: session.mode === "practice" ? true : undefined,
-    }
-
-    broadcastStatusToLivePlayers(io, session, {
-      name: STATUS.MINIGAME_ACTIVE,
-      data: activeData,
-    })
-    this.emitState(io, session)
   }
 
   skipRound(io: Server, session: SandboxSessionInternal): void {
@@ -681,6 +767,10 @@ class SandboxService {
 
   resetSession(io: Server, session: SandboxSessionInternal): void {
     session.minigameManager.resetSession()
+    session.minigameManager.setGameSettings(
+      session.minigameId,
+      session.gameSettings,
+    )
     session.phase = "idle"
     session.roundNumber = 0
     session.practiceCount = 0
@@ -707,15 +797,43 @@ class SandboxService {
     },
   ): void {
     if (!session.minigameManager.isActive()) {
-      const started = session.minigameManager.startPractice(session.minigameId)
+      session.minigameManager.setGameSettings(
+        session.minigameId,
+        session.gameSettings,
+      )
+      const started = session.minigameManager.startPractice(
+        session.minigameId,
+        (info) => {
+          session.mode = "practice"
+          session.phase = "active"
+          session.roundNumber = info.roundNumber
+
+          broadcastStatusToLivePlayers(io, session, {
+            name: STATUS.MINIGAME_ACTIVE,
+            data: {
+              minigameId: info.minigameId,
+              name: info.name,
+              roundNumber: info.roundNumber,
+              players: info.players,
+              isPractice: true,
+            },
+          })
+          this.emitState(io, session)
+        },
+      )
 
       if (!started) {
+        if (session.phase === "active") {
+          session.phase = "idle"
+          broadcastStatusToLivePlayers(io, session, {
+            name: STATUS.WAIT,
+            data: { text: "game:waitingForPlayers" },
+          })
+          this.emitState(io, session)
+        }
+
         return
       }
-
-      session.mode = "practice"
-      session.phase = "active"
-      session.roundNumber = started.roundNumber
     }
 
     const allPlayers = session.minigameManager.getCurrentPlayers()
@@ -807,6 +925,7 @@ class SandboxService {
 
     session.awards = [...minigameAwards, quizAward]
     session.phase = "awards"
+    broadcastStatusToLivePlayers(io, session, buildLivePlayerStatus(session))
     this.emitState(io, session)
   }
 
@@ -814,8 +933,17 @@ class SandboxService {
     session: SandboxSessionInternal,
     clientId: string,
     action: MinigameAction,
+    ioArg?: Server,
   ): void {
     if (!this.sessionsById.has(session.sandboxId)) {
+      return
+    }
+
+    const isMember =
+      session.livePlayers.some((p) => p.clientId === clientId) ||
+      session.bots.some((b) => b.clientId === clientId)
+
+    if (!isMember) {
       return
     }
 
@@ -826,11 +954,17 @@ class SandboxService {
     })
 
     session.minigameManager.handlePlayerAction(clientId, action)
+
+    const io = ioArg ?? this.io
+    if (io) {
+      this.emitState(io, session)
+    }
   }
 
   handleHostAction(
     session: SandboxSessionInternal,
     action: MinigameAction,
+    ioArg?: Server,
   ): void {
     if (!this.sessionsById.has(session.sandboxId)) {
       return
@@ -843,6 +977,11 @@ class SandboxService {
     })
 
     session.minigameManager.handleHostAction(action)
+
+    const io = ioArg ?? this.io
+    if (io) {
+      this.emitState(io, session)
+    }
   }
 
   joinLivePlayer(

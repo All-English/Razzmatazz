@@ -1,10 +1,13 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  clearReloadGuardIfCurrent,
   fetchRemoteBuildId,
   hasNewBuild,
   isSafeToAutoReload,
   parseRemoteBuildId,
+  RELOAD_GUARD_KEY,
   shouldSkipReloadForGuard,
+  triggerReloadForBuild,
 } from "./auto-update"
 
 describe("isSafeToAutoReload", () => {
@@ -12,15 +15,18 @@ describe("isSafeToAutoReload", () => {
     expect(isSafeToAutoReload("/")).toBe(true)
     expect(isSafeToAutoReload("/manager")).toBe(true)
     expect(isSafeToAutoReload("/manager/config")).toBe(true)
-    expect(isSafeToAutoReload("/manager/quizz")).toBe(true)
-    expect(isSafeToAutoReload("/manager/quizz/")).toBe(true)
-    expect(isSafeToAutoReload("/manager/sandbox")).toBe(true)
   })
 
-  it("blocks active party and quiz editor routes", () => {
+  it("blocks active party, quiz editor, and sandbox routes", () => {
+    expect(isSafeToAutoReload("/party")).toBe(false)
     expect(isSafeToAutoReload("/party/room1")).toBe(false)
     expect(isSafeToAutoReload("/party/manager/room1")).toBe(false)
+    expect(isSafeToAutoReload("/manager/quizz")).toBe(false)
+    expect(isSafeToAutoReload("/manager/quizz/")).toBe(false)
     expect(isSafeToAutoReload("/manager/quizz/abc123")).toBe(false)
+    expect(isSafeToAutoReload("/manager/sandbox")).toBe(false)
+    expect(isSafeToAutoReload("/manager/sandbox/")).toBe(false)
+    expect(isSafeToAutoReload("/manager/sandbox/test")).toBe(false)
   })
 })
 
@@ -88,5 +94,132 @@ describe("fetchRemoteBuildId", () => {
     expect(await fetchRemoteBuildId(invalidJsonFetch)).toBeNull()
     expect(await fetchRemoteBuildId(serverErrorFetch)).toBeNull()
     expect(await fetchRemoteBuildId(networkErrorFetch)).toBeNull()
+  })
+})
+
+describe("triggerReloadForBuild", () => {
+  const originalWindow: (Window & typeof globalThis) | undefined =
+    typeof window === "undefined" ? undefined : window
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+
+    if (originalWindow === undefined) {
+      // @ts-expect-error restore undefined window in node test environment
+      delete globalThis.window
+    } else {
+      globalThis.window = originalWindow
+    }
+  })
+
+  const mockBrowserWindow = (storageImpl: {
+    getItem: (key: string) => string | null
+    setItem: (key: string, value: string) => void
+    removeItem?: (key: string) => void
+  }) => {
+    const reload = vi.fn()
+    globalThis.window = {
+      sessionStorage: storageImpl,
+      location: { reload },
+    } as unknown as Window & typeof globalThis
+
+    return { reload }
+  }
+
+  it("reloads and stores the guard on a new build", () => {
+    const store = new Map<string, string>()
+    const { reload } = mockBrowserWindow({
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => {
+        store.set(k, v)
+      },
+    })
+
+    expect(triggerReloadForBuild("build-2")).toBe(true)
+    expect(store.get(RELOAD_GUARD_KEY)).toBe("build-2")
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it("skips auto-reload when the reload guard matches", () => {
+    const store = new Map<string, string>([[RELOAD_GUARD_KEY, "build-2"]])
+    const { reload } = mockBrowserWindow({
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => {
+        store.set(k, v)
+      },
+    })
+
+    expect(triggerReloadForBuild("build-2")).toBe(false)
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it("returns false without reloading when sessionStorage throws during auto-reload", () => {
+    const { reload } = mockBrowserWindow({
+      getItem: () => {
+        throw new Error("SecurityError")
+      },
+      setItem: () => {
+        throw new Error("SecurityError")
+      },
+    })
+
+    expect(triggerReloadForBuild("build-2")).toBe(false)
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it("returns false without reloading when sessionStorage.setItem throws during auto-reload", () => {
+    const { reload } = mockBrowserWindow({
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("QuotaExceededError")
+      },
+    })
+
+    expect(triggerReloadForBuild("build-2")).toBe(false)
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it("always reloads when force=true even if guard matches or sessionStorage throws", () => {
+    const store = new Map<string, string>([[RELOAD_GUARD_KEY, "build-2"]])
+    const { reload: reloadGuarded } = mockBrowserWindow({
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => {
+        store.set(k, v)
+      },
+    })
+
+    expect(triggerReloadForBuild("build-2", true)).toBe(true)
+    expect(reloadGuarded).toHaveBeenCalledTimes(1)
+
+    const { reload: reloadThrowing } = mockBrowserWindow({
+      getItem: () => {
+        throw new Error("SecurityError")
+      },
+      setItem: () => {
+        throw new Error("SecurityError")
+      },
+    })
+
+    expect(triggerReloadForBuild("build-2", true)).toBe(true)
+    expect(reloadThrowing).toHaveBeenCalledTimes(1)
+  })
+
+  it("clears the reload guard when it matches the current build", () => {
+    const store = new Map<string, string>([[RELOAD_GUARD_KEY, "build-2"]])
+    mockBrowserWindow({
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => {
+        store.set(k, v)
+      },
+      removeItem: (k) => {
+        store.delete(k)
+      },
+    })
+
+    clearReloadGuardIfCurrent("build-1")
+    expect(store.get(RELOAD_GUARD_KEY)).toBe("build-2")
+
+    clearReloadGuardIfCurrent("build-2")
+    expect(store.has(RELOAD_GUARD_KEY)).toBe(false)
   })
 })

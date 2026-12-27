@@ -1,4 +1,5 @@
 import type { MinigameManifest } from "@razzia/common/types/game"
+import AwardBadgeIcon from "@razzia/web/components/AwardBadgeIcon"
 import clsx from "clsx"
 import { ArrowLeft, FlaskConical } from "lucide-react"
 import { useTranslation } from "react-i18next"
@@ -79,9 +80,13 @@ export const SandboxSidebar = ({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="text-xl leading-none">
-                        {manifest.icon}
-                      </span>
+                      {manifest.icon && (
+                        <AwardBadgeIcon
+                          icon={manifest.icon}
+                          className="shrink-0 text-xl leading-none"
+                          imgClassName="h-6 w-6 shrink-0"
+                        />
+                      )}
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold text-white">
                           {manifest.name}

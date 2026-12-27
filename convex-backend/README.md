@@ -17,8 +17,9 @@ Gemini keys) are intentionally **never** stored in Convex.
 - `crons.snippet.ts` — daily `03:00 UTC` cron invoking
   `internal.razzmatazz.purgeExpiredTrash`.
 - `standalone/sync.example.ts` — minimal `convex/sync.ts` starter
-  (`authorizeWorkspace`, `workspaces` table snippet, and `createWorkspace`
-  mutation) for fresh Convex projects.
+  (`authorizeWorkspace`, `workspaces` table snippet, `createWorkspace`
+  mutation, plus `setWorkspacePin` and `deleteWorkspace` internal ops helpers)
+  for fresh Convex projects.
 
 ---
 
@@ -85,3 +86,28 @@ import { authorizeWorkspace } from "./sync"
    - `VITE_CONVEX_URL=https://<your-deployment>.convex.cloud`
    - `CONVEX_URL=https://<your-deployment>.convex.cloud`
    - Optional shared cookie name for SSO-style sync code sharing: `VITE_SYNC_COOKIE_NAME`
+
+---
+
+## Standalone Ops Helpers (`convex/sync.ts`)
+
+`standalone/sync.example.ts` includes two `internalMutation` helpers intended
+for admin CLI / Convex dashboard maintenance (never callable directly from
+browser clients):
+
+- **Rotate or clear a workspace PIN (`sync:setWorkspacePin`)**:
+  ```bash
+  # Set or rotate a 4-digit PIN
+  npx convex run sync:setWorkspacePin '{"syncCode":"DEMO-2026","pin":"5678"}'
+
+  # Clear the PIN (allow passwordless access with sync code only)
+  npx convex run sync:setWorkspacePin '{"syncCode":"DEMO-2026","pin":null}'
+  ```
+- **Delete a workspace and cascade all Razzmatazz data (`sync:deleteWorkspace`)**:
+  Deletes rows in `razzmatazzQuizzes`, `razzmatazzFolders`, `razzmatazzResults`,
+  and `razzmatazzSettings` in bounded indexed batches (automatically scheduling
+  continuation runs when a table exceeds `batchSize`, default `100`, max `500`),
+  then deletes the `workspaces` document once empty:
+  ```bash
+  npx convex run sync:deleteWorkspace '{"syncCode":"DEMO-2026"}'
+  ```

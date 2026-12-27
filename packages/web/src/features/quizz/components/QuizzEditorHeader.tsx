@@ -2,6 +2,7 @@ import {
   hasSentenceMismatch,
   isSentenceQuestion,
 } from "@razzia/common/utils/questions"
+import { quizzValidator } from "@razzia/common/validators/quizz"
 import Button from "@razzia/web/components/Button"
 import Input from "@razzia/web/components/Input"
 import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
@@ -12,7 +13,7 @@ import {
   type QuestionWithId,
 } from "@razzia/web/features/quizz/contexts/quizz-editor-context"
 import { useNavigate, useSearch } from "@tanstack/react-router"
-import { type ChangeEvent, useEffect, useState } from "react"
+import { type ChangeEvent, useEffect, useRef, useState } from "react"
 import AlertDialog from "@razzia/web/components/AlertDialog"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
@@ -24,6 +25,10 @@ const QuizzEditorHeader = () => {
     setSubject,
     questions,
     setQuestions,
+    setCurrentIndex,
+    focusQuestion,
+    setValidationErrors,
+    registerSaveHandler,
     hasSaved,
     setHasSaved,
   } = useQuizzEditor()
@@ -68,6 +73,70 @@ const QuizzEditorHeader = () => {
   }
 
   const handleSave = () => {
+    if (isSaving) {
+      return
+    }
+
+    const sanitizedQuestions = questions.map(({ id: _id, ...q }) => {
+      const trimmedUrl = q.media?.url.trim()
+      const validMedia =
+        q.media?.type && trimmedUrl
+          ? { type: q.media.type, url: trimmedUrl }
+          : undefined
+
+      return {
+        ...q,
+        media: validMedia,
+      }
+    })
+
+    const validationResult = quizzValidator.safeParse({
+      subject,
+      questions: sanitizedQuestions,
+    })
+
+    if (!validationResult.success) {
+      const nextErrors: Record<number, string> = {}
+      let firstFailingIndex: number | null = null
+      let firstNonQuestionMessage: string | null = null
+
+      for (const issue of validationResult.error.issues) {
+        if (
+          issue.path[0] === "questions" &&
+          typeof issue.path[1] === "number"
+        ) {
+          const questionIdx = issue.path[1]
+          if (!(questionIdx in nextErrors)) {
+            nextErrors[questionIdx] = t(issue.message)
+          }
+          if (firstFailingIndex === null || questionIdx < firstFailingIndex) {
+            firstFailingIndex = questionIdx
+          }
+        } else {
+          firstNonQuestionMessage ??= t(issue.message)
+        }
+      }
+
+      setValidationErrors(nextErrors)
+
+      if (firstFailingIndex !== null) {
+        focusQuestion(firstFailingIndex)
+        toast.error(
+          t("quizz:validationQuestionError", {
+            number: firstFailingIndex + 1,
+            message: nextErrors[firstFailingIndex],
+          }),
+          { duration: 5000 },
+        )
+      } else if (firstNonQuestionMessage) {
+        toast.error(firstNonQuestionMessage)
+      }
+
+      return
+    }
+
+    setValidationErrors({})
+
     const mismatchedIndices: number[] = []
     questions.forEach((q, index) => {
       if (hasSentenceMismatch(q)) {
@@ -84,12 +153,24 @@ const QuizzEditorHeader = () => {
     void executeSave()
   }
 
+  const handleSaveRef = useRef(handleSave)
+  handleSaveRef.current = handleSave
+
+  useEffect(() => {
+    registerSaveHandler(() => handleSaveRef.current())
+
+    return () => {
+      registerSaveHandler(null)
+    }
+  }, [registerSaveHandler])
+
   const handleBulkImport = (
     importedSubject: string,
     importedQuestions: QuestionWithId[],
   ) => {
     setSubject(importedSubject)
     setQuestions(importedQuestions)
+    setCurrentIndex(0)
 
     const mismatchedIndices: number[] = []
     importedQuestions.forEach((q, index) => {
@@ -124,8 +205,11 @@ const QuizzEditorHeader = () => {
       !first.prompt.trim()
     ) {
       setQuestions(newQuestions)
+      setCurrentIndex(0)
     } else {
+      const startIndex = questions.length
       setQuestions([...questions, ...newQuestions])
+      focusQuestion(startIndex)
     }
 
     toast.success(`${t("quizz:importedQuestions")}: ${newQuestions.length}`)

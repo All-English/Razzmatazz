@@ -4,8 +4,9 @@ import { useQuizzEditor } from "@razzia/web/features/quizz/contexts/quizz-editor
 import {
   autoGenerateChunks,
   isDerivationSuccessful,
+  isValidChunksOrder,
 } from "@razzia/web/features/quizz/utils/chunks"
-import { AlertTriangle, Minus, Plus, Wand2 } from "lucide-react"
+import { AlertTriangle, Minus, Plus, Shuffle, Wand2, X } from "lucide-react"
 import type { ChangeEvent } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -19,6 +20,44 @@ const CHUNK_COLORS = [
   "bg-[#2ECC71]",
   "bg-[#F39C12]",
 ]
+
+const arraysEqual = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((val, idx) => val === b[idx])
+
+const shuffleOnce = (items: string[]) => {
+  const next = [...items]
+
+  for (let i = next.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const temp = next[i]
+    next[i] = next[j]
+    next[j] = temp
+  }
+
+  return next
+}
+
+const isSameAsCorrectOrder = (
+  candidate: string[],
+  correctSentence: string,
+  correctChunks: string[],
+) => {
+  if (
+    correctChunks.length === candidate.length &&
+    arraysEqual(candidate, correctChunks)
+  ) {
+    return true
+  }
+
+  if (
+    correctSentence.trim() &&
+    isValidChunksOrder(correctSentence, candidate)
+  ) {
+    return true
+  }
+
+  return false
+}
 
 const QuestionEditorAnswers = () => {
   const { currentQuestion, currentIndex, updateQuestion } = useQuizzEditor()
@@ -61,6 +100,63 @@ const QuestionEditorAnswers = () => {
     })
   }
 
+  const removeChunkAt = (index: number) => {
+    if (currentQuestion.scrambledChunks.length <= 2) {
+      return
+    }
+
+    updateQuestion(currentIndex, {
+      scrambledChunks: currentQuestion.scrambledChunks.filter(
+        (_, i) => i !== index,
+      ),
+    })
+  }
+
+  const handleReshuffleChunks = () => {
+    const chunks = currentQuestion.scrambledChunks
+    if (chunks.length < 2 || new Set(chunks).size < 2) {
+      return
+    }
+
+    const { correctSentence, correctChunks } = currentQuestion
+    let fallbackCandidate: string[] | null = null
+
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const shuffled = shuffleOnce(chunks)
+      if (!isSameAsCorrectOrder(shuffled, correctSentence, correctChunks)) {
+        if (!arraysEqual(shuffled, chunks)) {
+          updateQuestion(currentIndex, { scrambledChunks: shuffled })
+          return
+        }
+        fallbackCandidate ??= shuffled
+      }
+    }
+
+    if (!fallbackCandidate) {
+      for (let i = 0; i < chunks.length; i += 1) {
+        for (let j = i + 1; j < chunks.length; j += 1) {
+          if (chunks[i] === chunks[j]) {
+            continue
+          }
+          const swapped = [...chunks]
+          swapped[i] = chunks[j]
+          swapped[j] = chunks[i]
+          if (!isSameAsCorrectOrder(swapped, correctSentence, correctChunks)) {
+            fallbackCandidate = swapped
+            break
+          }
+        }
+        if (fallbackCandidate) {
+          break
+        }
+      }
+    }
+
+    if (fallbackCandidate) {
+      updateQuestion(currentIndex, { scrambledChunks: fallbackCandidate })
+    }
+  }
+
   const handleAutoGenerateChunks = () => {
     const generated = autoGenerateChunks(currentQuestion.correctSentence)
 
@@ -68,6 +164,11 @@ const QuestionEditorAnswers = () => {
       updateQuestion(currentIndex, { scrambledChunks: generated })
     }
   }
+
+  const canRemoveChunk = currentQuestion.scrambledChunks.length > 2
+  const canReshuffle =
+    currentQuestion.scrambledChunks.length >= 2 &&
+    new Set(currentQuestion.scrambledChunks).size >= 2
 
   return (
     <div className="z-10 flex flex-col gap-4">
@@ -96,13 +197,14 @@ const QuestionEditorAnswers = () => {
 
       {/* Chunks */}
       <div>
-        <div className="flex items-center justify-between px-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <label className="text-sm font-semibold text-white drop-shadow-md">
             {t("quizz:chunksLabel")} ({currentQuestion.scrambledChunks.length})
           </label>
           <div className="flex items-center gap-2">
             {currentQuestion.correctSentence.trim() && (
               <button
+                type="button"
                 onClick={handleAutoGenerateChunks}
                 className="flex h-7 items-center justify-center gap-1 rounded-lg border border-indigo-500/30 bg-indigo-600 px-3 text-xs font-bold text-white shadow-sm transition-all hover:bg-indigo-700 active:scale-95"
               >
@@ -111,13 +213,25 @@ const QuestionEditorAnswers = () => {
               </button>
             )}
             <button
+              type="button"
+              onClick={handleReshuffleChunks}
+              disabled={!canReshuffle}
+              title={t("quizz:reshuffle")}
+              className="flex h-7 items-center justify-center gap-1 rounded-lg border border-white/25 bg-white/15 px-3 text-xs font-bold text-white shadow-sm backdrop-blur-xs transition-all hover:bg-white/25 active:scale-95 disabled:opacity-40"
+            >
+              <Shuffle className="size-3.5" />
+              {t("quizz:reshuffle")}
+            </button>
+            <button
+              type="button"
               onClick={removeChunk}
-              disabled={currentQuestion.scrambledChunks.length <= 2}
+              disabled={!canRemoveChunk}
               className="flex size-7 items-center justify-center rounded-lg bg-gray-200 text-gray-600 hover:bg-gray-300 disabled:opacity-40"
             >
               <Minus className="size-4" />
             </button>
             <button
+              type="button"
               onClick={addChunk}
               className="flex size-7 items-center justify-center rounded-lg bg-gray-200 text-gray-600 hover:bg-gray-300"
             >
@@ -130,7 +244,7 @@ const QuestionEditorAnswers = () => {
           {currentQuestion.scrambledChunks.map((chunk, i) => (
             <div
               key={i}
-              className={`flex items-center gap-2 rounded-xl px-4 py-3 ${CHUNK_COLORS[i % CHUNK_COLORS.length]}`}
+              className={`flex items-center gap-2 rounded-xl px-3.5 py-3 ${CHUNK_COLORS[i % CHUNK_COLORS.length]}`}
             >
               <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-black/20 text-xs font-bold text-white">
                 {i + 1}
@@ -141,6 +255,16 @@ const QuestionEditorAnswers = () => {
                 value={chunk}
                 onChange={(e) => updateChunk(i, e.target.value)}
               />
+              <button
+                type="button"
+                onClick={() => removeChunkAt(i)}
+                disabled={!canRemoveChunk}
+                title={t("quizz:removeChunk")}
+                aria-label={t("quizz:removeChunk")}
+                className="flex size-6 shrink-0 items-center justify-center rounded-md bg-black/15 text-white/85 transition-colors hover:bg-black/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+              >
+                <X className="size-3.5" />
+              </button>
             </div>
           ))}
         </div>

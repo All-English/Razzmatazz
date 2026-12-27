@@ -14,6 +14,7 @@
     "noPlayersConnected": "Nessun giocatore connesso",
     "notFound": "Partita non trovata",
     "playerAlreadyConnected": "Giocatore già connesso",
+    "roomLocked": "Questa stanza è bloccata. Nuovi giocatori non possono unirsi in questo momento.",
     "usernameTaken": "Questo nome utente è già in uso",
     "invalidRange": "Configurazione dell'intervallo di domande non valida"
   },

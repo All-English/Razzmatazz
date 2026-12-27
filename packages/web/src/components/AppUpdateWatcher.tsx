@@ -9,7 +9,8 @@ import {
   triggerReloadForBuild,
 } from "@razzia/web/lib/auto-update"
 import { useLocation } from "@tanstack/react-router"
-import { RefreshCw } from "lucide-react"
+import clsx from "clsx"
+import { RefreshCw, X } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -18,6 +19,7 @@ const ProdAppUpdateWatcher = () => {
   const { isConnected, hasConnected } = useSocket()
   const { t } = useTranslation()
   const [pendingBuildId, setPendingBuildId] = useState<string | null>(null)
+  const [dismissedBuildId, setDismissedBuildId] = useState<string | null>(null)
   const lastCheckAtRef = useRef(0)
   const inFlightRef = useRef(false)
   const wasDisconnectedRef = useRef(false)
@@ -55,9 +57,9 @@ const ProdAppUpdateWatcher = () => {
       }
 
       if (isSafeToAutoReload(pathnameRef.current)) {
-        triggerReloadForBuild(remoteBuildId)
-
-        return
+        if (triggerReloadForBuild(remoteBuildId)) {
+          return
+        }
       }
 
       setPendingBuildId(remoteBuildId)
@@ -122,26 +124,39 @@ const ProdAppUpdateWatcher = () => {
     }
   }, [pendingBuildId, pathname])
 
-  if (!pendingBuildId) {
+  if (!pendingBuildId || dismissedBuildId === pendingBuildId) {
     return null
   }
+
+  const isPartyRoute = pathname === "/party" || pathname.startsWith("/party/")
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className="fixed right-3 bottom-3 z-50 flex items-center gap-2 rounded-full border border-amber-400/40 bg-zinc-900/90 px-4 py-1.5 text-xs font-semibold text-amber-200 shadow-lg backdrop-blur-md"
+      className={clsx(
+        "fixed right-3 z-50 flex items-center gap-2 rounded-full border border-amber-400/40 bg-zinc-900/90 py-1.5 pr-2 pl-4 text-xs font-semibold text-amber-200 shadow-lg backdrop-blur-md",
+        isPartyRoute ? "bottom-16" : "bottom-3",
+      )}
     >
       <RefreshCw className="size-3.5 shrink-0" />
       <span>{t("common:updateAvailable")}</span>
       <button
         type="button"
         onClick={() => {
-          triggerReloadForBuild(pendingBuildId)
+          triggerReloadForBuild(pendingBuildId, true)
         }}
         className="cursor-pointer rounded-full bg-amber-400 px-2.5 py-0.5 text-xs font-bold text-zinc-950 transition-colors hover:bg-amber-300"
       >
         {t("common:updateNow")}
+      </button>
+      <button
+        type="button"
+        onClick={() => setDismissedBuildId(pendingBuildId)}
+        aria-label={t("common:close", "Close")}
+        className="flex size-5 cursor-pointer items-center justify-center rounded-full text-amber-200/70 transition-colors hover:bg-white/10 hover:text-amber-100"
+      >
+        <X className="size-3.5" />
       </button>
     </div>
   )

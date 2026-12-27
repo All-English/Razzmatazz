@@ -15,10 +15,10 @@ const QuestionEditorMedia = () => {
   const questionMedia = currentQuestion.media
   const { t } = useTranslation()
 
-  const hadnleChangeMediaType = (type: QuestionMediaType) => () => {
+  const handleChangeMediaType = (type: QuestionMediaType) => () => {
     const result = questionMediaValidator.safeParse({
       type,
-      url: questionMedia?.url,
+      url: questionMedia?.url?.trim() ?? "",
     })
 
     if (!result.success) {
@@ -39,8 +39,10 @@ const QuestionEditorMedia = () => {
   }
 
   const handleChangeMedia = (e: ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value
+
     updateQuestion(currentIndex, {
-      media: { url: e.target.value },
+      media: value.trim() === "" ? undefined : { url: value },
     })
   }
 
@@ -67,7 +69,7 @@ const QuestionEditorMedia = () => {
           />
           <div className="flex flex-wrap justify-center gap-2">
             <Button
-              onClick={hadnleChangeMediaType("image")}
+              onClick={handleChangeMediaType("image")}
               className={`bg-gray-200 text-gray-600 transition-colors hover:bg-gray-200`}
             >
               <div className="flex items-center gap-1.5">
@@ -76,7 +78,7 @@ const QuestionEditorMedia = () => {
               </div>
             </Button>
             <Button
-              onClick={hadnleChangeMediaType("video")}
+              onClick={handleChangeMediaType("video")}
               className={`bg-gray-200 text-gray-600 transition-colors hover:bg-gray-200`}
             >
               <div className="flex items-center gap-1.5">
@@ -85,7 +87,7 @@ const QuestionEditorMedia = () => {
               </div>
             </Button>
             <Button
-              onClick={hadnleChangeMediaType("audio")}
+              onClick={handleChangeMediaType("audio")}
               className={`bg-gray-200 text-gray-600 transition-colors hover:bg-gray-200`}
             >
               <div className="flex items-center gap-1.5">

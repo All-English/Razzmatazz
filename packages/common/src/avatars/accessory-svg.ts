@@ -165,7 +165,11 @@ export const getAccessorySvgInner = (
   accessoryId?: string | null,
   avatarId?: string | null,
 ): string => {
-  if (!accessoryId || accessoryId === "none") {
+  if (
+    !accessoryId ||
+    accessoryId === "none" ||
+    !Object.hasOwn(ACCESSORY_SVG_INNER, accessoryId)
+  ) {
     return ""
   }
 

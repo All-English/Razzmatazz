@@ -24,7 +24,7 @@ import {
 } from "@razzia/web/features/quizz/contexts/quizz-editor-context"
 import clsx from "clsx"
 import { Plus } from "lucide-react"
-import { useRef } from "react"
+import { useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 
 interface SortableItemProps {
@@ -32,6 +32,8 @@ interface SortableItemProps {
   index: number
   isActive: boolean
   canDelete: boolean
+  validationError?: string
+  registerItemEl: (_id: string, _el: HTMLDivElement | null) => void
   onClick: () => void
   onDelete: () => void
   onDuplicate: () => void
@@ -42,6 +44,8 @@ const SortableItem = ({
   index,
   isActive,
   canDelete,
+  validationError,
+  registerItemEl,
   onClick,
   onDelete,
   onDuplicate,
@@ -57,7 +61,10 @@ const SortableItem = ({
 
   return (
     <div
-      ref={setNodeRef}
+      ref={(node) => {
+        setNodeRef(node)
+        registerItemEl(q.id, node)
+      }}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       {...attributes}
       {...listeners}
@@ -68,6 +75,7 @@ const SortableItem = ({
         index={index}
         isActive={isActive}
         canDelete={canDelete}
+        validationError={validationError}
         onClick={onClick}
         onDelete={onDelete}
         onDuplicate={onDuplicate}
@@ -81,6 +89,8 @@ const QuizzEditorSidebar = () => {
     questions,
     currentIndex,
     setCurrentIndex,
+    scrollRequest,
+    validationErrors,
     addQuestion,
     duplicateQuestion,
     removeQuestion,
@@ -89,6 +99,30 @@ const QuizzEditorSidebar = () => {
   const { t } = useTranslation()
 
   const isDragging = useRef(false)
+  const itemElsRef = useRef<Map<string, HTMLDivElement>>(new Map())
+  const questionsRef = useRef(questions)
+  questionsRef.current = questions
+
+  const registerItemEl = (id: string, el: HTMLDivElement | null) => {
+    if (el) {
+      itemElsRef.current.set(id, el)
+    } else {
+      itemElsRef.current.delete(id)
+    }
+  }
+
+  const scrollToken = scrollRequest?.token ?? 0
+
+  useEffect(() => {
+    const targetQuestion = questionsRef.current.at(currentIndex)
+
+    if (!targetQuestion) {
+      return
+    }
+
+    const el = itemElsRef.current.get(targetQuestion.id)
+    el?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+  }, [currentIndex, scrollToken])
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -118,6 +152,11 @@ const QuizzEditorSidebar = () => {
 
     const from = questions.findIndex((q) => q.id === active.id)
     const to = questions.findIndex((q) => q.id === over.id)
+
+    if (from === -1 || to === -1) {
+      return
+    }
+
     reorderQuestions(from, to)
   }
 
@@ -129,6 +168,9 @@ const QuizzEditorSidebar = () => {
         modifiers={[restrictToVerticalAxis, restrictToFirstScrollableAncestor]}
         onDragStart={() => {
           isDragging.current = true
+        }}
+        onDragCancel={() => {
+          isDragging.current = false
         }}
         onDragEnd={handleDragEnd}
       >
@@ -144,6 +186,8 @@ const QuizzEditorSidebar = () => {
                 index={index}
                 isActive={currentIndex === index}
                 canDelete={questions.length > 1}
+                validationError={validationErrors[index]}
+                registerItemEl={registerItemEl}
                 onClick={handleSlideClick(index)}
                 onDelete={handleDelete(index)}
                 onDuplicate={handleDuplicate(index)}

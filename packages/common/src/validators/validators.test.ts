@@ -1,4 +1,11 @@
-import { EVENTS, QUESTION_TYPES, SCORING_MODES } from "@razzia/common/constants"
+import {
+  EVENTS,
+  MAX_ANSWERS,
+  MEDIA_TYPES,
+  NO_TIME_LIMIT,
+  QUESTION_TYPES,
+  SCORING_MODES,
+} from "@razzia/common/constants"
 import { usernameValidator } from "@razzia/common/validators/auth"
 import { quizzValidator } from "@razzia/common/validators/quizz"
 import { clientEventValidators } from "@razzia/common/validators/socket"
@@ -88,6 +95,64 @@ describe("quizzValidator", () => {
     expect(quizzValidator.safeParse(buildValidQuiz(0)).success).toBe(false)
     expect(quizzValidator.safeParse(buildValidQuiz(-1)).success).toBe(false)
     expect(quizzValidator.safeParse(buildValidQuiz(5.5)).success).toBe(false)
+  })
+
+  it("accepts NO_TIME_LIMIT and positive integer time, and rejects 0 or invalid values", () => {
+    const withTime = (time: number) => ({
+      ...buildValidQuiz(),
+      questions: [{ ...buildValidQuiz().questions[0], time }],
+    })
+
+    expect(quizzValidator.safeParse(withTime(NO_TIME_LIMIT)).success).toBe(true)
+    expect(quizzValidator.safeParse(withTime(1)).success).toBe(true)
+    expect(quizzValidator.safeParse(withTime(60)).success).toBe(true)
+
+    expect(quizzValidator.safeParse(withTime(0)).success).toBe(false)
+    expect(quizzValidator.safeParse(withTime(-2)).success).toBe(false)
+    expect(quizzValidator.safeParse(withTime(12.5)).success).toBe(false)
+  })
+
+  it("accepts only http/https media URLs and rejects unsafe protocols", () => {
+    const withMediaUrl = (url: string) => ({
+      ...buildValidQuiz(),
+      questions: [
+        {
+          ...buildValidQuiz().questions[0],
+          media: { type: MEDIA_TYPES.IMAGE, url },
+        },
+      ],
+    })
+
+    expect(
+      quizzValidator.safeParse(withMediaUrl("https://example.com/pic.png"))
+        .success,
+    ).toBe(true)
+    expect(
+      quizzValidator.safeParse(withMediaUrl("http://localhost:3000/audio.mp3"))
+        .success,
+    ).toBe(true)
+    expect(
+      quizzValidator.safeParse(withMediaUrl("HTTPS://EXAMPLE.COM/pic.jpg"))
+        .success,
+    ).toBe(true)
+
+    const unsafeUrls = [
+      "javascript:alert(1)",
+      "data:image/svg+xml,<svg onload=alert(1)/>",
+      "file:///etc/passwd",
+      "ftp://example.com/pic.png",
+      "not-a-url",
+    ]
+
+    for (const url of unsafeUrls) {
+      const result = quizzValidator.safeParse(withMediaUrl(url))
+      expect(result.success, `Expected ${url} to be rejected`).toBe(false)
+      if (!result.success) {
+        expect(result.error.issues.map((issue) => issue.message)).toContain(
+          "errors:quizz.invalidMediaUrl",
+        )
+      }
+    }
   })
 
   it("normalizes legacy sentence questions without type to type='sentence'", () => {
@@ -262,6 +327,7 @@ describe("clientEventValidators", () => {
             endIndex: 5,
             shuffle: true,
             easyMode: false,
+            timeLimitSec: 600,
             minigame: {
               selection: "random",
               trigger: "every-n-questions",
@@ -270,6 +336,8 @@ describe("clientEventValidators", () => {
           },
         },
       ],
+      [EVENTS.MANAGER.SET_ROOM_LOCK, { gameId: "game-1", locked: true }],
+      [EVENTS.MANAGER.SET_ROOM_LOCK, { locked: false }],
       [EVENTS.MANAGER.ABORT_QUIZ, { gameId: "game-1" }],
       [EVENTS.MANAGER.NEXT_QUESTION, { gameId: "game-1" }],
       [EVENTS.MANAGER.SHOW_LEADERBOARD, {}],
@@ -389,7 +457,12 @@ describe("clientEventValidators", () => {
       [EVENTS.SANDBOX.CREATE, { minigameId: "bomber" }],
       [
         EVENTS.SANDBOX.CREATE,
-        { minigameId: "bomber", mode: "practice", botCount: 4 },
+        {
+          minigameId: "bomber",
+          mode: "practice",
+          botCount: 50,
+          gameSettings: { difficulty: "hard", rounds: 3, chaos: true },
+        },
       ],
       [EVENTS.SANDBOX.DESTROY, { sandboxId: "sb-1" }],
       [EVENTS.SANDBOX.ADD_BOT, { sandboxId: "sb-1" }],
@@ -402,12 +475,52 @@ describe("clientEventValidators", () => {
       [EVENTS.SANDBOX.RESET_SESSION, { sandboxId: "sb-1" }],
       [EVENTS.SANDBOX.SIMULATE_PRACTICE_ANSWER, { sandboxId: "sb-1" }],
       [EVENTS.SANDBOX.PREVIEW_AWARDS, { sandboxId: "sb-1" }],
+      [EVENTS.SANDBOX.SYNC, undefined],
+      [
+        EVENTS.SANDBOX.UPDATE_SETTINGS,
+        {
+          sandboxId: "sb-1",
+          gameSettings: { speed: 2, mode: "turbo", enabled: false },
+        },
+      ],
     ]
 
     for (const [event, payload] of validSamples) {
       const result = clientEventValidators[event].safeParse(payload)
 
       expect(result.success, `Expected ${event} payload to pass`).toBe(true)
+    }
+  })
+
+  it("preserves START_GAME options.timeLimitSec and SANDBOX.CREATE gameSettings", () => {
+    const startResult = clientEventValidators[
+      EVENTS.MANAGER.START_GAME
+    ].safeParse({
+      gameId: "game-1",
+      mode: "practice",
+      options: { timeLimitSec: 300, shuffle: true },
+    })
+
+    expect(startResult.success).toBe(true)
+    if (startResult.success) {
+      expect(startResult.data).toMatchObject({
+        options: { timeLimitSec: 300, shuffle: true },
+      })
+    }
+
+    const sandboxResult = clientEventValidators[
+      EVENTS.SANDBOX.CREATE
+    ].safeParse({
+      minigameId: "bomber",
+      botCount: 4,
+      gameSettings: { rounds: 3, hardMode: true, theme: "lava" },
+    })
+
+    expect(sandboxResult.success).toBe(true)
+    if (sandboxResult.success) {
+      expect(sandboxResult.data).toMatchObject({
+        gameSettings: { rounds: 3, hardMode: true, theme: "lava" },
+      })
     }
   })
 
@@ -450,6 +563,25 @@ describe("clientEventValidators", () => {
         [EVENTS.MANAGER.AUTH, null],
         [EVENTS.MANAGER.START_GAME, null],
         [EVENTS.MANAGER.START_GAME, { gameId: "g1", mode: "invalid" }],
+        [
+          EVENTS.MANAGER.START_GAME,
+          { gameId: "g1", options: { timeLimitSec: 0 } },
+        ],
+        [
+          EVENTS.MANAGER.START_GAME,
+          { gameId: "g1", options: { timeLimitSec: -10 } },
+        ],
+        [
+          EVENTS.MANAGER.START_GAME,
+          { gameId: "g1", options: { timeLimitSec: 86_401 } },
+        ],
+        [
+          EVENTS.MANAGER.START_GAME,
+          { gameId: "g1", options: { timeLimitSec: 10.5 } },
+        ],
+        [EVENTS.MANAGER.SET_ROOM_LOCK, null],
+        [EVENTS.MANAGER.SET_ROOM_LOCK, { gameId: "g1" }],
+        [EVENTS.MANAGER.SET_ROOM_LOCK, { locked: "true" }],
         [EVENTS.MANAGER.KICK_PLAYER, { gameId: "g1" }],
         [EVENTS.MANAGER.GET_CONFIG, { unexpected: true }],
         [EVENTS.QUIZZ.SAVE, null],
@@ -466,6 +598,10 @@ describe("clientEventValidators", () => {
         [
           EVENTS.PLAYER.SUBMIT_ANSWER,
           { gameId: "g1", data: { answerIds: [-1] } },
+        ],
+        [
+          EVENTS.PLAYER.SUBMIT_ANSWER,
+          { gameId: "g1", data: { answerIds: [MAX_ANSWERS] } },
         ],
         [
           EVENTS.PLAYER.SUBMIT_ANSWER,
@@ -501,8 +637,22 @@ describe("clientEventValidators", () => {
         ],
         [EVENTS.SANDBOX.CREATE, null],
         [EVENTS.SANDBOX.CREATE, { minigameId: "" }],
+        [EVENTS.SANDBOX.CREATE, { minigameId: "bomber", botCount: -1 }],
+        [EVENTS.SANDBOX.CREATE, { minigameId: "bomber", botCount: 51 }],
+        [
+          EVENTS.SANDBOX.CREATE,
+          { minigameId: "bomber", gameSettings: { bad: { nested: true } } },
+        ],
         [EVENTS.SANDBOX.REMOVE_BOT, { sandboxId: "sb-1" }],
         [EVENTS.SANDBOX.BOT_ACTION, { sandboxId: "sb-1", type: "" }],
+        [EVENTS.SANDBOX.SYNC, {}],
+        [EVENTS.SANDBOX.SYNC, null],
+        [EVENTS.SANDBOX.UPDATE_SETTINGS, null],
+        [EVENTS.SANDBOX.UPDATE_SETTINGS, { sandboxId: "", gameSettings: {} }],
+        [
+          EVENTS.SANDBOX.UPDATE_SETTINGS,
+          { sandboxId: "sb-1", gameSettings: { bad: null } },
+        ],
       ]
 
     for (const [event, payload] of invalidSamples) {

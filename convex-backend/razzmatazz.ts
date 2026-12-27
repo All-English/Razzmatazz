@@ -20,6 +20,7 @@ const themeValidator = v.union(
   v.literal("dark"),
 )
 const aiProviderValidator = v.union(v.literal("gemini"), v.literal("chatgpt"))
+const nullableStringValidator = v.union(v.string(), v.null())
 
 const authErrorCodeValidator = v.union(
   v.literal("FORBIDDEN_ORIGIN"),
@@ -288,6 +289,19 @@ async function hasAnyTitleConflict(
 
 function matchesFolderOrChild(path: string, target: string): boolean {
   return path === target || path.startsWith(`${target}/`)
+}
+
+function normalizeOptionalStringSetting(
+  value: string | null | undefined,
+): { provided: false } | { provided: true; value: string | undefined } {
+  if (value === undefined) {
+    return { provided: false }
+  }
+  if (value === null) {
+    return { provided: true, value: undefined }
+  }
+  const trimmed = value.trim()
+  return { provided: true, value: trimmed.length > 0 ? trimmed : undefined }
 }
 
 export const verifyWorkspace = query({
@@ -1170,12 +1184,12 @@ export const updateSettings = mutation({
   args: {
     ...workspaceAuthArgs,
     theme: v.optional(themeValidator),
-    language: v.optional(v.string()),
+    language: v.optional(nullableStringValidator),
     showPracticeProgress: v.optional(v.boolean()),
     defaultGameMode: v.optional(gameModeValidator),
     aiProvider: v.optional(aiProviderValidator),
-    aiModelGemini: v.optional(v.string()),
-    aiModelOpenai: v.optional(v.string()),
+    aiModelGemini: v.optional(nullableStringValidator),
+    aiModelOpenai: v.optional(nullableStringValidator),
   },
   returns: settingsValidator,
   handler: async (ctx, args) => {
@@ -1185,51 +1199,58 @@ export const updateSettings = mutation({
       .withIndex("by_syncCode", (q) => q.eq("syncCode", normalizedCode))
       .unique()
 
+    const languageUpdate = normalizeOptionalStringSetting(args.language)
+    const aiModelGeminiUpdate = normalizeOptionalStringSetting(
+      args.aiModelGemini,
+    )
+    const aiModelOpenaiUpdate = normalizeOptionalStringSetting(
+      args.aiModelOpenai,
+    )
     const now = Date.now()
-    const updates = {
-      ...(args.theme !== undefined ? { theme: args.theme } : {}),
-      ...(args.language !== undefined ? { language: args.language } : {}),
-      ...(args.showPracticeProgress !== undefined
-        ? { showPracticeProgress: args.showPracticeProgress }
-        : {}),
-      ...(args.defaultGameMode !== undefined
-        ? { defaultGameMode: args.defaultGameMode }
-        : {}),
-      ...(args.aiProvider !== undefined ? { aiProvider: args.aiProvider } : {}),
-      ...(args.aiModelGemini !== undefined
-        ? { aiModelGemini: args.aiModelGemini }
-        : {}),
-      ...(args.aiModelOpenai !== undefined
-        ? { aiModelOpenai: args.aiModelOpenai }
-        : {}),
-      updatedAt: now,
-    }
 
     if (existing) {
-      await ctx.db.patch(existing._id, updates)
-      const theme = updates.theme !== undefined ? updates.theme : existing.theme
-      const language =
-        updates.language !== undefined ? updates.language : existing.language
+      await ctx.db.patch(existing._id, {
+        ...(args.theme !== undefined ? { theme: args.theme } : {}),
+        ...(languageUpdate.provided ? { language: languageUpdate.value } : {}),
+        ...(args.showPracticeProgress !== undefined
+          ? { showPracticeProgress: args.showPracticeProgress }
+          : {}),
+        ...(args.defaultGameMode !== undefined
+          ? { defaultGameMode: args.defaultGameMode }
+          : {}),
+        ...(args.aiProvider !== undefined
+          ? { aiProvider: args.aiProvider }
+          : {}),
+        ...(aiModelGeminiUpdate.provided
+          ? { aiModelGemini: aiModelGeminiUpdate.value }
+          : {}),
+        ...(aiModelOpenaiUpdate.provided
+          ? { aiModelOpenai: aiModelOpenaiUpdate.value }
+          : {}),
+        updatedAt: now,
+      })
+
+      const theme = args.theme !== undefined ? args.theme : existing.theme
+      const language = languageUpdate.provided
+        ? languageUpdate.value
+        : existing.language
       const showPracticeProgress =
-        updates.showPracticeProgress !== undefined
-          ? updates.showPracticeProgress
+        args.showPracticeProgress !== undefined
+          ? args.showPracticeProgress
           : existing.showPracticeProgress
       const defaultGameMode =
-        updates.defaultGameMode !== undefined
-          ? updates.defaultGameMode
+        args.defaultGameMode !== undefined
+          ? args.defaultGameMode
           : existing.defaultGameMode
       const aiProvider =
-        updates.aiProvider !== undefined
-          ? updates.aiProvider
-          : existing.aiProvider
-      const aiModelGemini =
-        updates.aiModelGemini !== undefined
-          ? updates.aiModelGemini
-          : existing.aiModelGemini
-      const aiModelOpenai =
-        updates.aiModelOpenai !== undefined
-          ? updates.aiModelOpenai
-          : existing.aiModelOpenai
+        args.aiProvider !== undefined ? args.aiProvider : existing.aiProvider
+      const aiModelGemini = aiModelGeminiUpdate.provided
+        ? aiModelGeminiUpdate.value
+        : existing.aiModelGemini
+      const aiModelOpenai = aiModelOpenaiUpdate.provided
+        ? aiModelOpenaiUpdate.value
+        : existing.aiModelOpenai
+
       return {
         ...(theme !== undefined ? { theme } : {}),
         ...(language !== undefined ? { language } : {}),
@@ -1242,12 +1263,35 @@ export const updateSettings = mutation({
       }
     }
 
+    const insertedSettings = {
+      ...(args.theme !== undefined ? { theme: args.theme } : {}),
+      ...(languageUpdate.provided && languageUpdate.value !== undefined
+        ? { language: languageUpdate.value }
+        : {}),
+      ...(args.showPracticeProgress !== undefined
+        ? { showPracticeProgress: args.showPracticeProgress }
+        : {}),
+      ...(args.defaultGameMode !== undefined
+        ? { defaultGameMode: args.defaultGameMode }
+        : {}),
+      ...(args.aiProvider !== undefined ? { aiProvider: args.aiProvider } : {}),
+      ...(aiModelGeminiUpdate.provided &&
+      aiModelGeminiUpdate.value !== undefined
+        ? { aiModelGemini: aiModelGeminiUpdate.value }
+        : {}),
+      ...(aiModelOpenaiUpdate.provided &&
+      aiModelOpenaiUpdate.value !== undefined
+        ? { aiModelOpenai: aiModelOpenaiUpdate.value }
+        : {}),
+      updatedAt: now,
+    }
+
     await ctx.db.insert("razzmatazzSettings", {
       syncCode: normalizedCode,
-      ...updates,
+      ...insertedSettings,
     })
 
-    return updates
+    return insertedSettings
   },
 })
 

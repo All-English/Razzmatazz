@@ -4,6 +4,7 @@ import {
   timeToPoint,
   createInviteCode,
   normalizeFilename,
+  validateSocketClientId,
 } from "./game"
 
 describe("Game Utilities", () => {
@@ -58,6 +59,15 @@ describe("Game Utilities", () => {
       const score = timeToPoint(startTime, 30)
       expect(score).toBe(0)
     })
+
+    it("should guard against non-positive seconds and clamp to [0, 1000]", () => {
+      const now = Date.now()
+      expect(timeToPoint(now, 0)).toBe(0)
+      expect(timeToPoint(now, -10)).toBe(0)
+      expect(timeToPoint(now, Number.NaN)).toBe(0)
+      // Future startTime (clock skew) clamps cleanly at MAX_POINTS
+      expect(timeToPoint(now + 5_000, 30)).toBe(1000)
+    })
   })
 
   describe("createInviteCode", () => {
@@ -88,6 +98,41 @@ describe("Game Utilities", () => {
       const filename = normalizeFilename(subject)
 
       expect(filename.startsWith("cafe-creme")).toBe(true)
+    })
+
+    it("should fall back to a safe alphanumeric prefix for non-ASCII subjects", () => {
+      const filename = normalizeFilename("안녕하세요")
+      expect(filename).toMatch(/^[a-z0-9][a-z0-9_-]+$/i)
+    })
+  })
+
+  describe("validateSocketClientId", () => {
+    it("rejects missing, non-string, empty, or whitespace-only clientId", () => {
+      const badAuths: Array<Record<string, unknown> | undefined> = [
+        undefined,
+        {},
+        { clientId: undefined },
+        { clientId: null },
+        { clientId: 123 },
+        { clientId: "" },
+        { clientId: "   " },
+      ]
+
+      for (const auth of badAuths) {
+        const next = vi.fn()
+        validateSocketClientId({ handshake: { auth } }, next)
+        expect(next).toHaveBeenCalledTimes(1)
+        expect(next.mock.calls[0]?.[0]).toBeInstanceOf(Error)
+      }
+    })
+
+    it("accepts and trims valid clientId", () => {
+      const auth: Record<string, unknown> = { clientId: "  client-abc  " }
+      const next = vi.fn()
+      validateSocketClientId({ handshake: { auth } }, next)
+
+      expect(next).toHaveBeenCalledWith()
+      expect(auth.clientId).toBe("client-abc")
     })
   })
 })

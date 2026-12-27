@@ -32,9 +32,12 @@ import {
   BarChart3,
   Check,
   CheckCircle2,
+  Copy,
   Folder,
   FolderHeart,
   FolderOpen,
+  Lock,
+  LockOpen,
   Maximize2,
   Search,
   Volume1,
@@ -61,9 +64,46 @@ interface Props {
 
 const TIME_LIMIT_PRESETS: Array<number | null> = [null, 3, 5, 7, 10]
 
-const Room = ({ data: { text, inviteCode } }: Props) => {
-  const { gameId, players, activeQuizzId, setActiveQuizzId, lobbyPoll } =
-    useManagerStore()
+const copyTextToClipboard = async (text: string): Promise<boolean> => {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text)
+      return true
+    } catch {
+      // Fall through to legacy textarea copy (e.g., non-HTTPS LAN sessions)
+    }
+  }
+
+  const previousFocus = document.activeElement as HTMLElement | null
+  const field = document.createElement("textarea")
+  field.value = text
+  field.setAttribute("readonly", "")
+  field.style.position = "fixed"
+  field.style.top = "0"
+  field.style.opacity = "0"
+  document.body.appendChild(field)
+  field.select()
+
+  try {
+    return document.execCommand("copy")
+  } catch {
+    return false
+  } finally {
+    field.remove()
+    previousFocus?.focus?.({ preventScroll: true })
+  }
+}
+
+const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
+  const {
+    gameId,
+    players,
+    activeQuizzId,
+    setActiveQuizzId,
+    lobbyPoll,
+    locked,
+    setLocked,
+  } = useManagerStore()
   const { socket } = useSocket()
   const webUrl = window.location.origin
   const isLocalhost =
@@ -74,6 +114,8 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
   const [playerList, setPlayerList] = useState<Player[]>(players)
   const [totalPlayers, setTotalPlayers] = useState(players.length)
   const [qrOpen, setQrOpen] = useState(false)
+  const [copiedLink, setCopiedLink] = useState(false)
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const {
     mode: gameMode,
     setMode: setGameMode,
@@ -83,6 +125,18 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
     setTimeLimitMin,
     gameSettingsById,
     setGameSetting,
+    shuffle,
+    setShuffle,
+    easyMode,
+    setEasyMode,
+    isLimitEnabled,
+    setIsLimitEnabled,
+    startIndex,
+    setStartIndex,
+    endIndex,
+    setEndIndex,
+    rangeQuizId,
+    resetRangeForQuiz,
   } = useGameModeStore()
   const availableMinigames = useMemo(
     () => listClientMinigameManifests(false),
@@ -108,8 +162,14 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
   const [everyNQuestions, setEveryNQuestions] = useState(
     savedMinigameOptions?.everyNQuestions ?? 3,
   )
+  const [everyNQuestionsDraft, setEveryNQuestionsDraft] = useState<
+    string | null
+  >(null)
   const [sprintDurationSec, setSprintDurationSec] = useState(
     savedMinigameOptions?.sprintDurationSec ?? 60,
+  )
+  const [sprintDurationDraft, setSprintDurationDraft] = useState<string | null>(
+    null,
   )
   const [sprintGoal, setSprintGoal] = useState<string>(
     savedMinigameOptions?.sprintGoal
@@ -119,9 +179,12 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
   const [totalRounds, setTotalRounds] = useState(
     savedMinigameOptions?.totalRounds ?? 3,
   )
+  const [totalRoundsDraft, setTotalRoundsDraft] = useState<string | null>(null)
   const [practiceMinigameId, setPracticeMinigameId] = useState(
     savedMinigameOptions?.practiceMinigameId ?? "",
   )
+  const [startIndexDraft, setStartIndexDraft] = useState<string | null>(null)
+  const [endIndexDraft, setEndIndexDraft] = useState<string | null>(null)
   const selectedVersusManifest =
     minigameSelection !== "none" && minigameSelection !== "random"
       ? versusGames.find((g) => g.id === minigameSelection)
@@ -141,13 +204,23 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
     setTotalPlayers(players.length)
   }, [players])
 
+  useEffect(() => {
+    if (typeof initialLocked === "boolean") {
+      setLocked(initialLocked)
+    }
+  }, [initialLocked, setLocked])
+
+  useEffect(
+    () => () => {
+      if (copiedTimerRef.current !== null) {
+        clearTimeout(copiedTimerRef.current)
+      }
+    },
+    [],
+  )
+
   // Configuration options state
   const { quizz: quizzList, folders } = useConfig()
-  const [shuffle, setShuffle] = useState(false)
-  const [easyMode, setEasyMode] = useState(false)
-  const [isLimitEnabled, setIsLimitEnabled] = useState(false)
-  const [startIndex, setStartIndex] = useState(1)
-  const [endIndex, setEndIndex] = useState(1)
   const [changeQuizOpen, setChangeQuizOpen] = useState(false)
   const [selectedFolder, setSelectedFolder] = useState<string>("all")
   const [searchQuery, setSearchQuery] = useState("")
@@ -191,22 +264,53 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
   const activeQuizQuestionCount = activeQuiz?.questionCount ?? 0
 
   useEffect(() => {
-    if (activeQuizQuestionCount) {
-      setEndIndex((prev) =>
-        prev === 1 || prev > activeQuizQuestionCount
-          ? activeQuizQuestionCount
-          : prev,
-      )
+    if (!activeQuizzId) {
+      return
     }
-  }, [activeQuizQuestionCount])
+
+    if (rangeQuizId !== activeQuizzId) {
+      resetRangeForQuiz(activeQuizzId, activeQuizQuestionCount || 1)
+      setStartIndexDraft(null)
+      setEndIndexDraft(null)
+
+      return
+    }
+
+    if (activeQuizQuestionCount > 0) {
+      if (!isLimitEnabled && endIndex !== activeQuizQuestionCount) {
+        setEndIndex(activeQuizQuestionCount)
+      } else if (isLimitEnabled && endIndex > activeQuizQuestionCount) {
+        setEndIndex(activeQuizQuestionCount)
+
+        if (startIndex > activeQuizQuestionCount) {
+          setStartIndex(activeQuizQuestionCount)
+        }
+      }
+    }
+  }, [
+    activeQuizzId,
+    activeQuizQuestionCount,
+    rangeQuizId,
+    isLimitEnabled,
+    startIndex,
+    endIndex,
+    resetRangeForQuiz,
+    setStartIndex,
+    setEndIndex,
+  ])
+
+  const effectiveStartIndex =
+    startIndexDraft !== null ? parseInt(startIndexDraft, 10) : startIndex
+  const effectiveEndIndex =
+    endIndexDraft !== null ? parseInt(endIndexDraft, 10) : endIndex
 
   const isRangeInvalid =
     isLimitEnabled &&
-    (!startIndex ||
-      !endIndex ||
-      startIndex < 1 ||
-      endIndex < startIndex ||
-      endIndex > activeQuizQuestionCount)
+    (!Number.isFinite(effectiveStartIndex) ||
+      !Number.isFinite(effectiveEndIndex) ||
+      effectiveStartIndex < 1 ||
+      effectiveEndIndex < effectiveStartIndex ||
+      effectiveEndIndex > activeQuizQuestionCount)
 
   const renderFolderButton = (node: FolderNode, depth: number) => {
     const isSelected = selectedFolder === node.path
@@ -353,6 +457,43 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
     )
   }
 
+  const handleCopyJoinLink = async () => {
+    if (!inviteCode) {
+      return
+    }
+
+    const joinUrl = `${webUrl}/?pin=${inviteCode}`
+    const ok = await copyTextToClipboard(joinUrl)
+
+    if (ok) {
+      if (copiedTimerRef.current !== null) {
+        clearTimeout(copiedTimerRef.current)
+      }
+
+      setCopiedLink(true)
+      toast.success(t("game:lobby.joinLinkCopied", "Join link copied!"))
+      copiedTimerRef.current = setTimeout(() => {
+        setCopiedLink(false)
+        copiedTimerRef.current = null
+      }, 2000)
+    } else {
+      toast.error(
+        t("game:lobby.joinLinkCopyFailed", "Could not copy join link"),
+      )
+    }
+  }
+
+  const handleToggleLock = () => {
+    if (!gameId) {
+      return
+    }
+
+    socket.emit(EVENTS.MANAGER.SET_ROOM_LOCK, {
+      gameId,
+      locked: !locked,
+    })
+  }
+
   const handleQuizChange = (quizId: string) => {
     if (!gameId) return
 
@@ -367,9 +508,9 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
 
     // Automatically adjust range values for the newly chosen quiz
     const qCount = selectedQuizz?.questionCount ?? 0
-    setStartIndex(1)
-    setEndIndex(qCount || 1)
-    setIsLimitEnabled(false)
+    resetRangeForQuiz(quizId, qCount || 1)
+    setStartIndexDraft(null)
+    setEndIndexDraft(null)
 
     setChangeQuizOpen(false)
   }
@@ -386,6 +527,31 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
       toast.error(t("errors:game.invalidRange"))
       return
     }
+
+    const resolvedEveryN =
+      everyNQuestionsDraft !== null
+        ? parseInt(everyNQuestionsDraft, 10)
+        : everyNQuestions
+    const safeEveryN =
+      Number.isFinite(resolvedEveryN) && resolvedEveryN >= 1
+        ? resolvedEveryN
+        : Math.max(1, everyNQuestions || 3)
+
+    const resolvedSprintDuration =
+      sprintDurationDraft !== null
+        ? parseInt(sprintDurationDraft, 10)
+        : sprintDurationSec
+    const safeSprintDuration =
+      Number.isFinite(resolvedSprintDuration) && resolvedSprintDuration >= 10
+        ? resolvedSprintDuration
+        : Math.max(10, sprintDurationSec || 60)
+
+    const resolvedTotalRounds =
+      totalRoundsDraft !== null ? parseInt(totalRoundsDraft, 10) : totalRounds
+    const safeTotalRounds =
+      Number.isFinite(resolvedTotalRounds) && resolvedTotalRounds >= 0
+        ? resolvedTotalRounds
+        : Math.max(0, totalRounds)
 
     let nextMinigame: MinigameSessionOptions | undefined = undefined
 
@@ -404,18 +570,18 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
         nextMinigame = {
           selection: minigameSelection,
           trigger: "class-sprint",
-          sprintDurationSec: Math.max(10, sprintDurationSec || 60),
+          sprintDurationSec: safeSprintDuration,
           ...(Number.isFinite(parsedGoal) && parsedGoal > 0
             ? { sprintGoal: parsedGoal }
             : {}),
-          totalRounds: timeLimitMin !== null ? 0 : Math.max(0, totalRounds),
+          totalRounds: timeLimitMin !== null ? 0 : safeTotalRounds,
           ...(versusSettings ? { gameSettings: versusSettings } : {}),
         }
       } else {
         nextMinigame = {
           selection: minigameSelection,
           trigger: "every-n-questions",
-          everyNQuestions: Math.max(1, everyNQuestions || 3),
+          everyNQuestions: safeEveryN,
           ...(versusSettings ? { gameSettings: versusSettings } : {}),
         }
       }
@@ -444,7 +610,10 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
       easyMode: isEasyModeLockedOn ? true : easyMode,
       ...(timeLimitMin !== null ? { timeLimitSec: timeLimitMin * 60 } : {}),
       ...(isLimitEnabled
-        ? { startIndex: startIndex - 1, endIndex: endIndex - 1 }
+        ? {
+            startIndex: effectiveStartIndex - 1,
+            endIndex: effectiveEndIndex - 1,
+          }
         : {}),
       ...(nextMinigame ? { minigame: nextMinigame } : {}),
     }
@@ -489,6 +658,38 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                 <p className="text-primary mt-1 text-6xl font-black tracking-widest drop-shadow-sm md:text-7xl">
                   {inviteCode}
                 </p>
+                {inviteCode && (
+                  <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyJoinLink()}
+                      className={clsx(
+                        "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-all active:scale-95",
+                        copiedLink
+                          ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                          : "border-gray-200 bg-gray-100 text-gray-700 hover:bg-gray-200",
+                      )}
+                    >
+                      {copiedLink ? (
+                        <Check className="size-3.5 shrink-0" />
+                      ) : (
+                        <Copy className="size-3.5 shrink-0" />
+                      )}
+                      <span>
+                        {copiedLink
+                          ? t("game:lobby.copied", "Copied!")
+                          : t("game:lobby.copyJoinLink", "Copy Join Link")}
+                      </span>
+                    </button>
+
+                    {locked && (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-100 px-2.5 py-1.5 text-xs font-bold text-amber-900">
+                        <Lock className="size-3.5 shrink-0" />
+                        <span>{t("game:lobby.roomLocked", "Room Locked")}</span>
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -562,10 +763,45 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                   {t("game:lobby.readyCount", {
                     defaultValue: "Ready: {{ready}} / {{total}}",
                     ready: readyCount,
-                    total: totalPlayers,
+                    total: playerList.length,
                   })}
                 </span>
               </div>
+
+              <button
+                type="button"
+                onClick={handleToggleLock}
+                aria-pressed={locked}
+                title={
+                  locked
+                    ? t(
+                        "game:lobby.unlockRoomHint",
+                        "Room is locked to new students (disconnected students can still rejoin). Click to unlock.",
+                      )
+                    : t(
+                        "game:lobby.lockRoomHint",
+                        "Lock the room to stop new students from joining.",
+                      )
+                }
+                className={clsx(
+                  "flex cursor-pointer items-center gap-2 rounded-xl border px-4 py-2.5 text-base font-bold shadow-inner transition-all active:scale-95 md:text-lg",
+                  locked
+                    ? "border-amber-300/60 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35"
+                    : "border-white/15 bg-black/40 text-white/85 hover:bg-white/15 hover:text-white",
+                )}
+              >
+                {locked ? (
+                  <>
+                    <Lock className="size-5 shrink-0 text-amber-300" />
+                    <span>{t("game:lobby.roomLocked", "Room Locked")}</span>
+                  </>
+                ) : (
+                  <>
+                    <LockOpen className="size-5 shrink-0 text-white/65" />
+                    <span>{t("game:lobby.lockRoom", "Lock Room")}</span>
+                  </>
+                )}
+              </button>
             </div>
 
             {lobbyPoll && (
@@ -578,35 +814,48 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
 
             {/* Players Grid with Scrollbar */}
             <div className="flex max-h-[540px] min-h-[280px] w-full flex-1 scrollbar-thin flex-wrap content-start items-start justify-center gap-3.5 overflow-y-auto rounded-xl border border-white/10 bg-black/15 p-5 lg:max-h-[58vh]">
-              {playerList.map((player) => (
-                <div
-                  key={player.id}
-                  className={clsx(
-                    "bg-primary group relative flex max-w-full cursor-pointer items-center gap-3 rounded-2xl py-2.5 pr-6 pl-3.5 font-bold text-white shadow-lg transition-all hover:scale-95 hover:bg-rose-500",
-                    player.ready && "ring-2 ring-emerald-400/90",
-                  )}
-                  onClick={handleRemoveClick(player)}
-                  title={t("game:clickToRemove", "Click to remove player")}
-                >
-                  {player.ready && (
-                    <span
-                      className="absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full bg-emerald-500 text-white shadow-md ring-2 ring-slate-950/60"
-                      title={t("game:lobby.readyBadge", "Ready")}
-                    >
-                      <Check className="size-3.5 stroke-[3]" />
+              {playerList.map((player) => {
+                const isAway = player.connected === false
+
+                return (
+                  <div
+                    key={player.id}
+                    className={clsx(
+                      "group relative flex max-w-full cursor-pointer items-center gap-3 rounded-2xl py-2.5 pr-6 pl-3.5 font-bold text-white shadow-lg transition-all hover:scale-95 hover:bg-rose-500",
+                      isAway
+                        ? "border-2 border-dashed border-white/45 bg-slate-700/75 opacity-65 saturate-50"
+                        : "bg-primary",
+                      player.ready && !isAway && "ring-2 ring-emerald-400/90",
+                    )}
+                    onClick={handleRemoveClick(player)}
+                    title={t("game:clickToRemove", "Click to remove player")}
+                  >
+                    {player.ready && !isAway && (
+                      <span
+                        className="absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full bg-emerald-500 text-white shadow-md ring-2 ring-slate-950/60"
+                        title={t("game:lobby.readyBadge", "Ready")}
+                      >
+                        <Check className="size-3.5 stroke-[3]" />
+                      </span>
+                    )}
+                    {isAway && (
+                      <span className="absolute -top-2.5 -right-2 inline-flex items-center gap-1 rounded-full bg-slate-950/90 px-2 py-0.5 text-[11px] font-black tracking-wide text-amber-200 uppercase shadow-md ring-1 ring-amber-300/50">
+                        <span className="size-1.5 rounded-full bg-amber-300" />
+                        <span>{t("game:awayBadge", "Away")}</span>
+                      </span>
+                    )}
+                    <AvatarCharacter
+                      avatar={player.avatar}
+                      accessory={player.accessory}
+                      size={56}
+                      pose="idle"
+                    />
+                    <span className="text-2xl font-extrabold tracking-tight break-words drop-shadow-sm group-hover:line-through group-hover:decoration-2 sm:text-3xl md:text-4xl">
+                      {player.username}
                     </span>
-                  )}
-                  <AvatarCharacter
-                    avatar={player.avatar}
-                    accessory={player.accessory}
-                    size={56}
-                    pose="idle"
-                  />
-                  <span className="text-2xl font-extrabold tracking-tight break-words drop-shadow-sm group-hover:line-through group-hover:decoration-2 sm:text-3xl md:text-4xl">
-                    {player.username}
-                  </span>
-                </div>
-              ))}
+                  </div>
+                )
+              })}
               {playerList.length === 0 && (
                 <p className="m-auto animate-pulse py-8 text-base font-medium text-white/50 md:text-lg">
                   {t(
@@ -782,9 +1031,16 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                       checked={isLimitEnabled}
                       onChange={(e) => {
                         setIsLimitEnabled(e.target.checked)
+                        setStartIndexDraft(null)
+                        setEndIndexDraft(null)
                         if (e.target.checked) {
-                          setStartIndex(1)
-                          setEndIndex(activeQuizQuestionCount || 1)
+                          const max = activeQuizQuestionCount || 1
+                          if (startIndex < 1 || startIndex > max) {
+                            setStartIndex(1)
+                          }
+                          if (endIndex < 1 || endIndex > max) {
+                            setEndIndex(max)
+                          }
                         }
                       }}
                       className="peer sr-only"
@@ -800,23 +1056,31 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                     <span>{t("manager:quizz.fromQuestion")}</span>
                     <input
                       type="number"
-                      value={startIndex === 0 ? "" : startIndex}
+                      value={
+                        startIndexDraft !== null
+                          ? startIndexDraft
+                          : String(startIndex)
+                      }
+                      onFocus={() => setStartIndexDraft(String(startIndex))}
                       onChange={(e) => {
                         const val = e.target.value
-                        if (val === "") {
-                          setStartIndex(0)
-                          return
-                        }
+                        setStartIndexDraft(val)
                         const num = parseInt(val, 10)
-                        setStartIndex(num)
+                        if (Number.isFinite(num) && num >= 1) {
+                          setStartIndex(num)
+                        }
                       }}
-                      onBlur={() => {
+                      onBlur={(e) => {
                         const max = activeQuizQuestionCount || 1
-                        let start = Math.max(1, Math.min(startIndex || 1, max))
+                        const parsed = parseInt(e.target.value, 10)
+                        let start = Number.isFinite(parsed)
+                          ? Math.max(1, Math.min(parsed, max))
+                          : 1
                         if (start > endIndex && endIndex > 0) {
                           start = endIndex
                         }
                         setStartIndex(start)
+                        setStartIndexDraft(null)
                       }}
                       className="focus:ring-primary w-14 rounded-lg border border-white/20 bg-white/10 p-1 text-center text-white focus:ring-1 focus:outline-none"
                       min={1}
@@ -825,23 +1089,31 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                     <span>{t("manager:quizz.toQuestion")}</span>
                     <input
                       type="number"
-                      value={endIndex === 0 ? "" : endIndex}
+                      value={
+                        endIndexDraft !== null
+                          ? endIndexDraft
+                          : String(endIndex)
+                      }
+                      onFocus={() => setEndIndexDraft(String(endIndex))}
                       onChange={(e) => {
                         const val = e.target.value
-                        if (val === "") {
-                          setEndIndex(0)
-                          return
-                        }
+                        setEndIndexDraft(val)
                         const num = parseInt(val, 10)
-                        setEndIndex(num)
+                        if (Number.isFinite(num) && num >= 1) {
+                          setEndIndex(num)
+                        }
                       }}
-                      onBlur={() => {
+                      onBlur={(e) => {
                         const max = activeQuizQuestionCount || 1
-                        let end = Math.max(1, Math.min(endIndex || max, max))
+                        const parsed = parseInt(e.target.value, 10)
+                        let end = Number.isFinite(parsed)
+                          ? Math.max(1, Math.min(parsed, max))
+                          : max
                         if (end < startIndex) {
                           end = startIndex
                         }
                         setEndIndex(end)
+                        setEndIndexDraft(null)
                       }}
                       className="focus:ring-primary w-14 rounded-lg border border-white/20 bg-white/10 p-1 text-center text-white focus:ring-1 focus:outline-none"
                       min={1}
@@ -965,14 +1237,30 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                           <input
                             type="number"
                             min={1}
-                            value={everyNQuestions}
+                            value={
+                              everyNQuestionsDraft !== null
+                                ? everyNQuestionsDraft
+                                : String(everyNQuestions)
+                            }
+                            onFocus={() =>
+                              setEveryNQuestionsDraft(String(everyNQuestions))
+                            }
                             onChange={(e) => {
+                              const raw = e.target.value
+                              setEveryNQuestionsDraft(raw)
+                              const parsed = parseInt(raw, 10)
+                              if (Number.isFinite(parsed) && parsed >= 1) {
+                                setEveryNQuestions(parsed)
+                              }
+                            }}
+                            onBlur={(e) => {
                               const parsed = parseInt(e.target.value, 10)
                               setEveryNQuestions(
                                 Number.isFinite(parsed) && parsed >= 1
                                   ? parsed
                                   : 1,
                               )
+                              setEveryNQuestionsDraft(null)
                             }}
                             className="focus:ring-primary w-16 rounded-lg border border-white/20 bg-white/10 p-1 text-center text-white focus:ring-1 focus:outline-none"
                           />
@@ -989,14 +1277,32 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                             <input
                               type="number"
                               min={10}
-                              value={sprintDurationSec}
+                              value={
+                                sprintDurationDraft !== null
+                                  ? sprintDurationDraft
+                                  : String(sprintDurationSec)
+                              }
+                              onFocus={() =>
+                                setSprintDurationDraft(
+                                  String(sprintDurationSec),
+                                )
+                              }
                               onChange={(e) => {
+                                const raw = e.target.value
+                                setSprintDurationDraft(raw)
+                                const parsed = parseInt(raw, 10)
+                                if (Number.isFinite(parsed) && parsed >= 10) {
+                                  setSprintDurationSec(parsed)
+                                }
+                              }}
+                              onBlur={(e) => {
                                 const parsed = parseInt(e.target.value, 10)
                                 setSprintDurationSec(
-                                  Number.isFinite(parsed) && parsed >= 10
-                                    ? parsed
+                                  Number.isFinite(parsed)
+                                    ? Math.max(10, parsed)
                                     : 60,
                                 )
+                                setSprintDurationDraft(null)
                               }}
                               className="focus:ring-primary w-18 rounded-lg border border-white/20 bg-white/10 p-1 text-center text-white focus:ring-1 focus:outline-none"
                             />
@@ -1048,14 +1354,30 @@ const Room = ({ data: { text, inviteCode } }: Props) => {
                               <input
                                 type="number"
                                 min={0}
-                                value={totalRounds}
+                                value={
+                                  totalRoundsDraft !== null
+                                    ? totalRoundsDraft
+                                    : String(totalRounds)
+                                }
+                                onFocus={() =>
+                                  setTotalRoundsDraft(String(totalRounds))
+                                }
                                 onChange={(e) => {
+                                  const raw = e.target.value
+                                  setTotalRoundsDraft(raw)
+                                  const parsed = parseInt(raw, 10)
+                                  if (Number.isFinite(parsed) && parsed >= 0) {
+                                    setTotalRounds(parsed)
+                                  }
+                                }}
+                                onBlur={(e) => {
                                   const parsed = parseInt(e.target.value, 10)
                                   setTotalRounds(
                                     Number.isFinite(parsed) && parsed >= 0
                                       ? parsed
                                       : 0,
                                   )
+                                  setTotalRoundsDraft(null)
                                 }}
                                 className="focus:ring-primary w-18 rounded-lg border border-white/20 bg-white/10 p-1 text-center text-white focus:ring-1 focus:outline-none"
                               />

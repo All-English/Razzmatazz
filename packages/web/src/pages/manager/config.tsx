@@ -10,35 +10,28 @@ import { useManagerStore } from "@razzia/web/features/game/stores/manager"
 import Configurations from "@razzia/web/features/manager/components/configurations"
 import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router"
-import { useEffect, useRef } from "react"
+import { useEffect } from "react"
 
 const ManagerConfigPage = () => {
   const { socket, isConnected, hasConnected } = useSocket()
   const { mode, authStatus, config } = useManagerApi()
-  const { setGameId, setStatus, setInviteCode, setActiveQuizzId, reset } =
-    useManagerStore()
+  const {
+    setGameId,
+    setStatus,
+    setInviteCode,
+    setActiveQuizzId,
+    resetGame,
+    reset,
+  } = useManagerStore()
   const navigate = useNavigate()
-  const wasDisconnectedRef = useRef(false)
 
   useEffect(() => {
-    if (mode !== "local") {
+    if (mode !== "local" || !isConnected) {
       return
     }
 
-    if (!isConnected) {
-      wasDisconnectedRef.current = true
-
-      return
-    }
-
-    if (wasDisconnectedRef.current) {
-      wasDisconnectedRef.current = false
-
-      if (config) {
-        socket.emit(EVENTS.MANAGER.GET_CONFIG)
-      }
-    }
-  }, [mode, isConnected, config, socket])
+    socket.emit(EVENTS.MANAGER.GET_CONFIG)
+  }, [mode, isConnected, socket])
 
   useEvent(EVENTS.MANAGER.UNAUTHORIZED, () => {
     if (mode !== "local") {
@@ -50,6 +43,7 @@ const ManagerConfigPage = () => {
   })
 
   useEvent(EVENTS.MANAGER.GAME_CREATED, ({ gameId, inviteCode, quizzId }) => {
+    resetGame()
     setGameId(gameId)
     setInviteCode(inviteCode)
     setActiveQuizzId(quizzId)
@@ -84,15 +78,15 @@ const ManagerConfigPage = () => {
     return <Configurations data={config} />
   }
 
-  if (!isConnected && !hasConnected) {
-    return (
-      <Background>
-        <Loader className="h-23" />
-      </Background>
-    )
-  }
-
   if (!config) {
+    if (isConnected || !hasConnected) {
+      return (
+        <Background>
+          <Loader className="h-23" />
+        </Background>
+      )
+    }
+
     return <Navigate to="/manager" />
   }
 

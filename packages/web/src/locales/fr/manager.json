@@ -25,7 +25,10 @@
     "trash": "Corbeille",
     "renameFolder": "Renommer le dossier",
     "deleteFolder": "Supprimer le dossier",
-    "deleteFolderConfirm": "Supprimer le dossier \"{{name}}\" ? Tous les quiz de ce dossier seront déplacés vers la Corbeille."
+    "deleteFolderConfirm": "Supprimer le dossier \"{{name}}\" ? Tous les quiz de ce dossier seront déplacés vers la Corbeille.",
+    "invalidFolderSlash": "Les noms de dossier ne peuvent pas contenir « / ».",
+    "reservedFolderName": "« {{name}} » est un nom de dossier réservé.",
+    "folderAlreadyExists": "Un dossier nommé « {{name}} » existe déjà."
   },
   "quizz": {
     "create": "Créer un quiz",

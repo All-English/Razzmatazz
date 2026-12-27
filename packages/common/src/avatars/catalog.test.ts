@@ -40,9 +40,10 @@ describe("avatar catalog", () => {
 
     for (const item of BUILTIN_AVATARS) {
       const pngPath = resolve(PUBLIC_DIR, item.imageUrl.replace(/^\//, ""))
-      expect(existsSync(pngPath), `Missing PNG for ${item.id}: ${pngPath}`).toBe(
-        true,
-      )
+      expect(
+        existsSync(pngPath),
+        `Missing PNG for ${item.id}: ${pngPath}`,
+      ).toBe(true)
     }
   })
 
@@ -85,9 +86,9 @@ describe("avatar catalog", () => {
   })
 
   it("picks accessories with and without none", () => {
-    const nonNone = BUILTIN_ACCESSORIES.filter((item) => item.id !== "none").map(
-      (item) => item.id,
-    )
+    const nonNone = BUILTIN_ACCESSORIES.filter(
+      (item) => item.id !== "none",
+    ).map((item) => item.id)
 
     for (let i = 0; i < 20; i += 1) {
       expect(nonNone).toContain(pickRandomAccessoryId(false))
@@ -135,5 +136,22 @@ describe("avatar catalog", () => {
 
     expect(rawSvg).not.toContain("<g transform=")
     expect(beepSvg).toContain('<g transform="translate(')
+  })
+
+  it("rejects prototype keys in accessory SVG helpers", () => {
+    const prototypeKeys = [
+      "toString",
+      "constructor",
+      "__proto__",
+      "valueOf",
+      "hasOwnProperty",
+    ]
+
+    for (const key of prototypeKeys) {
+      expect(getAccessorySvgInner(key)).toBe("")
+      expect(getAccessorySvgInner(key, "bloop")).toBe("")
+      expect(getAccessoryDataUrl(key)).toBe("")
+      expect(getAccessoryPlacement("bloop", key)).toBeNull()
+    }
   })
 })

@@ -1,6 +1,7 @@
 import {
   EVENTS,
   MEDIA_TYPES,
+  NO_TIME_LIMIT,
   PRACTICE_MODE_TIME,
   QUESTION_TYPES,
 } from "@razzia/common/constants"
@@ -206,7 +207,12 @@ const SentenceBuilderInner = ({
 
     const newHeight = boxEl.offsetHeight
     const heightChanged = Math.abs(pending.oldHeight - newHeight) > 1
-    const moved: { btn: HTMLButtonElement; dx: number; dy: number; isDropped: boolean }[] = []
+    const moved: {
+      btn: HTMLButtonElement
+      dx: number
+      dy: number
+      isDropped: boolean
+    }[] = []
 
     boxEl.querySelectorAll<HTMLButtonElement>(".chunk-tile").forEach((btn) => {
       const id = Number(btn.dataset.chunkId)
@@ -334,13 +340,16 @@ const SentenceBuilderInner = ({
     }
 
     clearResetTimer()
-    resetTimerRef.current = setTimeout(() => {
-      resetTimerRef.current = null
-      // Keep the player's current order so they can fix just the misplaced chunks
-      setShowWrongFeedback(false)
-      setIsShaking(false)
-      setSubmitted(false)
-    }, isSprintMode ? 1500 : 3000)
+    resetTimerRef.current = setTimeout(
+      () => {
+        resetTimerRef.current = null
+        // Keep the player's current order so they can fix just the misplaced chunks
+        setShowWrongFeedback(false)
+        setIsShaking(false)
+        setSubmitted(false)
+      },
+      isSprintMode ? 1500 : 3000,
+    )
   }, [t, clearResetTimer, hideDropCursor, removeGhost, isSprintMode])
 
   // Practice & sprint mode: wrong answer — flash red for mismatches, keep current order
@@ -432,7 +441,9 @@ const SentenceBuilderInner = ({
 
       buttons.forEach((btn, index) => {
         const rect = btn.getBoundingClientRect()
-        let row = rows.find((r) => Math.abs(rect.top - r.top) < rect.height * 0.5)
+        let row = rows.find(
+          (r) => Math.abs(rect.top - r.top) < rect.height * 0.5,
+        )
         if (!row) {
           row = {
             items: [],
@@ -598,7 +609,8 @@ const SentenceBuilderInner = ({
       }
 
       const visualX = e.clientX - drag.offsetX + drag.width / 2
-      const visualY = e.clientY - drag.offsetY - drag.touchLift + drag.height / 2
+      const visualY =
+        e.clientY - drag.offsetY - drag.touchLift + drag.height / 2
       const slot = computeDropSlot(visualX, visualY)
       drag.dropIndex = slot ? slot.insertIndex : null
       const curIdx = barChunksRef.current.findIndex(
@@ -798,6 +810,7 @@ const SentenceBuilderInner = ({
   const allPlaced = barChunks.length === scrambledChunks.length
   const showBank = !allPlaced
   const showSubmitArea = allPlaced
+  const hasTimeLimit = time !== NO_TIME_LIMIT && time >= 0
 
   return (
     <div className="flex h-full flex-1 flex-col justify-between overflow-hidden">
@@ -810,7 +823,7 @@ const SentenceBuilderInner = ({
               {t("game:hud.time")}
             </span>
             <span className="text-5xl leading-none font-black text-white tabular-nums drop-shadow-md md:text-8xl">
-              {cooldown}
+              {hasTimeLimit ? cooldown : "∞"}
             </span>
           </div>
 
@@ -997,17 +1010,21 @@ const SentenceBuilderInner = ({
             {/* Timer & answer count (hidden in practice and sprint modes) */}
             {!isSelfPacedRetry && time < 9000 && (
               <div className="flex w-full justify-between gap-1 text-lg font-bold text-white">
-                <div className="flex flex-col items-center rounded-lg bg-black/40 px-4 text-lg font-bold">
-                  <span className="translate-y-1 text-sm">
-                    {t("game:hud.time")}
-                  </span>
-                  <span>{cooldown}</span>
-                </div>
+                {hasTimeLimit ? (
+                  <div className="flex flex-col items-center rounded-lg bg-black/40 px-4 text-lg font-bold">
+                    <span className="translate-y-1 text-sm">
+                      {t("game:hud.time")}
+                    </span>
+                    <span className="tabular-nums">{cooldown}</span>
+                  </div>
+                ) : (
+                  <div />
+                )}
                 <div className="flex flex-col items-center rounded-lg bg-black/40 px-4 text-lg font-bold">
                   <span className="translate-y-1 text-sm">
                     {t("game:hud.answers")}
                   </span>
-                  <span>
+                  <span className="tabular-nums">
                     {totalAnswer}/{totalPlayer}
                   </span>
                 </div>

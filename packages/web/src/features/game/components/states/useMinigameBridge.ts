@@ -1,7 +1,35 @@
 import type { MinigameEventHandler } from "@razzia/minigames/sdk/client-types"
 import { EVENTS } from "@razzia/common/constants"
-import { useEvent } from "@razzia/web/features/game/contexts/socket-context"
-import { useCallback, useRef, useState } from "react"
+import {
+  socketClient,
+  useSocket,
+} from "@razzia/web/features/game/contexts/socket-context"
+import { useEffect, useMemo, useState } from "react"
+
+export interface MinigameEventPacket {
+  minigameId: string
+  event: string
+  payload: unknown
+  targetPlayerId?: string
+}
+
+type BridgeDispatcher = (_packet: MinigameEventPacket) => boolean
+
+interface MinigameEventSocketLike {
+  on: (
+    _event: typeof EVENTS.MINIGAME.EVENT,
+    _listener: (_packet: MinigameEventPacket) => void,
+  ) => unknown
+}
+
+export const MAX_BUFFERED_PACKETS_PER_MINIGAME = 64
+
+const MAX_BUFFERED_MINIGAMES = 8
+
+const packetBuffers = new Map<string, MinigameEventPacket[]>()
+const bufferedTimeLeft = new Map<string, number>()
+const activeBridges = new Map<string, Set<BridgeDispatcher>>()
+const installedSockets = new WeakSet()
 
 const extractTimeLeft = (payload: unknown): number | null => {
   if (typeof payload !== "object" || payload === null) {
@@ -19,65 +47,280 @@ const extractTimeLeft = (payload: unknown): number | null => {
     : null
 }
 
-export function useMinigameBridge(minigameId: string) {
-  const listenersRef = useRef(new Map<string, Set<MinigameEventHandler>>())
-  const [timeState, setTimeState] = useState<{
-    id: string
-    value: number | null
-  }>({ id: minigameId, value: null })
+const bufferPacket = (packet: MinigameEventPacket): void => {
+  let queue = packetBuffers.get(packet.minigameId)
 
-  useEvent(EVENTS.MINIGAME.EVENT, (packet) => {
-    if (packet.minigameId !== minigameId) {
-      return
+  if (!queue) {
+    if (packetBuffers.size >= MAX_BUFFERED_MINIGAMES) {
+      const oldestKey = packetBuffers.keys().next().value
+
+      if (oldestKey !== undefined) {
+        packetBuffers.delete(oldestKey)
+        bufferedTimeLeft.delete(oldestKey)
+      }
     }
 
+    queue = []
+    packetBuffers.set(packet.minigameId, queue)
+  }
+
+  queue.push(packet)
+
+  if (queue.length > MAX_BUFFERED_PACKETS_PER_MINIGAME) {
+    queue.shift()
+  }
+}
+
+const isSandboxRoute = (): boolean => {
+  if (typeof window === "undefined") {
+    return false
+  }
+
+  const { pathname } = window.location
+
+  return (
+    pathname === "/manager/sandbox" || pathname.startsWith("/manager/sandbox/")
+  )
+}
+
+export const handleIncomingMinigamePacket = (
+  packet: MinigameEventPacket,
+): void => {
+  if (!packet.minigameId || isSandboxRoute()) {
+    return
+  }
+
+  const nextTimeLeft = extractTimeLeft(packet.payload)
+
+  if (nextTimeLeft !== null) {
+    bufferedTimeLeft.set(packet.minigameId, nextTimeLeft)
+  }
+
+  const bridges = activeBridges.get(packet.minigameId)
+  let handled = false
+
+  if (bridges && bridges.size > 0) {
+    for (const dispatch of [...bridges]) {
+      if (dispatch(packet)) {
+        handled = true
+      }
+    }
+  }
+
+  if (!handled) {
+    bufferPacket(packet)
+  }
+}
+
+export function installMinigamePacketBuffer(
+  socket: MinigameEventSocketLike = socketClient,
+): void {
+  if (installedSockets.has(socket)) {
+    return
+  }
+
+  installedSockets.add(socket)
+  socket.on(EVENTS.MINIGAME.EVENT, handleIncomingMinigamePacket)
+}
+
+export function clearMinigamePacketBuffer(minigameId?: string): void {
+  if (minigameId) {
+    packetBuffers.delete(minigameId)
+    bufferedTimeLeft.delete(minigameId)
+
+    return
+  }
+
+  packetBuffers.clear()
+  bufferedTimeLeft.clear()
+}
+
+export function getBufferedMinigameTimeLeft(minigameId: string): number | null {
+  if (!minigameId) {
+    return null
+  }
+
+  return bufferedTimeLeft.get(minigameId) ?? null
+}
+
+export function createMinigameBridgeController(
+  minigameId: string,
+  onTimeLeft?: (_timeLeft: number) => void,
+) {
+  const listeners = new Map<string, Set<MinigameEventHandler>>()
+
+  const dispatch: BridgeDispatcher = (packet) => {
     const nextTimeLeft = extractTimeLeft(packet.payload)
 
     if (nextTimeLeft !== null) {
-      setTimeState({ id: minigameId, value: nextTimeLeft })
+      onTimeLeft?.(nextTimeLeft)
     }
 
-    const handlers = listenersRef.current.get(packet.event)
+    const handlers = listeners.get(packet.event)
+
+    if (!handlers || handlers.size === 0) {
+      return false
+    }
+
+    for (const handler of [...handlers]) {
+      try {
+        handler(packet.payload)
+      } catch (err) {
+        console.error(
+          `[minigame:${minigameId}] Handler error for "${packet.event}":`,
+          err,
+        )
+      }
+    }
+
+    return true
+  }
+
+  const attach = () => {
+    if (!minigameId) {
+      return () => {
+        /* Empty */
+      }
+    }
+
+    let set = activeBridges.get(minigameId)
+
+    if (!set) {
+      set = new Set<BridgeDispatcher>()
+      activeBridges.set(minigameId, set)
+    }
+
+    set.add(dispatch)
+
+    return () => {
+      const current = activeBridges.get(minigameId)
+
+      if (!current) {
+        return
+      }
+
+      current.delete(dispatch)
+
+      if (current.size === 0) {
+        activeBridges.delete(minigameId)
+      }
+    }
+  }
+
+  const onEvent = (event: string, handler: MinigameEventHandler) => {
+    if (!minigameId) {
+      return () => {
+        /* Empty */
+      }
+    }
+
+    let handlers = listeners.get(event)
 
     if (!handlers) {
-      return
+      handlers = new Set<MinigameEventHandler>()
+      listeners.set(event, handlers)
     }
 
-    for (const handler of handlers) {
-      handler(packet.payload)
+    handlers.add(handler)
+
+    let drainCancelled = false
+    const pending = packetBuffers.get(minigameId)
+
+    if (pending && pending.length > 0) {
+      const matched = pending.filter((packet) => packet.event === event)
+
+      if (matched.length > 0) {
+        const matchedSet = new Set(matched)
+
+        for (const packet of matched) {
+          try {
+            handler(packet.payload)
+          } catch (err) {
+            console.error(
+              `[minigame:${minigameId}] Replay error for "${event}":`,
+              err,
+            )
+          }
+        }
+
+        // Defer draining by a microtask so React StrictMode's synchronous
+        // double-mount (which cancels via unsubscribe) still replays once on mount 2.
+        queueMicrotask(() => {
+          if (drainCancelled) {
+            return
+          }
+
+          const currentQueue = packetBuffers.get(minigameId)
+
+          if (!currentQueue) {
+            return
+          }
+
+          const remaining = currentQueue.filter((p) => !matchedSet.has(p))
+
+          if (remaining.length > 0) {
+            packetBuffers.set(minigameId, remaining)
+          } else {
+            packetBuffers.delete(minigameId)
+          }
+        })
+      }
     }
-  })
 
-  const onEvent = useCallback(
-    (event: string, handler: MinigameEventHandler) => {
-      const map = listenersRef.current
-      let handlers = map.get(event)
+    return () => {
+      drainCancelled = true
+      const current = listeners.get(event)
 
-      if (!handlers) {
-        handlers = new Set<MinigameEventHandler>()
-        map.set(event, handlers)
+      if (!current) {
+        return
       }
 
-      handlers.add(handler)
+      current.delete(handler)
 
-      return () => {
-        const current = map.get(event)
-
-        if (!current) {
-          return
-        }
-
-        current.delete(handler)
-
-        if (current.size === 0) {
-          map.delete(event)
-        }
+      if (current.size === 0) {
+        listeners.delete(event)
       }
-    },
-    [],
+    }
+  }
+
+  return { attach, onEvent }
+}
+
+if (typeof window !== "undefined") {
+  installMinigamePacketBuffer(socketClient)
+}
+
+export function useMinigameBridge(minigameId: string) {
+  const { socket } = useSocket()
+  const [timeState, setTimeState] = useState<{
+    id: string
+    value: number | null
+  }>(() => ({
+    id: minigameId,
+    value: getBufferedMinigameTimeLeft(minigameId),
+  }))
+
+  const controller = useMemo(
+    () =>
+      createMinigameBridgeController(minigameId, (nextTime) => {
+        setTimeState({ id: minigameId, value: nextTime })
+      }),
+    [minigameId],
   )
 
-  const timeLeft = timeState.id === minigameId ? timeState.value : null
+  useEffect(() => {
+    installMinigamePacketBuffer(socket)
 
-  return { onEvent, timeLeft }
+    return controller.attach()
+  }, [socket, controller])
+
+  let timeLeft: number | null = null
+
+  if (timeState.id === minigameId) {
+    timeLeft = timeState.value
+  } else {
+    timeLeft = getBufferedMinigameTimeLeft(minigameId)
+  }
+
+  return { onEvent: controller.onEvent, timeLeft }
 }

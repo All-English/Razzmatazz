@@ -14,6 +14,7 @@
     "noPlayersConnected": "Aucun joueur connecté",
     "notFound": "Partie introuvable",
     "playerAlreadyConnected": "Ce joueur est déjà connecté",
+    "roomLocked": "Cette salle est verrouillée. Aucun nouveau joueur ne peut rejoindre pour le moment.",
     "usernameTaken": "Ce nom d'utilisateur est déjà pris",
     "invalidRange": "Configuration de l'intervalle de questions invalide"
   },

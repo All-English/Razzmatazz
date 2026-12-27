@@ -25,7 +25,10 @@
     "trash": "휴지통",
     "renameFolder": "폴더 이름 바꾸기",
     "deleteFolder": "폴더 삭제",
-    "deleteFolderConfirm": "\"{{name}}\" 폴더를 삭제하시겠습니까? 이 폴더의 모든 퀴즈가 휴지통으로 이동합니다."
+    "deleteFolderConfirm": "\"{{name}}\" 폴더를 삭제하시겠습니까? 이 폴더의 모든 퀴즈가 휴지통으로 이동합니다.",
+    "invalidFolderSlash": "폴더 이름에는 \"/\"를 포함할 수 없습니다.",
+    "reservedFolderName": "\"{{name}}\"은(는) 예약된 폴더 이름입니다.",
+    "folderAlreadyExists": "\"{{name}}\" 폴더가 이미 존재합니다."
   },
   "quizz": {
     "create": "퀴즈 만들기",

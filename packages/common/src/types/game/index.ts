@@ -167,7 +167,10 @@ export interface PracticeProgress {
   completed: number
   total: number
   practiceRound: number
+  connected?: boolean
 }
+
+export type PracticeProgressPlayer = PracticeProgress
 
 export type MinigameKind = "intermission" | "persistent"
 

@@ -25,7 +25,10 @@
     "trash": "Papelera",
     "renameFolder": "Renombrar carpeta",
     "deleteFolder": "Eliminar carpeta",
-    "deleteFolderConfirm": "¿Eliminar carpeta \"{{name}}\"? Todos los cuestionarios de esta carpeta se moverán a la Papelera."
+    "deleteFolderConfirm": "¿Eliminar carpeta \"{{name}}\"? Todos los cuestionarios de esta carpeta se moverán a la Papelera.",
+    "invalidFolderSlash": "Los nombres de carpeta no pueden contener \"/\".",
+    "reservedFolderName": "\"{{name}}\" es un nombre de carpeta reservado.",
+    "folderAlreadyExists": "Ya existe una carpeta llamada \"{{name}}\"."
   },
   "quizz": {
     "create": "Crear cuestionario",

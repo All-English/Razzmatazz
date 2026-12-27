@@ -28,11 +28,21 @@ const getPath = (path = "") =>
     ? resolve(inContainerPath, path)
     : resolve(process.cwd(), "../../config", path)
 
+const SAFE_ID_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
+const FORBIDDEN_IDS = new Set(["__proto__", "constructor", "prototype"])
+
 export const assertSafeId = (id: string): void => {
-  if (typeof id !== "string" || /[\/\\]|\.\./.test(id) || id.startsWith(".")) {
+  if (
+    typeof id !== "string" ||
+    !SAFE_ID_REGEX.test(id) ||
+    FORBIDDEN_IDS.has(id)
+  ) {
     throw new Error("Invalid ID: Path traversal attempt detected")
   }
 }
+
+const createEmptyMetaStore = (): QuizzMetaStore =>
+  Object.create(null) as QuizzMetaStore
 
 export interface QuizzMetaEntry {
   folder?: string
@@ -116,13 +126,24 @@ export const getGameConfig = (): GameConfig => {
 export const getQuizzMetaStore = (): QuizzMetaStore => {
   const filePath = getPath("quizz-meta.json")
   if (!fs.existsSync(filePath)) {
-    return {}
+    return createEmptyMetaStore()
   }
   try {
-    return JSON.parse(fs.readFileSync(filePath, "utf-8"))
+    const parsed: unknown = JSON.parse(fs.readFileSync(filePath, "utf-8"))
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return createEmptyMetaStore()
+    }
+    const store = Object.assign(
+      createEmptyMetaStore(),
+      parsed as QuizzMetaStore,
+    )
+    for (const forbidden of FORBIDDEN_IDS) {
+      delete store[forbidden]
+    }
+    return store
   } catch (error) {
     console.error("Failed to parse quizz-meta.json:", error)
-    return {}
+    return createEmptyMetaStore()
   }
 }
 
@@ -147,7 +168,7 @@ export const getQuizzMeta = () => {
       lastModified = new Date().toISOString()
     }
 
-    const entry = store[id]
+    const entry = Object.hasOwn(store, id) ? store[id] : undefined
 
     return {
       id,
@@ -251,29 +272,39 @@ export const getQuizz = (includeDeleted = false) => {
     const metaStore = getQuizzMetaStore()
 
     const quizz: QuizzWithId[] = files.flatMap((file) => {
-      const id = file.replace(".json", "")
+      const id = file.replace(/\.json$/, "")
 
-      if (!includeDeleted && metaStore[id]?.deletedAt) {
+      if (
+        !includeDeleted &&
+        Object.hasOwn(metaStore, id) &&
+        metaStore[id]?.deletedAt
+      ) {
         return []
       }
 
-      const filePath = getPath(`quizz/${file}`)
-      const data = fs.readFileSync(filePath, "utf-8")
-      const parsed = JSON.parse(data) as {
-        questions?: Array<Partial<Question>>
-      }
+      try {
+        const filePath = getPath(`quizz/${file}`)
+        const data = fs.readFileSync(filePath, "utf-8")
+        const parsed = JSON.parse(data) as {
+          questions?: Array<Partial<Question>>
+        }
 
-      healQuizz(parsed, filePath, file)
+        healQuizz(parsed, filePath, file)
 
-      const result = quizzValidator.safeParse(parsed)
+        const result = quizzValidator.safeParse(parsed)
 
-      if (!result.success) {
-        console.warn(`Invalid quizz config "${file}":`, result.error.issues)
+        if (!result.success) {
+          console.warn(`Invalid quizz config "${file}":`, result.error.issues)
+
+          return []
+        }
+
+        return [{ id, ...result.data }]
+      } catch (error) {
+        console.warn(`Failed to read/parse quizz config "${file}":`, error)
 
         return []
       }
-
-      return [{ id, ...result.data }]
     })
 
     return quizz.sort((a, b) =>
@@ -460,18 +491,19 @@ export const getTrashMeta = (): QuizzMeta[] => {
   return deletedIds
     .map((id): QuizzMeta | null => {
       try {
+        assertSafeId(id)
         const filePath = getPath(`quizz/${id}.json`)
         if (!fs.existsSync(filePath)) return null
         const data = fs.readFileSync(filePath, "utf-8")
         const parsed = JSON.parse(data)
-        const entry = store[id]
+        const entry = Object.hasOwn(store, id) ? store[id] : undefined
         return {
           id,
           subject: parsed.subject || "Untitled",
           questionCount: parsed.questions?.length || 0,
-          deletedAt: entry.deletedAt || undefined,
-          folder: entry.folder || "",
-          favorite: entry.favorite || false,
+          deletedAt: entry?.deletedAt || undefined,
+          folder: entry?.folder || "",
+          favorite: entry?.favorite || false,
         }
       } catch {
         return null
@@ -567,7 +599,7 @@ export const moveQuizz = (ids: string[], folder: string): void => {
   ids.forEach(assertSafeId)
   const store = getQuizzMetaStore()
   for (const id of ids) {
-    if (!store[id]) {
+    if (!Object.hasOwn(store, id)) {
       store[id] = {}
     }
     store[id].folder = folder
@@ -579,7 +611,7 @@ export const toggleFavorite = (ids: string[]): void => {
   ids.forEach(assertSafeId)
   const store = getQuizzMetaStore()
   for (const id of ids) {
-    if (!store[id]) {
+    if (!Object.hasOwn(store, id)) {
       store[id] = {}
     }
     store[id].favorite = !store[id].favorite
@@ -592,7 +624,7 @@ export const softDeleteQuizz = (ids: string[]): void => {
   const store = getQuizzMetaStore()
   const now = new Date().toISOString()
   for (const id of ids) {
-    if (!store[id]) {
+    if (!Object.hasOwn(store, id)) {
       store[id] = {}
     }
     store[id].deletedAt = now
@@ -604,7 +636,7 @@ export const restoreQuizz = (ids: string[]): void => {
   ids.forEach(assertSafeId)
   const store = getQuizzMetaStore()
   for (const id of ids) {
-    if (store[id]) {
+    if (Object.hasOwn(store, id)) {
       store[id].deletedAt = null
     }
   }
@@ -654,7 +686,7 @@ export const duplicateQuizz = (id: string): { id: string } => {
   fs.writeFileSync(newFilePath, JSON.stringify(parsed, null, 2))
 
   const store = getQuizzMetaStore()
-  const oldEntry = store[id] || {}
+  const oldEntry = Object.hasOwn(store, id) ? store[id] : {}
   store[newId] = {
     folder: oldEntry.folder || "",
     favorite: oldEntry.favorite || false,
@@ -706,9 +738,13 @@ export const combineQuizzes = (
   let targetFolder = folder || ""
   if (!targetFolder && ids.length > 0) {
     const firstId = ids[0]
-    const firstFolder = store[firstId]?.folder || ""
+    const firstFolder = Object.hasOwn(store, firstId)
+      ? store[firstId]?.folder || ""
+      : ""
     const allSameFolder = ids.every(
-      (id) => (store[id]?.folder || "") === firstFolder,
+      (id) =>
+        (Object.hasOwn(store, id) ? store[id]?.folder || "" : "") ===
+        firstFolder,
     )
     if (allSameFolder) {
       targetFolder = firstFolder

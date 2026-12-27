@@ -1,6 +1,12 @@
 import { EVENTS } from "@razzia/common/constants"
 import { STATUS } from "@razzia/common/types/game/status"
+import AlertDialog from "@razzia/web/components/AlertDialog"
+import Loader from "@razzia/web/components/Loader"
 import GameWrapper from "@razzia/web/features/game/components/GameWrapper"
+import {
+  clearMinigamePacketBuffer,
+  installMinigamePacketBuffer,
+} from "@razzia/web/features/game/components/states/useMinigameBridge"
 import {
   socketClient,
   useEvent,
@@ -20,13 +26,12 @@ import { createFileRoute, useNavigate, useParams } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
-import AlertDialog from "@razzia/web/components/AlertDialog"
 
 const ManagerGamePage = () => {
   const navigate = useNavigate()
   const { gameId: gameIdParam } = useParams({ from: "/party/manager/$gameId" })
   const { socket, isConnected } = useSocket()
-  const { mode: backendMode, config } = useManagerApi()
+  const { mode: backendMode, config, socketAuthenticated } = useManagerApi()
   const {
     gameId,
     status,
@@ -34,18 +39,29 @@ const ManagerGamePage = () => {
     setInviteCode,
     setStatus,
     setPlayers,
-    reset,
+    resetGame,
     setActiveQuizzId,
     setSessionTimer,
     setLobbyPoll,
+    setLocked,
   } = useManagerStore()
   const { setQuestionStates } = useQuestionStore()
-  const { mode, setMode } = useGameModeStore()
+  const { setMode } = useGameModeStore()
   const { t } = useTranslation()
+
+  useEffect(() => {
+    installMinigamePacketBuffer(socket)
+  }, [socket])
 
   useEvent(EVENTS.GAME.STATUS, ({ name, data }) => {
     if (name in GAME_STATE_COMPONENTS_MANAGER) {
       setStatus(name, data)
+
+      if (name === STATUS.SHOW_ROOM) {
+        if ("locked" in data && typeof data.locked === "boolean") {
+          setLocked(data.locked)
+        }
+      }
 
       if (name === STATUS.SHOW_ROOM || name === STATUS.FINISHED) {
         setSessionTimer(null)
@@ -53,6 +69,13 @@ const ManagerGamePage = () => {
 
       if (name !== STATUS.SHOW_ROOM) {
         setLobbyPoll(null)
+      }
+
+      if (
+        name !== STATUS.MINIGAME_ACTIVE &&
+        name !== STATUS.PRACTICE_PROGRESS
+      ) {
+        clearMinigamePacketBuffer()
       }
     }
   })
@@ -65,11 +88,20 @@ const ManagerGamePage = () => {
     setLobbyPoll(poll)
   })
 
+  useEvent(EVENTS.GAME.ROOM_LOCK_CHANGED, (locked) => {
+    setLocked(locked)
+  })
+
   useEffect(() => {
-    if (isConnected && gameIdParam) {
+    if (
+      isConnected &&
+      gameIdParam &&
+      (backendMode !== "convex" || socketAuthenticated)
+    ) {
+      clearMinigamePacketBuffer()
       socket.emit(EVENTS.MANAGER.RECONNECT, { gameId: gameIdParam })
     }
-  }, [isConnected, gameIdParam, socket])
+  }, [isConnected, gameIdParam, backendMode, socketAuthenticated, socket])
 
   useEffect(() => {
     if (backendMode === "local" && isConnected) {
@@ -89,6 +121,7 @@ const ManagerGamePage = () => {
       mode: reconnectMode,
       sessionTimer,
       lobbyPoll,
+      locked,
     }) => {
       setGameId(reconnectGameId)
       setInviteCode(inviteCode)
@@ -98,6 +131,20 @@ const ManagerGamePage = () => {
       setActiveQuizzId(quizzId)
       setSessionTimer(sessionTimer ?? null)
       setLobbyPoll(lobbyPoll ?? null)
+
+      let reconnectLocked = false
+
+      if (typeof locked === "boolean") {
+        reconnectLocked = locked
+      } else if (
+        "locked" in reconnectStatus.data &&
+        typeof reconnectStatus.data.locked === "boolean"
+      ) {
+        reconnectLocked = reconnectStatus.data.locked
+      }
+
+      setLocked(reconnectLocked)
+
       if (reconnectMode) {
         setMode(reconnectMode)
       }
@@ -105,8 +152,9 @@ const ManagerGamePage = () => {
   )
 
   useEvent(EVENTS.GAME.RESET, (message) => {
+    clearMinigamePacketBuffer()
     navigate({ to: "/manager/config" })
-    reset()
+    resetGame()
     setQuestionStates(null)
     toast.error(t(message))
   })
@@ -129,9 +177,14 @@ const ManagerGamePage = () => {
 
   const handleConfirmExit = () => {
     setShowExitConfirm(false)
-    if (gameId) socket.emit(EVENTS.MANAGER.EXIT_GAME, { gameId })
+    clearMinigamePacketBuffer()
+
+    if (gameId) {
+      socket.emit(EVENTS.MANAGER.EXIT_GAME, { gameId })
+    }
+
     navigate({ to: "/manager/config" })
-    reset()
+    resetGame()
     setQuestionStates(null)
   }
 
@@ -146,11 +199,22 @@ const ManagerGamePage = () => {
       ? GAME_STATE_COMPONENTS_MANAGER[status.name]
       : null
 
-  if (!status) {
-    return null
-  }
-
   const defaultMockConfig = { quizz: [], results: [], folders: [], trash: [] }
+
+  if (!status) {
+    return (
+      <ConfigProvider data={config ?? defaultMockConfig}>
+        <GameWrapper statusName={undefined} manager>
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4">
+            <Loader className="h-24" />
+            <p className="text-2xl font-bold text-white drop-shadow-md">
+              {isConnected ? t("common:reconnecting") : t("common:connecting")}
+            </p>
+          </div>
+        </GameWrapper>
+      </ConfigProvider>
+    )
+  }
 
   return (
     <ConfigProvider data={config ?? defaultMockConfig}>
@@ -167,10 +231,7 @@ const ManagerGamePage = () => {
           status.name === STATUS.FINISHED ? triggerExitConfirmation : undefined
         }
         onEndEarly={
-          mode === "versus" &&
-          status.name !== STATUS.FINISHED &&
-          status.name !== STATUS.SHOW_ROOM &&
-          status.name !== STATUS.PRACTICE_PROGRESS
+          status.name !== STATUS.FINISHED && status.name !== STATUS.SHOW_ROOM
             ? handleEndEarly
             : undefined
         }
@@ -199,6 +260,9 @@ const ManagerGamePage = () => {
 export const Route = createFileRoute("/party/manager/$gameId")({
   component: ManagerGamePage,
   onLeave: ({ params: { gameId } }) => {
+    clearMinigamePacketBuffer()
     socketClient.emit(EVENTS.MANAGER.LEAVE, { gameId })
+    useManagerStore.getState().resetGame()
+    useQuestionStore.getState().setQuestionStates(null)
   },
 })

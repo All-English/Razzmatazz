@@ -23,7 +23,7 @@ import {
   X,
   XCircle,
 } from "lucide-react"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { SandboxErrorBoundary } from "./SandboxErrorBoundary"
 import { getTeamBadgeClass } from "./teamBadge"
@@ -78,6 +78,8 @@ const DevicePreviewFrame = ({
   )
 }
 
+const EMPTY_PLAYERS: MinigamePlayer[] = []
+
 const findWinnerByClientId = (
   winners: MinigameAward["winners"],
   clientId: string,
@@ -88,6 +90,8 @@ interface SandboxPlayerPreviewProps {
   plugin: MinigameClientPlugin | undefined
   state: SandboxState | null
   mode: "versus" | "practice"
+  selectedBotId: string
+  onSelectBot: (_botId: string) => void
   onPlayerEvent: (
     _playerId: string,
   ) => (_event: string, _handler: MinigameEventHandler) => () => void
@@ -106,6 +110,8 @@ export const SandboxPlayerPreview = ({
   plugin,
   state,
   mode,
+  selectedBotId,
+  onSelectBot,
   onPlayerEvent,
   onBotAction,
   onAddBot,
@@ -113,13 +119,34 @@ export const SandboxPlayerPreview = ({
   onSimulatePractice,
 }: SandboxPlayerPreviewProps) => {
   const { t } = useTranslation(["manager"])
-  const [selectedBotId, setSelectedBotId] = useState<string>("")
   const [splitMode, setSplitMode] = useState(false)
   const [viewport, setViewport] = useState<PreviewViewport>("tablet")
 
-  const bots = state?.bots ?? []
-  const players = state?.players ?? []
+  const bots = state?.bots ?? EMPTY_PLAYERS
+  const players = state?.players ?? EMPTY_PLAYERS
   const phase = state?.phase ?? "idle"
+
+  const botIdsKey = bots.map((bot) => bot.id).join("\0")
+
+  const botSendActions = useMemo(() => {
+    const map = new Map<string, (_type: string, _payload?: unknown) => void>()
+
+    if (!botIdsKey) {
+      return map
+    }
+
+    for (const botId of botIdsKey.split("\0")) {
+      map.set(botId, (type: string, payload?: unknown) => {
+        onBotAction(botId, type, payload)
+      })
+    }
+
+    return map
+  }, [botIdsKey, onBotAction])
+
+  const getBotSendAction = (botId: string) =>
+    botSendActions.get(botId) ??
+    ((type: string, payload?: unknown) => onBotAction(botId, type, payload))
 
   const primaryBot: MinigamePlayer | undefined =
     bots.find((bot) => bot.id === selectedBotId) ?? bots.at(0)
@@ -183,7 +210,7 @@ export const SandboxPlayerPreview = ({
               players={players}
               roundNumber={state.roundNumber}
               timeLeft={null}
-              sendAction={(type, payload) => onBotAction(bot.id, type, payload)}
+              sendAction={getBotSendAction(bot.id)}
               onEvent={onPlayerEvent(bot.id)}
             />
           </SandboxErrorBoundary>
@@ -195,7 +222,7 @@ export const SandboxPlayerPreview = ({
   const renderBotSummaryCard = (bot: MinigamePlayer) => {
     const freshBot = resolveFreshPlayer(bot)
     const botEntry = state?.lastResult?.leaderboard?.find(
-      (entry) => entry.clientId === bot.clientId,
+      (entry) => entry.clientId === bot.clientId || entry.playerId === bot.id,
     )
     const botAwards = (state?.lastResult?.awards ?? []).filter(
       (award) =>
@@ -543,9 +570,7 @@ export const SandboxPlayerPreview = ({
                   players={players}
                   roundNumber={state.roundNumber}
                   timeLeft={null}
-                  sendAction={(type, payload) =>
-                    onBotAction(primaryBot.id, type, payload)
-                  }
+                  sendAction={getBotSendAction(primaryBot.id)}
                   onEvent={onPlayerEvent(primaryBot.id)}
                 />
               </SandboxErrorBoundary>
@@ -557,6 +582,8 @@ export const SandboxPlayerPreview = ({
   }
 
   const HeaderDeviceIcon = viewport === "tablet" ? Tablet : Smartphone
+  const showViewportSwitcher =
+    mode === "versus" || Boolean(plugin?.PracticePlayerView)
 
   return (
     <section className="flex min-h-0 flex-1 flex-col gap-3 rounded-2xl border border-white/10 bg-zinc-900/50 p-4">
@@ -573,7 +600,7 @@ export const SandboxPlayerPreview = ({
           </h2>
         </div>
 
-        {mode === "versus" && (
+        {showViewportSwitcher && (
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center rounded-lg border border-white/10 bg-white/5 p-0.5">
               <button
@@ -606,7 +633,7 @@ export const SandboxPlayerPreview = ({
               </button>
             </div>
 
-            {bots.length >= 2 && (
+            {mode === "versus" && bots.length >= 2 && (
               <button
                 type="button"
                 onClick={() => setSplitMode((prev) => !prev)}
@@ -649,7 +676,7 @@ export const SandboxPlayerPreview = ({
               >
                 <button
                   type="button"
-                  onClick={() => setSelectedBotId(bot.id)}
+                  onClick={() => onSelectBot(bot.id)}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 font-semibold"
                 >
                   <Bot className="size-3 text-sky-300" />

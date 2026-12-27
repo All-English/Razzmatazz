@@ -25,7 +25,10 @@
     "trash": "ゴミ箱",
     "renameFolder": "フォルダ名の変更",
     "deleteFolder": "フォルダの削除",
-    "deleteFolderConfirm": "フォルダ「{{name}}」を削除しますか？このフォルダ内のすべてのクイズはゴミ箱に移動されます。"
+    "deleteFolderConfirm": "フォルダ「{{name}}」を削除しますか？このフォルダ内のすべてのクイズはゴミ箱に移動されます。",
+    "invalidFolderSlash": "フォルダ名に「/」は使用できません。",
+    "reservedFolderName": "「{{name}}」は予約済みのフォルダ名です。",
+    "folderAlreadyExists": "「{{name}}」というフォルダはすでに存在します。"
   },
   "quizz": {
     "create": "クイズを作成",

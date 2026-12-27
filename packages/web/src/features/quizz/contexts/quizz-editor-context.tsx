@@ -24,6 +24,7 @@ import {
 } from "@razzia/web/features/quizz/utils/question-type-switch"
 import {
   createContext,
+  useCallback,
   useContext,
   useState,
   useMemo,
@@ -42,6 +43,11 @@ export type QuestionPatch =
   | Partial<Omit<SingleChoiceQuestion, "type">>
   | Partial<Omit<MultiChoiceQuestion, "type">>
 
+export interface ScrollRequest {
+  index: number
+  token: number
+}
+
 interface QuizzEditorContextType {
   quizzId: string | null
   subject: string
@@ -50,13 +56,21 @@ interface QuizzEditorContextType {
   currentIndex: number
   currentQuestion: QuestionWithId
   setCurrentIndex: (_index: number) => void
+  focusQuestion: (_index: number) => void
+  scrollRequest: ScrollRequest | null
   addQuestion: (_type?: QuestionType) => void
   changeQuestionType: (_index: number, _nextType: QuestionType) => void
   duplicateQuestion: (_index: number) => void
   removeQuestion: (_index: number) => void
   reorderQuestions: (_from: number, _to: number) => void
   updateQuestion: (_index: number, _updates: QuestionPatch) => void
+  applyTimingsToAll: (_cooldown: number, _time: number) => void
   setQuestions: (_questions: QuestionWithId[]) => void
+  validationErrors: Record<number, string>
+  setValidationErrors: (_errors: Record<number, string>) => void
+  clearValidationError: (_index: number) => void
+  registerSaveHandler: (_handler: (() => void) | null) => void
+  triggerSave: () => void
   isDirty: boolean
   hasSaved: boolean
   setHasSaved: (_val: boolean) => void
@@ -104,6 +118,69 @@ const createDefaultQuestion = (
 
 const clampIndex = (index: number, array: unknown[]) =>
   Math.max(0, Math.min(index, array.length - 1))
+
+const remapErrorsOnRemove = (
+  errors: Record<number, string>,
+  removedIndex: number,
+): Record<number, string> => {
+  const next: Record<number, string> = {}
+
+  for (const [key, message] of Object.entries(errors)) {
+    const idx = Number(key)
+    if (idx < removedIndex) {
+      next[idx] = message
+    } else if (idx > removedIndex) {
+      next[idx - 1] = message
+    }
+  }
+
+  return next
+}
+
+const remapErrorsOnDuplicate = (
+  errors: Record<number, string>,
+  duplicatedIndex: number,
+): Record<number, string> => {
+  const next: Record<number, string> = {}
+
+  for (const [key, message] of Object.entries(errors)) {
+    const idx = Number(key)
+    if (idx <= duplicatedIndex) {
+      next[idx] = message
+    } else {
+      next[idx + 1] = message
+    }
+  }
+
+  return next
+}
+
+const remapErrorsOnReorder = (
+  errors: Record<number, string>,
+  from: number,
+  to: number,
+): Record<number, string> => {
+  if (from === to) {
+    return errors
+  }
+
+  const next: Record<number, string> = {}
+
+  for (const [key, message] of Object.entries(errors)) {
+    const idx = Number(key)
+    if (idx === from) {
+      next[to] = message
+    } else if (from < to && idx > from && idx <= to) {
+      next[idx - 1] = message
+    } else if (to < from && idx >= to && idx < from) {
+      next[idx + 1] = message
+    } else {
+      next[idx] = message
+    }
+  }
+
+  return next
+}
 
 const toQuestionWithId = (q: Question): QuestionWithId => {
   if (isSentenceQuestion(q)) {
@@ -190,15 +267,23 @@ export const QuizzEditorProvider = ({
   const [subject, setSubject] = useState(
     initialData?.subject ?? "Untitled Quiz",
   )
-  const [questions, setQuestions] = useState<QuestionWithId[]>(
+  const [questions, setQuestionsState] = useState<QuestionWithId[]>(
     initialData
       ? initialData.questions.map(toQuestionWithId)
       : [createDefaultQuestion()],
   )
-  const [currentIndex, setCurrentIndex] = useState(0)
-  const currentQuestion = questions[clampIndex(currentIndex, questions)]
+  const [rawCurrentIndex, setRawCurrentIndex] = useState(0)
+  const currentIndex = clampIndex(rawCurrentIndex, questions)
+  const currentQuestion = questions[currentIndex]
   const [hasSaved, setHasSaved] = useState(false)
+  const [validationErrors, setValidationErrors] = useState<
+    Record<number, string>
+  >({})
+  const [scrollRequest, setScrollRequest] = useState<ScrollRequest | null>(null)
   const typeDraftsRef = useRef<Map<string, QuestionTypeDrafts>>(new Map())
+  const saveHandlerRef = useRef<(() => void) | null>(null)
+  const questionsLengthRef = useRef(questions.length)
+  questionsLengthRef.current = questions.length
 
   // Track the initial normalized state to determine if the editor is dirty
   const initialNormalizedSubject = useMemo(() => {
@@ -239,18 +324,67 @@ export const QuizzEditorProvider = ({
     return false
   }, [subject, initialNormalizedSubject, questions, initialNormalizedQuestions])
 
+  const setCurrentIndex = useCallback((index: number) => {
+    const maxIndex = Math.max(0, questionsLengthRef.current - 1)
+    setRawCurrentIndex(Math.max(0, Math.min(index, maxIndex)))
+  }, [])
+
+  const focusQuestion = useCallback((index: number) => {
+    const maxIndex = Math.max(0, questionsLengthRef.current - 1)
+    const clamped = Math.max(0, Math.min(index, maxIndex))
+    setRawCurrentIndex(clamped)
+    setScrollRequest((prev) => ({
+      index: clamped,
+      token: (prev?.token ?? 0) + 1,
+    }))
+  }, [])
+
+  const clearValidationError = useCallback((index: number) => {
+    setValidationErrors((prev) => {
+      if (!(index in prev)) {
+        return prev
+      }
+
+      const next = { ...prev }
+      delete next[index]
+
+      return next
+    })
+  }, [])
+
+  const setQuestions = useCallback((nextQuestions: QuestionWithId[]) => {
+    const validIds = new Set(nextQuestions.map((q) => q.id))
+    for (const key of typeDraftsRef.current.keys()) {
+      if (!validIds.has(key)) {
+        typeDraftsRef.current.delete(key)
+      }
+    }
+
+    questionsLengthRef.current = nextQuestions.length
+    setQuestionsState(nextQuestions)
+    setRawCurrentIndex((prev) =>
+      prev >= nextQuestions.length ? 0 : Math.max(0, prev),
+    )
+    setValidationErrors({})
+  }, [])
+
   const addQuestion = (type?: QuestionType) => {
-    const active = questions[clampIndex(currentIndex, questions)]
+    const active = questions[currentIndex]
     const nextType =
       type ?? (active ? getQuestionType(active) : QUESTION_TYPES.SENTENCE)
     const nextIndex = questions.length
 
-    setQuestions((prev) => [...prev, createDefaultQuestion(nextType)])
-    setCurrentIndex(nextIndex)
+    questionsLengthRef.current = questions.length + 1
+    setQuestionsState((prev) => [...prev, createDefaultQuestion(nextType)])
+    setRawCurrentIndex(nextIndex)
+    setScrollRequest((prev) => ({
+      index: nextIndex,
+      token: (prev?.token ?? 0) + 1,
+    }))
   }
 
   const changeQuestionType = (index: number, nextType: QuestionType) => {
-    setQuestions((prev) =>
+    setQuestionsState((prev) =>
       prev.map((q, i) => {
         if (i !== index) return q
 
@@ -265,13 +399,16 @@ export const QuizzEditorProvider = ({
         return question
       }),
     )
+    clearValidationError(index)
   }
 
   const duplicateQuestion = (index: number) => {
     const newId = uuid()
 
-    setQuestions((prev) => {
+    setQuestionsState((prev) => {
       const source = prev[index]
+      if (!source) return prev
+
       const clonedDrafts = cloneQuestionDrafts(
         typeDraftsRef.current.get(source.id),
       )
@@ -289,13 +426,18 @@ export const QuizzEditorProvider = ({
 
       return next
     })
-    setCurrentIndex(index + 1)
+    setValidationErrors((prev) => remapErrorsOnDuplicate(prev, index))
+    setRawCurrentIndex(index + 1)
+    setScrollRequest((prev) => ({
+      index: index + 1,
+      token: (prev?.token ?? 0) + 1,
+    }))
   }
 
   const removeQuestion = (index: number) => {
     const next = questions.filter((_, i) => i !== index)
 
-    setQuestions((prev) => {
+    setQuestionsState((prev) => {
       const removed = prev[index]
 
       if (removed) {
@@ -304,7 +446,8 @@ export const QuizzEditorProvider = ({
 
       return prev.filter((_, i) => i !== index)
     })
-    setCurrentIndex((current) => {
+    setValidationErrors((prev) => remapErrorsOnRemove(prev, index))
+    setRawCurrentIndex((current) => {
       if (current < index) {
         return current
       }
@@ -317,18 +460,27 @@ export const QuizzEditorProvider = ({
   }
 
   const reorderQuestions = (from: number, to: number) => {
-    setQuestions((prev) => {
+    if (from === to) {
+      return
+    }
+
+    setQuestionsState((prev) => {
+      if (from < 0 || from >= prev.length || to < 0 || to >= prev.length) {
+        return prev
+      }
+
       const next = [...prev]
       const [moved] = next.splice(from, 1)
       next.splice(to, 0, moved)
 
       return next
     })
-    setCurrentIndex(to)
+    setValidationErrors((prev) => remapErrorsOnReorder(prev, from, to))
+    setRawCurrentIndex(to)
   }
 
   const updateQuestion = (index: number, updates: QuestionPatch) => {
-    setQuestions((prev) =>
+    setQuestionsState((prev) =>
       prev.map((q, i) => {
         if (i !== index) return q
 
@@ -355,7 +507,26 @@ export const QuizzEditorProvider = ({
         return next
       }),
     )
+    clearValidationError(index)
   }
+
+  const applyTimingsToAll = useCallback((cooldown: number, time: number) => {
+    setQuestionsState((prev) =>
+      prev.map((q) => ({
+        ...q,
+        cooldown,
+        time,
+      })),
+    )
+  }, [])
+
+  const registerSaveHandler = useCallback((handler: (() => void) | null) => {
+    saveHandlerRef.current = handler
+  }, [])
+
+  const triggerSave = useCallback(() => {
+    saveHandlerRef.current?.()
+  }, [])
 
   return (
     <QuizzEditorContext.Provider
@@ -367,13 +538,21 @@ export const QuizzEditorProvider = ({
         currentIndex,
         currentQuestion,
         setCurrentIndex,
+        focusQuestion,
+        scrollRequest,
         addQuestion,
         changeQuestionType,
         duplicateQuestion,
         removeQuestion,
         reorderQuestions,
         updateQuestion,
+        applyTimingsToAll,
         setQuestions,
+        validationErrors,
+        setValidationErrors,
+        clearValidationError,
+        registerSaveHandler,
+        triggerSave,
         isDirty,
         hasSaved,
         setHasSaved,

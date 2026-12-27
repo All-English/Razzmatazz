@@ -4,7 +4,18 @@ import { type Status, STATUS } from "@razzia/common/types/game/status"
 import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import background from "@razzia/web/assets/background.png"
 import Button from "@razzia/web/components/Button"
-import { Clock, Flag, Maximize2, X } from "lucide-react"
+import {
+  ChevronDown,
+  Clock,
+  Flag,
+  Lock,
+  LockOpen,
+  Maximize2,
+  Volume1,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import * as RadixAlertDialog from "@radix-ui/react-alert-dialog"
 import Loader from "@razzia/web/components/Loader"
@@ -17,6 +28,7 @@ import { usePlayerStore } from "@razzia/web/features/game/stores/player"
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
 import { useQuestionStore } from "@razzia/web/features/game/stores/question"
 import { MANAGER_SKIP_BTN } from "@razzia/web/features/game/utils/constants"
+import { useOnClickOutside } from "@razzia/web/hooks/useOnClickOutside"
 import clsx from "clsx"
 import { type PropsWithChildren, useEffect, useRef, useState } from "react"
 import toast from "react-hot-toast"
@@ -29,6 +41,26 @@ type Props = PropsWithChildren & {
   onEndEarly?: () => void
   onExit?: () => void
   manager?: boolean
+}
+
+const VolumeIcon = ({
+  isMuted,
+  effectiveVolume,
+  className,
+}: {
+  isMuted: boolean
+  effectiveVolume: number
+  className: string
+}) => {
+  if (isMuted) {
+    return <VolumeX className={className} />
+  }
+
+  if (effectiveVolume < 0.5) {
+    return <Volume1 className={className} />
+  }
+
+  return <Volume2 className={className} />
 }
 
 const formatSessionTimer = (totalSeconds: number): string => {
@@ -48,24 +80,49 @@ const GameWrapper = ({
   onExit,
   manager,
 }: Props) => {
-  const { isConnected } = useSocket()
+  const { socket, isConnected } = useSocket()
   const { player, inviteCode: playerInviteCode } = usePlayerStore()
   const {
+    gameId,
     inviteCode: managerInviteCode,
     status,
     sessionTimer,
+    locked,
   } = useManagerStore()
   const { questionStates, setQuestionStates } = useQuestionStore()
   const { t } = useTranslation()
   const [isDisabled, setIsDisabled] = useState(false)
   const [isConfirmingEnd, setIsConfirmingEnd] = useState(false)
   const [qrOpen, setQrOpen] = useState(false)
+  const [volumeOpen, setVolumeOpen] = useState(false)
+  const volumeContainerRef = useRef<HTMLDivElement>(null)
   const next = statusName ? MANAGER_SKIP_BTN[statusName] : null
   const [audioSuspended, setAudioSuspended] = useState(false)
   const [timerTick, setTimerTick] = useState<{
     source: SessionTimerState
     sec: number
   } | null>(null)
+
+  useOnClickOutside({
+    ref: volumeContainerRef,
+    handler: () => setVolumeOpen(false),
+  })
+
+  useEffect(() => {
+    if (!volumeOpen) {
+      return undefined
+    }
+
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setVolumeOpen(false)
+      }
+    }
+
+    window.addEventListener("keydown", handleEscape)
+
+    return () => window.removeEventListener("keydown", handleEscape)
+  }, [volumeOpen])
 
   useEffect(() => {
     if (!manager || !sessionTimer || sessionTimer.expired) {
@@ -98,7 +155,9 @@ const GameWrapper = ({
     return Math.max(0, Math.ceil(sessionTimer.remainingMs / 1000))
   })()
 
-  const { volume, muted, syncHowler } = useAudioStore()
+  const { volume, muted, setVolume, toggleMute, syncHowler } = useAudioStore()
+  const isMuted = muted || volume === 0
+  const effectiveVolume = isMuted ? 0 : volume
   const hasSyncedHowlerRef = useRef(false)
 
   useEffect(() => {
@@ -213,21 +272,53 @@ const GameWrapper = ({
     const isShortcutDisabled =
       statusName === STATUS.MINIGAME_ACTIVE || statusName === STATUS.FINISHED
 
-    if (!manager || !next || isShortcutDisabled) {
+    if (
+      !manager ||
+      !next ||
+      isShortcutDisabled ||
+      qrOpen ||
+      volumeOpen ||
+      isConfirmingEnd
+    ) {
       return undefined
     }
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) {
+        return
+      }
+
       if (
         e.code === "Space" ||
         e.code === "ArrowRight" ||
         e.code === "ArrowDown"
       ) {
-        // Don't fire if the user is typing in an input/textarea
-        const tag = (e.target as HTMLElement).tagName
-        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return
+        if (document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+          return
+        }
+
+        const target = e.target as HTMLElement | null
+
+        if (target) {
+          const tag = target.tagName
+
+          if (
+            tag === "INPUT" ||
+            tag === "TEXTAREA" ||
+            tag === "SELECT" ||
+            tag === "BUTTON" ||
+            tag === "A" ||
+            target.isContentEditable ||
+            target.closest(
+              'button, a, input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"]',
+            )
+          ) {
+            return
+          }
+        }
 
         e.preventDefault()
+
         if (!isDisabled) {
           setIsDisabled(true)
           onNextRef.current?.()
@@ -238,7 +329,26 @@ const GameWrapper = ({
     window.addEventListener("keydown", handleKeyDown)
 
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [manager, next, isDisabled, statusName])
+  }, [
+    manager,
+    next,
+    isDisabled,
+    statusName,
+    qrOpen,
+    volumeOpen,
+    isConfirmingEnd,
+  ])
+
+  const handleToggleLock = () => {
+    if (!gameId) {
+      return
+    }
+
+    socket.emit(EVENTS.MANAGER.SET_ROOM_LOCK, {
+      gameId,
+      locked: !locked,
+    })
+  }
 
   const handleNext = () => {
     setIsDisabled(true)
@@ -333,7 +443,10 @@ const GameWrapper = ({
                         onOpenChange={setQrOpen}
                       >
                         <RadixAlertDialog.Trigger asChild>
-                          <button className="group relative flex aspect-square h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-white/20 bg-white/90 p-1 shadow-md backdrop-blur-md transition-all hover:scale-105">
+                          <button
+                            type="button"
+                            className="group relative flex aspect-square h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-white/20 bg-white/90 p-1 shadow-md backdrop-blur-md transition-all hover:scale-105"
+                          >
                             <QRCodeSVG
                               className="h-full w-full"
                               value={`${typeof window !== "undefined" ? window.location.origin : ""}?pin=${inviteCode}`}
@@ -348,6 +461,7 @@ const GameWrapper = ({
                           <RadixAlertDialog.Overlay className="data-[state=open]:animate-fade-in fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" />
                           <RadixAlertDialog.Content className="data-[state=open]:animate-scale-in fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-white p-8 shadow-2xl">
                             <button
+                              type="button"
                               onClick={() => setQrOpen(false)}
                               className="absolute -top-3 -right-3 rounded-full bg-white p-2 shadow-lg transition-colors hover:bg-gray-100"
                             >
@@ -360,6 +474,46 @@ const GameWrapper = ({
                           </RadixAlertDialog.Content>
                         </RadixAlertDialog.Portal>
                       </RadixAlertDialog.Root>
+
+                      {gameId && statusName !== STATUS.FINISHED && (
+                        <button
+                          type="button"
+                          onClick={handleToggleLock}
+                          aria-pressed={locked}
+                          title={
+                            locked
+                              ? t("game:lobby.unlockRoom", "Unlock Room")
+                              : t("game:lobby.lockRoom", "Lock Room")
+                          }
+                          aria-label={
+                            locked
+                              ? t("game:lobby.unlockRoom", "Unlock Room")
+                              : t("game:lobby.lockRoom", "Lock Room")
+                          }
+                          className={clsx(
+                            "flex h-11 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-sm font-bold shadow-md backdrop-blur-md transition-all active:scale-95",
+                            locked
+                              ? "border-amber-300/60 bg-amber-500/90 text-slate-950 hover:bg-amber-400"
+                              : "border-white/20 bg-slate-900/80 text-white/90 hover:bg-slate-900/95",
+                          )}
+                        >
+                          {locked ? (
+                            <>
+                              <Lock className="size-4 shrink-0" />
+                              <span className="hidden sm:inline">
+                                {t("game:hud.roomLocked", "Locked")}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <LockOpen className="size-4 shrink-0" />
+                              <span className="hidden sm:inline">
+                                {t("game:hud.roomOpen", "Open")}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -391,15 +545,131 @@ const GameWrapper = ({
                   )}
                 </div>
 
-                <div className="pointer-events-auto flex gap-2">
+                <div className="pointer-events-auto flex items-center gap-2">
+                  {manager && (
+                    <div
+                      ref={volumeContainerRef}
+                      className="relative flex items-center"
+                    >
+                      <div className="flex h-11 items-center overflow-hidden rounded-md border border-white/20 bg-slate-900/85 text-white shadow-md backdrop-blur-md">
+                        <button
+                          type="button"
+                          onClick={toggleMute}
+                          aria-label={
+                            isMuted
+                              ? t("game:lobby.unmuteAudio", "Unmute audio")
+                              : t("game:lobby.muteAudio", "Mute audio")
+                          }
+                          title={
+                            isMuted
+                              ? t("game:lobby.unmuteAudio", "Unmute audio")
+                              : t("game:lobby.muteAudio", "Mute audio")
+                          }
+                          className={clsx(
+                            "flex h-full cursor-pointer items-center justify-center px-2.5 transition-colors",
+                            isMuted
+                              ? "bg-rose-500/25 text-rose-300 hover:bg-rose-500/35"
+                              : "text-white hover:bg-white/15",
+                          )}
+                        >
+                          <VolumeIcon
+                            isMuted={isMuted}
+                            effectiveVolume={effectiveVolume}
+                            className="size-5"
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVolumeOpen((prev) => !prev)}
+                          aria-expanded={volumeOpen}
+                          aria-haspopup="dialog"
+                          aria-label={t(
+                            "game:hud.adjustVolume",
+                            "Adjust volume",
+                          )}
+                          title={t("game:hud.adjustVolume", "Adjust volume")}
+                          className="flex h-full cursor-pointer items-center gap-1 border-l border-white/15 px-2 text-xs font-bold text-white/85 tabular-nums transition-colors hover:bg-white/15 hover:text-white"
+                        >
+                          <span className="hidden sm:inline">
+                            {isMuted
+                              ? t("game:lobby.muted", "Muted")
+                              : `${Math.round(effectiveVolume * 100)}%`}
+                          </span>
+                          <ChevronDown
+                            className={clsx(
+                              "size-3.5 transition-transform",
+                              volumeOpen && "rotate-180",
+                            )}
+                          />
+                        </button>
+                      </div>
+
+                      {volumeOpen && (
+                        <div
+                          role="dialog"
+                          aria-label={t(
+                            "game:lobby.audioVolumeLabel",
+                            "Audio Volume",
+                          )}
+                          className="animate-in fade-in slide-in-from-top-1 absolute top-full right-0 z-50 mt-2 w-60 rounded-xl border border-white/20 bg-slate-900/95 p-3.5 text-white shadow-2xl backdrop-blur-xl duration-150"
+                        >
+                          <div className="mb-2 flex items-center justify-between text-xs font-semibold tracking-wider text-white/65 uppercase">
+                            <span>
+                              {t("game:lobby.audioVolumeLabel", "Audio Volume")}
+                            </span>
+                            <span className="font-bold text-white tabular-nums">
+                              {isMuted
+                                ? t("game:lobby.muted", "Muted")
+                                : `${Math.round(effectiveVolume * 100)}%`}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={toggleMute}
+                              aria-label={
+                                isMuted
+                                  ? t("game:lobby.unmuteAudio", "Unmute audio")
+                                  : t("game:lobby.muteAudio", "Mute audio")
+                              }
+                              className={clsx(
+                                "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors",
+                                isMuted
+                                  ? "bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
+                                  : "bg-white/10 text-white hover:bg-white/20",
+                              )}
+                            >
+                              <VolumeIcon
+                                isMuted={isMuted}
+                                effectiveVolume={effectiveVolume}
+                                className="size-4"
+                              />
+                            </button>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              step={1}
+                              value={Math.round(effectiveVolume * 100)}
+                              onChange={(e) =>
+                                setVolume(Number(e.target.value) / 100)
+                              }
+                              aria-label={t(
+                                "game:lobby.audioVolumeLabel",
+                                "Audio Volume",
+                              )}
+                              className="accent-primary h-2 w-full cursor-pointer rounded-lg bg-white/20"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {manager && next && (
                     <Button
-                      className={clsx(
-                        "bg-white px-4 text-black shadow-md hover:bg-gray-200",
-                        {
-                          "pointer-events-none": isDisabled,
-                        },
-                      )}
+                      disabled={isDisabled}
+                      className="bg-white px-4 text-black shadow-md hover:bg-gray-200"
                       onClick={handleNext}
                     >
                       {buttonText}
@@ -415,34 +685,41 @@ const GameWrapper = ({
                       {t("common:exit")}
                     </Button>
                   )}
-                </div>
 
-                {manager && onBack && (
-                  <Button
-                    onClick={onBack}
-                    className="pointer-events-auto bg-white px-4 text-black shadow-md hover:bg-gray-200"
-                  >
-                    {t("common:exit")}
-                  </Button>
-                )}
+                  {manager && onBack && (
+                    <Button
+                      onClick={onBack}
+                      className="bg-white px-4 text-black shadow-md hover:bg-gray-200"
+                    >
+                      {t("common:exit")}
+                    </Button>
+                  )}
+                </div>
               </div>
             )}
 
             {children}
 
-            {/* Manager: Fixed End Game Button at Bottom Right */}
+            {/* Manager: Fixed End Game / Finish Session Button at Bottom Right */}
             {manager && onEndEarly && (
               <div className="fixed right-4 bottom-4 z-[100]">
                 {isConfirmingEnd ? (
                   <div className="animate-in fade-in slide-in-from-bottom-4 flex items-center gap-2 rounded-2xl border border-white/20 bg-black/60 p-2 px-4 shadow-2xl backdrop-blur-xl duration-300">
                     <span className="mr-2 text-xs font-black tracking-wider text-white/80 uppercase">
-                      {t("game:endEarlyConfirm")}
+                      {statusName === STATUS.PRACTICE_PROGRESS
+                        ? t(
+                            "game:endPracticeConfirm",
+                            "Finish practice & show results?",
+                          )
+                        : t("game:endEarlyConfirm")}
                     </span>
                     <Button
                       className="bg-red-600 px-4 py-2 text-sm font-black text-white shadow-lg hover:bg-red-700"
                       onClick={onEndEarly}
                     >
-                      {t("game:endEarlyYes")}
+                      {statusName === STATUS.PRACTICE_PROGRESS
+                        ? t("game:endPracticeYes", "Yes, Finish")
+                        : t("game:endEarlyYes")}
                     </Button>
                     <Button
                       className="border border-white/10 bg-white/10 px-4 py-2 text-sm font-black text-white hover:bg-white/20"
@@ -457,37 +734,39 @@ const GameWrapper = ({
                     onClick={() => setIsConfirmingEnd(true)}
                   >
                     <Flag className="mr-2 inline-block size-5" />
-                    {t("game:endGame")}
+                    {statusName === STATUS.PRACTICE_PROGRESS
+                      ? t("game:finishSession", "Finish Session")
+                      : t("game:endGame")}
                   </Button>
                 )}
               </div>
             )}
 
-            {!manager && (
+            {!manager && player && (
               <div className="z-50 flex items-center justify-between bg-white px-4 py-2 text-lg font-bold text-white">
                 <div className="flex items-center gap-2.5 text-gray-800">
                   <AvatarCharacter
-                    avatar={player?.avatar}
-                    accessory={player?.accessory}
+                    avatar={player.avatar}
+                    accessory={player.accessory}
                     size={32}
                     animated={false}
                   />
-                  <p>{player?.username}</p>
-                  {player?.practiceRound && player.practiceRound > 1 && (
+                  <p>{player.username}</p>
+                  {player.practiceRound && player.practiceRound > 1 && (
                     <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold tracking-wider text-blue-800 uppercase">
                       Round {player.practiceRound}
                     </span>
                   )}
                 </div>
                 <div className="rounded-lg bg-gray-800 px-3 py-1 text-lg">
-                  {player?.points}
+                  {player.points}
                 </div>
               </div>
             )}
           </>
         )}
       </div>
-      {audioSuspended && (
+      {audioSuspended && !isMuted && (
         <div className="pointer-events-none fixed top-4 left-1/2 z-[999] flex -translate-x-1/2 animate-bounce items-center justify-center">
           <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs font-bold text-amber-500 shadow-xl backdrop-blur-md">
             <span className="relative flex h-2 w-2">

@@ -1,5 +1,5 @@
 import Input from "@razzia/web/components/Input"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
 interface Props {
   value: number
@@ -9,23 +9,56 @@ interface Props {
 }
 
 const ConfigNumberInput = ({ value, min, max, onChange }: Props) => {
-  const [input, setInput] = useState(String(value))
+  const [draft, setDraft] = useState<string | null>(null)
 
-  useEffect(() => {
-    setInput(String(value))
-  }, [value])
+  const clampAndRound = (num: number) => {
+    const rounded = Math.round(num)
+    const lowerBounded = min !== undefined ? Math.max(min, rounded) : rounded
+
+    return max !== undefined ? Math.min(max, lowerBounded) : lowerBounded
+  }
 
   const handleChange = (raw: string) => {
-    setInput(raw)
+    setDraft(raw)
 
-    const num = Number(raw)
+    const trimmed = raw.trim()
 
-    if (raw === "" || isNaN(num)) {
+    if (trimmed === "") {
       return
     }
 
-    const clamped = Math.min(max ?? num, Math.max(min ?? num, num))
-    onChange(clamped)
+    const num = Number(trimmed)
+
+    if (!Number.isFinite(num) || !Number.isInteger(num)) {
+      return
+    }
+
+    if (
+      (min === undefined || num >= min) &&
+      (max === undefined || num <= max)
+    ) {
+      onChange(num)
+    }
+  }
+
+  const handleBlur = () => {
+    if (draft === null) {
+      return
+    }
+
+    const trimmed = draft.trim()
+    const num = Number(trimmed)
+    setDraft(null)
+
+    if (trimmed === "" || !Number.isFinite(num)) {
+      return
+    }
+
+    const finalValue = clampAndRound(num)
+
+    if (finalValue !== value) {
+      onChange(finalValue)
+    }
   }
 
   return (
@@ -34,9 +67,9 @@ const ConfigNumberInput = ({ value, min, max, onChange }: Props) => {
       type="number"
       min={min}
       max={max}
-      value={input}
+      value={draft ?? String(value)}
       onChange={(e) => handleChange(e.target.value)}
-      onBlur={() => setInput(String(value))}
+      onBlur={handleBlur}
       className="w-full"
     />
   )

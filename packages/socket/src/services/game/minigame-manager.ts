@@ -174,10 +174,7 @@ export class MinigameManager {
     return resolver(id)
   }
 
-  setGameSettings(
-    minigameId: string,
-    values?: MinigameSettingsValues,
-  ): void {
+  setGameSettings(minigameId: string, values?: MinigameSettingsValues): void {
     if (values) {
       this.gameSettingsByGameId.set(minigameId, { ...values })
     } else {
@@ -262,6 +259,7 @@ export class MinigameManager {
   startRound(
     minigameId: string,
     explicitRoundNumber?: number,
+    onBeforeStart?: (_info: MinigameStartResult) => void,
   ): MinigameStartResult | null {
     if (this.activeMode !== "idle") {
       this.stopActive()
@@ -275,7 +273,18 @@ export class MinigameManager {
       return null
     }
 
-    const sessionState = this.ensureSessionState(plugin)
+    let sessionState: unknown
+    try {
+      sessionState = this.ensureSessionState(plugin)
+    } catch (error) {
+      console.error(
+        `Mini-game "${plugin.manifest.id}" createSessionState failed:`,
+        error,
+      )
+      this.opts.onError?.(`Mini-game "${plugin.manifest.name}" failed to start`)
+
+      return null
+    }
 
     this.usedPlugins.set(plugin.manifest.id, plugin)
     this.roundNumber = explicitRoundNumber ?? this.roundNumber + 1
@@ -295,9 +304,7 @@ export class MinigameManager {
     this.activeContext = ctx
 
     const players = this.getCurrentPlayers()
-    plugin.onRoundStart(ctx)
-
-    return {
+    const startResult: MinigameStartResult = {
       minigameId: plugin.manifest.id,
       name: plugin.manifest.name,
       icon: plugin.manifest.icon,
@@ -305,6 +312,23 @@ export class MinigameManager {
       roundNumber: this.roundNumber,
       players,
     }
+
+    onBeforeStart?.(startResult)
+
+    try {
+      plugin.onRoundStart(ctx)
+    } catch (error) {
+      console.error(
+        `Mini-game "${plugin.manifest.id}" onRoundStart failed:`,
+        error,
+      )
+      this.opts.onError?.(`Mini-game "${plugin.manifest.name}" failed to start`)
+      this.stopActive()
+
+      return null
+    }
+
+    return startResult
   }
 
   skipRound(): void {
@@ -315,7 +339,10 @@ export class MinigameManager {
     this.stopActive()
   }
 
-  startPractice(minigameId: string): MinigameStartResult | null {
+  startPractice(
+    minigameId: string,
+    onBeforeStart?: (_info: MinigameStartResult) => void,
+  ): MinigameStartResult | null {
     if (this.activeMode !== "idle") {
       this.stopActive()
     }
@@ -334,7 +361,18 @@ export class MinigameManager {
       return null
     }
 
-    const sessionState = this.ensureSessionState(plugin)
+    let sessionState: unknown
+    try {
+      sessionState = this.ensureSessionState(plugin)
+    } catch (error) {
+      console.error(
+        `Mini-game "${plugin.manifest.id}" createSessionState failed:`,
+        error,
+      )
+      this.opts.onError?.(`Mini-game "${plugin.manifest.name}" failed to start`)
+
+      return null
+    }
 
     this.usedPlugins.set(plugin.manifest.id, plugin)
     this.practiceRoundNumber = 1
@@ -354,9 +392,7 @@ export class MinigameManager {
     this.activeContext = ctx
 
     const players = this.getCurrentPlayers()
-    plugin.onPracticeStart?.(ctx)
-
-    return {
+    const startResult: MinigameStartResult = {
       minigameId: plugin.manifest.id,
       name: plugin.manifest.name,
       icon: plugin.manifest.icon,
@@ -364,6 +400,23 @@ export class MinigameManager {
       roundNumber: this.practiceRoundNumber,
       players,
     }
+
+    onBeforeStart?.(startResult)
+
+    try {
+      plugin.onPracticeStart?.(ctx)
+    } catch (error) {
+      console.error(
+        `Mini-game "${plugin.manifest.id}" onPracticeStart failed:`,
+        error,
+      )
+      this.opts.onError?.(`Mini-game "${plugin.manifest.name}" failed to start`)
+      this.stopActive()
+
+      return null
+    }
+
+    return startResult
   }
 
   handlePracticeAnswer(event: PracticeAnswerEvent): void {
@@ -378,10 +431,17 @@ export class MinigameManager {
     const enrichedPlayer = this.enrichPlayerWithTeam(event.player)
     this.seenPlayers.set(enrichedPlayer.clientId, enrichedPlayer)
 
-    this.activePlugin.onPracticeAnswer?.(this.activeContext, {
-      ...event,
-      player: enrichedPlayer,
-    })
+    try {
+      this.activePlugin.onPracticeAnswer?.(this.activeContext, {
+        ...event,
+        player: enrichedPlayer,
+      })
+    } catch (error) {
+      console.error(
+        `Mini-game "${this.activePlugin.manifest.id}" onPracticeAnswer failed:`,
+        error,
+      )
+    }
   }
 
   stopPractice(): void {
@@ -405,7 +465,14 @@ export class MinigameManager {
       return
     }
 
-    this.activePlugin.onPlayerAction?.(this.activeContext, player, action)
+    try {
+      this.activePlugin.onPlayerAction?.(this.activeContext, player, action)
+    } catch (error) {
+      console.error(
+        `Mini-game "${this.activePlugin.manifest.id}" onPlayerAction failed:`,
+        error,
+      )
+    }
   }
 
   handleHostAction(action: MinigameAction): void {
@@ -413,7 +480,14 @@ export class MinigameManager {
       return
     }
 
-    this.activePlugin.onHostAction?.(this.activeContext, action)
+    try {
+      this.activePlugin.onHostAction?.(this.activeContext, action)
+    } catch (error) {
+      console.error(
+        `Mini-game "${this.activePlugin.manifest.id}" onHostAction failed:`,
+        error,
+      )
+    }
   }
 
   handlePlayerJoin(player: MinigamePlayer): void {
@@ -424,7 +498,14 @@ export class MinigameManager {
       return
     }
 
-    this.activePlugin.onPlayerJoin?.(this.activeContext, enrichedPlayer)
+    try {
+      this.activePlugin.onPlayerJoin?.(this.activeContext, enrichedPlayer)
+    } catch (error) {
+      console.error(
+        `Mini-game "${this.activePlugin.manifest.id}" onPlayerJoin failed:`,
+        error,
+      )
+    }
   }
 
   handlePlayerLeave(player: MinigamePlayer): void {
@@ -434,7 +515,14 @@ export class MinigameManager {
       return
     }
 
-    this.activePlugin.onPlayerLeave?.(this.activeContext, enrichedPlayer)
+    try {
+      this.activePlugin.onPlayerLeave?.(this.activeContext, enrichedPlayer)
+    } catch (error) {
+      console.error(
+        `Mini-game "${this.activePlugin.manifest.id}" onPlayerLeave failed:`,
+        error,
+      )
+    }
   }
 
   handlePlayerReconnect(player: MinigamePlayer): void {
@@ -445,7 +533,14 @@ export class MinigameManager {
       return
     }
 
-    this.activePlugin.onPlayerReconnect?.(this.activeContext, enrichedPlayer)
+    try {
+      this.activePlugin.onPlayerReconnect?.(this.activeContext, enrichedPlayer)
+    } catch (error) {
+      console.error(
+        `Mini-game "${this.activePlugin.manifest.id}" onPlayerReconnect failed:`,
+        error,
+      )
+    }
   }
 
   handleHostReconnect(): void {
@@ -453,7 +548,14 @@ export class MinigameManager {
       return
     }
 
-    this.activePlugin.onHostReconnect?.(this.activeContext)
+    try {
+      this.activePlugin.onHostReconnect?.(this.activeContext)
+    } catch (error) {
+      console.error(
+        `Mini-game "${this.activePlugin.manifest.id}" onHostReconnect failed:`,
+        error,
+      )
+    }
   }
 
   getSessionAwardsSnapshot(): SessionAward[] {
@@ -466,9 +568,19 @@ export class MinigameManager {
       }
 
       const sessionState = this.sessionStates.get(minigameId)
-      const pluginAwards = this.hydrateAwardWinners(
-        plugin.getSessionAwards(sessionState, players),
-      )
+      let pluginAwards: MinigameAward[] = []
+
+      try {
+        pluginAwards = this.hydrateAwardWinners(
+          plugin.getSessionAwards(sessionState, players),
+        )
+      } catch (error) {
+        console.error(
+          `Mini-game "${plugin.manifest.id}" getSessionAwards failed:`,
+          error,
+        )
+        continue
+      }
 
       for (const award of pluginAwards) {
         if (award.winners.length === 0) {
@@ -589,8 +701,16 @@ export class MinigameManager {
     this.roundEnded = true
 
     if (plugin && ctx) {
-      plugin.onRoundEnd?.(ctx)
-      this.clearTimers()
+      try {
+        plugin.onRoundEnd?.(ctx)
+      } catch (error) {
+        console.error(
+          `Mini-game "${plugin.manifest.id}" onRoundEnd failed:`,
+          error,
+        )
+      } finally {
+        this.clearTimers()
+      }
     }
 
     this.runSeq += 1
@@ -707,7 +827,14 @@ export class MinigameManager {
         const now = Date.now()
         const dtSec = Math.max(0, (now - lastTs) / 1000)
         lastTs = now
-        onTick(dtSec)
+        try {
+          onTick(dtSec)
+        } catch (error) {
+          console.error(`Mini-game "${minigameId}" loop tick failed:`, error)
+          stopped = true
+          clearInterval(interval)
+          this.activeIntervals.delete(interval)
+        }
       }, intervalMs)
 
       this.activeIntervals.add(interval)
@@ -733,7 +860,14 @@ export class MinigameManager {
           return
         }
 
-        fn()
+        try {
+          fn()
+        } catch (error) {
+          console.error(
+            `Mini-game "${minigameId}" timeout callback failed:`,
+            error,
+          )
+        }
       }, safeMs)
 
       this.activeTimeouts.add(timeout)
@@ -758,8 +892,15 @@ export class MinigameManager {
 
       if (remaining <= 0) {
         return setTrackedTimeout(0, () => {
-          onTick?.(0)
-          onComplete()
+          try {
+            onTick?.(0)
+            onComplete()
+          } catch (error) {
+            console.error(
+              `Mini-game "${minigameId}" timer completion failed:`,
+              error,
+            )
+          }
         })
       }
 
@@ -777,13 +918,27 @@ export class MinigameManager {
           stopped = true
           clearInterval(interval)
           this.activeIntervals.delete(interval)
-          onTick?.(0)
-          onComplete()
+          try {
+            onTick?.(0)
+            onComplete()
+          } catch (error) {
+            console.error(
+              `Mini-game "${minigameId}" timer completion failed:`,
+              error,
+            )
+          }
 
           return
         }
 
-        onTick?.(remaining)
+        try {
+          onTick?.(remaining)
+        } catch (error) {
+          console.error(`Mini-game "${minigameId}" timer tick failed:`, error)
+          stopped = true
+          clearInterval(interval)
+          this.activeIntervals.delete(interval)
+        }
       }, 1000)
 
       this.activeIntervals.add(interval)
@@ -848,8 +1003,16 @@ export class MinigameManager {
         this.roundEnded = true
         this.clearTimers()
 
-        plugin.onRoundEnd?.(ctx)
-        this.clearTimers()
+        try {
+          plugin.onRoundEnd?.(ctx)
+        } catch (error) {
+          console.error(
+            `Mini-game "${plugin.manifest.id}" onRoundEnd failed:`,
+            error,
+          )
+        } finally {
+          this.clearTimers()
+        }
         this.runSeq += 1
 
         this.recordAwards(plugin.manifest, result.awards)

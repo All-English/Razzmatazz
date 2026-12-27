@@ -91,18 +91,41 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   }
 
   const handlePlayerLeave = (game: Game) => {
-    const player = game.playerManager.findById(socket.id)
-    if (player) {
-      console.log(
-        `Player ${player.username} disconnected from game ${game.gameId}`,
-      )
-      player.connected = false
+    const player = game.setPlayerDisconnected(socket.id)
 
-      game.playerManager.broadcastCount()
+    if (!player) {
+      return
+    }
+
+    console.log(
+      `Player ${player.username} disconnected from game ${game.gameId}`,
+    )
+
+    const existingTimeout = game.pendingLobbyLeaves.get(player.clientId)
+
+    if (existingTimeout) {
+      clearTimeout(existingTimeout)
+      game.pendingLobbyLeaves.delete(player.clientId)
+    }
+
+    if (!game.started) {
+      const disconnectedSocketId = socket.id
+      const { clientId: disconnectedClientId } = player
 
       const timeout = setTimeout(() => {
-        game.pendingLobbyLeaves.delete(player.clientId)
-        const removed = game.removePlayer(socket.id)
+        game.pendingLobbyLeaves.delete(disconnectedClientId)
+        const current = game.playerManager.findByClientId(disconnectedClientId)
+
+        if (
+          !current ||
+          current.connected ||
+          current.id !== disconnectedSocketId ||
+          game.started
+        ) {
+          return
+        }
+
+        const removed = game.removePlayer(disconnectedSocketId)
         if (removed) {
           console.log(
             `Player ${removed.username} timed out from game ${game.gameId}`,
@@ -110,7 +133,7 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
         }
       }, 60_000)
 
-      game.pendingLobbyLeaves.set(player.clientId, timeout)
+      game.pendingLobbyLeaves.set(disconnectedClientId, timeout)
     }
   }
 
@@ -256,6 +279,12 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
         return
       }
 
+      if (game.locked) {
+        socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:game.roomLocked")
+
+        return
+      }
+
       const isRegistered = false
 
       socket.emit(EVENTS.GAME.SUCCESS_ROOM, {
@@ -331,6 +360,10 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
     withManagerGame(gameId, (game) => game.closeLobbyPoll(socket)),
   )
 
+  socket.on(EVENTS.MANAGER.SET_ROOM_LOCK, ({ gameId, locked }) =>
+    withManagerGame(gameId, (game) => game.setLocked(locked)),
+  )
+
   socket.on(EVENTS.MANAGER.START_GAME, ({ gameId, mode, options }) =>
     withManagerGame(gameId, (game) =>
       game.start(socket, (mode as GameMode) || "versus", options),
@@ -401,7 +434,7 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
     const sandbox = sandboxService.getById(gameId)
 
     if (sandbox) {
-      sandboxService.handlePlayerAction(sandbox, clientId, data)
+      sandboxService.handlePlayerAction(sandbox, clientId, data, io)
 
       return
     }
@@ -445,8 +478,8 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
         return
       }
 
-      sandboxService.syncManagerSocket(sandbox, socket)
-      sandboxService.handleHostAction(sandbox, data)
+      sandboxService.syncManagerSocket(sandbox, socket, io)
+      sandboxService.handleHostAction(sandbox, data, io)
 
       return
     }
@@ -490,7 +523,7 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
         return
       }
 
-      sandboxService.syncManagerSocket(sandbox, socket)
+      sandboxService.syncManagerSocket(sandbox, socket, io)
       sandboxService.skipRound(io, sandbox)
 
       return
@@ -530,6 +563,12 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
 
   socket.on(EVENTS.MANAGER.CHANGE_QUIZ, ({ gameId, quizzId }) =>
     withManagerGame(gameId, async (game) => {
+      if (game.started) {
+        socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:invalidRequest")
+
+        return
+      }
+
       const session = manager.getSession(socket)
       let quizz: QuizzWithId | null = null
 
@@ -549,8 +588,20 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
         if (!manager.isLogged(socket) || game.manager.clientId !== clientId) {
           return
         }
+
+        if (game.started) {
+          socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:invalidRequest")
+
+          return
+        }
       } else {
         quizz = getQuizz().find((q) => q.id === quizzId) ?? null
+      }
+
+      if (game.started) {
+        socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:invalidRequest")
+
+        return
       }
 
       if (!quizz) {

@@ -15,6 +15,7 @@ import { isConvexMode } from "@razzia/socket/services/convex"
 import Registry from "@razzia/socket/services/registry"
 import SandboxService from "@razzia/socket/services/sandbox"
 import { isOriginAllowed, parseAllowedOrigins } from "@razzia/socket/utils/cors"
+import { validateSocketClientId } from "@razzia/socket/utils/game"
 import http from "http"
 import { Server as ServerIO } from "socket.io"
 
@@ -97,6 +98,10 @@ const socketHandlers: SocketHandler[] = convexMode
       resultsSocketHandlers,
       sandboxSocketHandlers,
     ]
+
+io.use((socket, next) => {
+  validateSocketClientId(socket, next)
+})
 
 io.on("connection", (socket) => {
   console.log(

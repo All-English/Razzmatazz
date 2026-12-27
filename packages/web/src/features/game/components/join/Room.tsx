@@ -17,20 +17,36 @@ const Room = () => {
   const navigate = useNavigate()
   const [invitation, setInvitation] = useState("")
   const { pin } = useSearch({ from: "/(auth)/" })
-  const hasJoinedRef = useRef(false)
+  const normalizedUrlPin = pin?.replace(/\s/gu, "") ?? ""
+  const lastAutoJoinedPinRef = useRef<string | null>(null)
   const { t } = useTranslation()
 
   const handleJoin = () => {
-    socket.emit(EVENTS.PLAYER.JOIN, invitation.replace(/\s/gu, ""))
+    const cleanedInvitation = invitation.replace(/\s/gu, "")
+
+    if (
+      normalizedUrlPin &&
+      cleanedInvitation &&
+      cleanedInvitation !== normalizedUrlPin
+    ) {
+      navigate({ to: "/", search: { pin: undefined }, replace: true })
+    }
+
+    socket.emit(EVENTS.PLAYER.JOIN, cleanedInvitation)
   }
 
   useEvent(EVENTS.GAME.SUCCESS_ROOM, (data) => {
     const gameId = typeof data === "string" ? data : data.gameId
     const isRegistered = typeof data === "string" ? false : data.isRegistered
-    const pinToSave = invitation.replace(/\s/gu, "") || pin
+    const cleanedInvitation = invitation.replace(/\s/gu, "")
+    const pinToSave = cleanedInvitation || normalizedUrlPin
 
     if (pinToSave) {
       localStorage.setItem("game_pin", pinToSave)
+    }
+
+    if (normalizedUrlPin && pinToSave && pinToSave !== normalizedUrlPin) {
+      navigate({ to: "/", search: { pin: undefined }, replace: true })
     }
 
     setInviteCode(pinToSave || "")
@@ -43,13 +59,17 @@ const Room = () => {
   })
 
   useEffect(() => {
-    if (!isConnected || !pin || hasJoinedRef.current) {
+    if (
+      !isConnected ||
+      !normalizedUrlPin ||
+      lastAutoJoinedPinRef.current === normalizedUrlPin
+    ) {
       return
     }
 
-    socket.emit("player:join", pin)
-    hasJoinedRef.current = true
-  }, [pin, isConnected, socket])
+    socket.emit(EVENTS.PLAYER.JOIN, normalizedUrlPin)
+    lastAutoJoinedPinRef.current = normalizedUrlPin
+  }, [normalizedUrlPin, isConnected, socket])
 
   return (
     <Card>

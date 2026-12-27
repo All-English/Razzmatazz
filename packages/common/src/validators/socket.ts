@@ -9,6 +9,10 @@ const optionalGameIdObject = z.object({ gameId: z.string().optional() })
 const sandboxIdObject = z.object({ sandboxId: nonEmptyString })
 const noPayload = z.undefined()
 const gameModeSchema = z.enum(["versus", "practice"])
+const minigameSettingsValuesSchema = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.boolean()]),
+)
 
 const minigameSessionOptionsSchema = z.object({
   selection: z.string(),
@@ -18,9 +22,7 @@ const minigameSessionOptionsSchema = z.object({
   sprintGoal: z.number().int().optional(),
   totalRounds: z.number().int().optional(),
   practiceMinigameId: z.string().optional(),
-  gameSettings: z
-    .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
-    .optional(),
+  gameSettings: minigameSettingsValuesSchema.optional(),
 })
 
 const minigameActionMessageSchema = z.object({
@@ -31,7 +33,16 @@ const minigameActionMessageSchema = z.object({
   }),
 })
 
-const answerIdsSchema = z.array(z.number().int().min(0)).min(1).max(MAX_ANSWERS)
+const answerIdsSchema = z
+  .array(
+    z
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_ANSWERS - 1),
+  )
+  .min(1)
+  .max(MAX_ANSWERS)
 
 const hasSubmissionPayload = (data: {
   submittedSentence?: string
@@ -101,6 +112,7 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
         endIndex: z.number().int().optional(),
         shuffle: z.boolean().optional(),
         easyMode: z.boolean().optional(),
+        timeLimitSec: z.number().int().positive().max(86_400).optional(),
         minigame: minigameSessionOptionsSchema.optional(),
       })
       .optional(),
@@ -140,6 +152,10 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
     }),
   }),
   [EVENTS.MANAGER.CLOSE_POLL]: optionalGameIdObject,
+  [EVENTS.MANAGER.SET_ROOM_LOCK]: z.object({
+    gameId: z.string().optional(),
+    locked: z.boolean(),
+  }),
 
   // Quizz actions
   [EVENTS.QUIZZ.GET]: nonEmptyString,
@@ -234,7 +250,8 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
   [EVENTS.SANDBOX.CREATE]: z.object({
     minigameId: nonEmptyString,
     mode: gameModeSchema.optional(),
-    botCount: z.number().int().min(0).optional(),
+    botCount: z.number().int().min(0).max(50).optional(),
+    gameSettings: minigameSettingsValuesSchema.optional(),
   }),
   [EVENTS.SANDBOX.DESTROY]: sandboxIdObject,
   [EVENTS.SANDBOX.ADD_BOT]: z.object({
@@ -267,4 +284,9 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
     roundCompleted: z.boolean().optional(),
   }),
   [EVENTS.SANDBOX.PREVIEW_AWARDS]: sandboxIdObject,
+  [EVENTS.SANDBOX.SYNC]: noPayload,
+  [EVENTS.SANDBOX.UPDATE_SETTINGS]: z.object({
+    sandboxId: nonEmptyString,
+    gameSettings: minigameSettingsValuesSchema,
+  }),
 }

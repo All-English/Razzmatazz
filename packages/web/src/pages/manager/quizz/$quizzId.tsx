@@ -4,7 +4,7 @@ import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api
 import QuizzEditorContainer from "@razzia/web/features/quizz/components/QuizzEditorContainer"
 import { QuizzEditorProvider } from "@razzia/web/features/quizz/contexts/quizz-editor-context"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 
@@ -14,23 +14,35 @@ const QuizzEditPage = () => {
   const navigate = useNavigate()
   const { t } = useTranslation()
   const [quizz, setQuizz] = useState<QuizzWithId | null>(null)
+  const loadedQuizzIdRef = useRef<string | null>(null)
+  const getQuizRef = useRef(getQuiz)
+  const navigateRef = useRef(navigate)
+  const tRef = useRef(t)
+  getQuizRef.current = getQuiz
+  navigateRef.current = navigate
+  tRef.current = t
 
   useEffect(() => {
+    if (loadedQuizzIdRef.current === quizzId) {
+      return
+    }
+
     let cancelled = false
 
     const loadQuiz = async () => {
       try {
-        const data = await getQuiz(quizzId)
+        const data = await getQuizRef.current(quizzId)
 
         if (!cancelled) {
+          loadedQuizzIdRef.current = quizzId
           setQuizz(data)
         }
       } catch (err: unknown) {
         if (!cancelled) {
           const message =
             err instanceof Error ? err.message : "errors:quizz.notFound"
-          toast.error(t(message))
-          navigate({ to: "/manager/config" })
+          toast.error(tRef.current(message))
+          navigateRef.current({ to: "/manager/config" })
         }
       }
     }
@@ -40,18 +52,18 @@ const QuizzEditPage = () => {
     return () => {
       cancelled = true
     }
-  }, [getQuiz, quizzId, navigate, t])
+  }, [quizzId])
 
   if (!quizz || quizz.id !== quizzId) {
     return (
       <div className="flex h-svh items-center justify-center bg-gray-50">
-        <Loader className="text-background max-h-23" />
+        <Loader className="text-primary max-h-23" />
       </div>
     )
   }
 
   return (
-    <QuizzEditorProvider initialData={quizz}>
+    <QuizzEditorProvider key={quizz.id} initialData={quizz}>
       <QuizzEditorContainer />
     </QuizzEditorProvider>
   )

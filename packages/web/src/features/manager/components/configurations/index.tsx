@@ -15,6 +15,7 @@ import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api
 import { useTranslation } from "react-i18next"
 import {
   BarChart3,
+  FlaskConical,
   Library,
   LogOut,
   Menu,
@@ -35,6 +36,7 @@ const Configurations = ({ data }: Props) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const lastSyncedThemeRef = useRef<string | undefined>(undefined)
   const lastSyncedLangRef = useRef<string | undefined>(undefined)
+  const pendingFolderRef = useRef<string | null>(null)
 
   const handleLogout = () => {
     signOut()
@@ -64,7 +66,11 @@ const Configurations = ({ data }: Props) => {
     localStorage.setItem("razzia_active_section", sec)
   }
 
-  const handleSelectFolder = (folder: FolderSelection) => {
+  const handleSelectFolder = (
+    folder: FolderSelection,
+    options?: { pending?: boolean },
+  ) => {
+    pendingFolderRef.current = options?.pending ? folder : null
     setSelectedFolder(folder)
     localStorage.setItem("razzia_selected_folder", folder)
   }
@@ -76,24 +82,37 @@ const Configurations = ({ data }: Props) => {
       : "system"
   })
 
-  const [resolvedDark, setResolvedDark] = useState(false)
+  const [systemDark, setSystemDark] = useState(() => {
+    if (typeof window === "undefined") {
+      return false
+    }
+
+    return window.matchMedia("(prefers-color-scheme: dark)").matches
+  })
 
   useEffect(() => {
-    if (theme === "dark") {
-      setResolvedDark(true)
-    } else if (theme === "light") {
-      setResolvedDark(false)
-    } else {
-      const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)")
-      setResolvedDark(mediaQuery.matches)
-
-      const handler = (e: MediaQueryListEvent) => {
-        setResolvedDark(e.matches)
-      }
-      mediaQuery.addEventListener("change", handler)
-      return () => mediaQuery.removeEventListener("change", handler)
+    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)")
+    const handler = (e: MediaQueryListEvent) => {
+      setSystemDark(e.matches)
     }
-  }, [theme])
+
+    mediaQuery.addEventListener("change", handler)
+
+    return () => {
+      mediaQuery.removeEventListener("change", handler)
+    }
+  }, [])
+
+  const resolvedDark = theme === "system" ? systemDark : theme === "dark"
+
+  useEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle("dark", resolvedDark)
+
+    return () => {
+      root.classList.remove("dark")
+    }
+  }, [resolvedDark])
 
   useEffect(() => {
     if (settings?.theme && settings.theme !== lastSyncedThemeRef.current) {
@@ -119,18 +138,30 @@ const Configurations = ({ data }: Props) => {
     void updateSettings({ theme: newTheme })
   }
 
-  // Validate that the folder exists in data.folders
+  // Validate that the folder exists in data.folders (deferring while a newly created/renamed folder is pending)
   useEffect(() => {
     if (
-      selectedFolder !== "all" &&
-      selectedFolder !== "favorites" &&
-      selectedFolder !== "trash"
+      selectedFolder === "all" ||
+      selectedFolder === "favorites" ||
+      selectedFolder === "trash"
     ) {
-      if (!data.folders.includes(selectedFolder)) {
-        setSelectedFolder("all")
-        localStorage.setItem("razzia_selected_folder", "all")
-      }
+      pendingFolderRef.current = null
+      return
     }
+
+    if (data.folders.includes(selectedFolder)) {
+      if (pendingFolderRef.current === selectedFolder) {
+        pendingFolderRef.current = null
+      }
+      return
+    }
+
+    if (pendingFolderRef.current === selectedFolder) {
+      return
+    }
+
+    setSelectedFolder("all")
+    localStorage.setItem("razzia_selected_folder", "all")
   }, [data.folders, selectedFolder])
 
   return (
@@ -233,6 +264,17 @@ const Configurations = ({ data }: Props) => {
 
                   <button
                     onClick={() => {
+                      setIsMobileMenuOpen(false)
+                      navigate({ to: "/manager/sandbox" })
+                    }}
+                    className="flex w-full items-center gap-3 rounded-xl p-3 font-semibold text-white/80 transition-all hover:bg-white/5"
+                  >
+                    <FlaskConical className="size-5" />
+                    <span>{t("manager:nav.sandbox", "Sandbox")}</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
                       handleSectionChange("settings")
                       setIsMobileMenuOpen(false)
                     }}
@@ -252,7 +294,7 @@ const Configurations = ({ data }: Props) => {
                       className="flex w-full items-center gap-3 rounded-xl p-3 font-semibold text-red-400 transition-all hover:bg-red-500/10"
                     >
                       <LogOut className="size-5" />
-                      <span>{t("common:logout")}</span>
+                      <span>{t("manager:logout")}</span>
                     </button>
                   </div>
                 </div>

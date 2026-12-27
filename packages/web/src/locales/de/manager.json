@@ -25,7 +25,10 @@
     "trash": "Papierkorb",
     "renameFolder": "Ordner umbenennen",
     "deleteFolder": "Ordner löschen",
-    "deleteFolderConfirm": "Ordner \"{{name}}\" löschen? Alle Quizze in diesem Ordner werden in den Papierkorb verschoben."
+    "deleteFolderConfirm": "Ordner \"{{name}}\" löschen? Alle Quizze in diesem Ordner werden in den Papierkorb verschoben.",
+    "invalidFolderSlash": "Ordnernamen dürfen kein \"/\" enthalten.",
+    "reservedFolderName": "\"{{name}}\" ist ein reservierter Ordnername.",
+    "folderAlreadyExists": "Ein Ordner mit dem Namen \"{{name}}\" existiert bereits."
   },
   "quizz": {
     "create": "Quiz erstellen",

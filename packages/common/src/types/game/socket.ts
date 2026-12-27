@@ -11,6 +11,7 @@ import type {
   MinigamePlayer,
   MinigameRoundResult,
   MinigameSessionOptions,
+  MinigameSettingsValues,
   Player,
   PracticeProgress,
   QuizzWithId,
@@ -19,7 +20,7 @@ import type {
 } from "@razzia/common/types/game"
 import type { Status, StatusDataMap } from "@razzia/common/types/game/status"
 import type { ManagerConfig } from "@razzia/common/types/manager"
-import { Server as ServerIO, Socket as SocketIO } from "socket.io"
+import type { Server as ServerIO, Socket as SocketIO } from "socket.io"
 
 export type Server = ServerIO<ClientToServerEvents, ServerToClientEvents>
 
@@ -46,6 +47,7 @@ export interface SandboxState {
   lastResult?: MinigameRoundResult
   awards?: SessionAward[]
   practiceCount?: number
+  gameSettings?: MinigameSettingsValues
   eventLog?: SandboxEventLogEntry[]
 }
 
@@ -93,6 +95,7 @@ export interface ServerToClientEvents {
   [EVENTS.GAME.PRACTICE_WRONG]: () => void
   [EVENTS.GAME.SESSION_TIMER]: (_timer: SessionTimerState | null) => void
   [EVENTS.GAME.LOBBY_POLL]: (_poll: LobbyPollState | null) => void
+  [EVENTS.GAME.ROOM_LOCK_CHANGED]: (_locked: boolean) => void
 
   // Player events
   [EVENTS.PLAYER.CHECK_PIN_RESULT]: (_data: { valid: boolean }) => void
@@ -125,6 +128,7 @@ export interface ServerToClientEvents {
     mode?: GameMode
     sessionTimer?: SessionTimerState | null
     lobbyPoll?: LobbyPollState | null
+    locked?: boolean
   }) => void
   [EVENTS.MANAGER.CONFIG]: (_config: ManagerConfig) => void
   [EVENTS.QUIZZ.DATA]: (_quizz: QuizzWithId) => void
@@ -243,6 +247,9 @@ export interface ClientToServerEvents {
     }>,
   ) => void
   [EVENTS.MANAGER.CLOSE_POLL]: (_message: MessageGameId) => void
+  [EVENTS.MANAGER.SET_ROOM_LOCK]: (
+    _message: MessageGameId & { locked: boolean },
+  ) => void
 
   // Player actions
   [EVENTS.PLAYER.CHECK_PIN]: (_inviteCode: string) => void
@@ -314,6 +321,7 @@ export interface ClientToServerEvents {
     minigameId: string
     mode?: "versus" | "practice"
     botCount?: number
+    gameSettings?: MinigameSettingsValues
   }) => void
   [EVENTS.SANDBOX.DESTROY]: (_data: { sandboxId: string }) => void
   [EVENTS.SANDBOX.ADD_BOT]: (_data: {
@@ -346,6 +354,11 @@ export interface ClientToServerEvents {
     roundCompleted?: boolean
   }) => void
   [EVENTS.SANDBOX.PREVIEW_AWARDS]: (_data: { sandboxId: string }) => void
+  [EVENTS.SANDBOX.SYNC]: () => void
+  [EVENTS.SANDBOX.UPDATE_SETTINGS]: (_data: {
+    sandboxId: string
+    gameSettings: MinigameSettingsValues
+  }) => void
 
   // Common
   disconnect: () => void

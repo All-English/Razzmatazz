@@ -70,6 +70,16 @@ export interface RazzmatazzSettings {
   updatedAt: number
 }
 
+export type ConvexUpdateSettingsArgs = {
+  theme?: "system" | "light" | "dark"
+  language?: string | null
+  showPracticeProgress?: boolean
+  defaultGameMode?: GameMode
+  aiProvider?: "gemini" | "chatgpt"
+  aiModelGemini?: string | null
+  aiModelOpenai?: string | null
+}
+
 export interface RazzmatazzDashboardData {
   quizz: ConvexQuizDoc[]
   trash: ConvexQuizDoc[]
@@ -213,15 +223,7 @@ export const razzmatazzApi = {
 
   updateSettings: makeFunctionReference<
     "mutation",
-    WorkspaceAuthArgs & {
-      theme?: "system" | "light" | "dark"
-      language?: string
-      showPracticeProgress?: boolean
-      defaultGameMode?: GameMode
-      aiProvider?: "gemini" | "chatgpt"
-      aiModelGemini?: string
-      aiModelOpenai?: string
-    },
+    WorkspaceAuthArgs & ConvexUpdateSettingsArgs,
     RazzmatazzSettings
   >("razzmatazz:updateSettings"),
 } as const

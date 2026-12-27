@@ -107,19 +107,19 @@ const BulkActionBar = ({
             >
               <RadixAlertDialog.Portal>
                 <RadixAlertDialog.Overlay className="animate-fade-in fixed inset-0 z-50 bg-black/40 backdrop-blur-xs" />
-                <RadixAlertDialog.Content className="animate-show fixed top-1/2 left-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border border-gray-100 bg-white p-6 text-gray-900 shadow-xl">
+                <RadixAlertDialog.Content className="animate-show fixed top-1/2 left-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border border-gray-100 bg-white p-6 text-gray-900 shadow-xl dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100">
                   <form onSubmit={handleCombineSubmit}>
-                    <RadixAlertDialog.Title className="flex items-center gap-2 text-lg font-bold text-gray-900">
+                    <RadixAlertDialog.Title className="flex items-center gap-2 text-lg font-bold text-gray-900 dark:text-zinc-100">
                       <Merge className="text-primary size-5" />
                       <span>{t("manager:quizz.combine")}</span>
                     </RadixAlertDialog.Title>
-                    <RadixAlertDialog.Description className="mt-2 text-sm text-gray-500">
+                    <RadixAlertDialog.Description className="mt-2 text-sm text-gray-500 dark:text-zinc-400">
                       Combine the {selectedCount} selected quizzes into a new
                       quiz.
                     </RadixAlertDialog.Description>
 
                     <div className="my-4">
-                      <label className="mb-1.5 block text-xs font-semibold tracking-wider text-gray-500 uppercase">
+                      <label className="mb-1.5 block text-xs font-semibold tracking-wider text-gray-500 uppercase dark:text-zinc-400">
                         {t("manager:quizz.combineTitle")}
                       </label>
                       <input
@@ -128,16 +128,16 @@ const BulkActionBar = ({
                         placeholder={t("manager:quizz.combineTitle") + "..."}
                         value={combineTitle}
                         onChange={(e) => setCombineTitle(e.target.value)}
-                        className="focus:border-primary focus:ring-primary w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1"
+                        className="focus:border-primary focus:ring-primary w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:ring-1 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                       />
                     </div>
 
-                    <div className="border-gray-150 flex justify-end gap-2 border-t pt-3">
+                    <div className="border-gray-150 flex justify-end gap-2 border-t pt-3 dark:border-zinc-800">
                       <RadixAlertDialog.Cancel asChild>
                         <Button
                           type="button"
                           onClick={() => setCombineOpen(false)}
-                          className="border border-gray-200 bg-gray-100 px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-200"
+                          className="border border-gray-200 bg-gray-100 px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-200 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
                         >
                           {t("common:cancel")}
                         </Button>

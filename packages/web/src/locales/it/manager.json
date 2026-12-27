@@ -25,7 +25,10 @@
     "trash": "Cestino",
     "renameFolder": "Rinomina cartella",
     "deleteFolder": "Elimina cartella",
-    "deleteFolderConfirm": "Eliminare la cartella \"{{name}}\"? Tutti i quiz in questa cartella saranno spostati nel Cestino."
+    "deleteFolderConfirm": "Eliminare la cartella \"{{name}}\"? Tutti i quiz in questa cartella saranno spostati nel Cestino.",
+    "invalidFolderSlash": "I nomi delle cartelle non possono contenere \"/\".",
+    "reservedFolderName": "\"{{name}}\" è un nome di cartella riservato.",
+    "folderAlreadyExists": "Esiste già una cartella chiamata \"{{name}}\"."
   },
   "quizz": {
     "create": "Crea quiz",

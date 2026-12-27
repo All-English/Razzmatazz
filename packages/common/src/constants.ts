@@ -14,6 +14,7 @@ export const EVENTS = {
     PRACTICE_WRONG: "game:practiceWrong",
     SESSION_TIMER: "game:sessionTimer",
     LOBBY_POLL: "game:lobbyPoll",
+    ROOM_LOCK_CHANGED: "game:roomLockChanged",
   },
   PLAYER: {
     SUCCESS_RECONNECT: "player:successReconnect",
@@ -66,6 +67,7 @@ export const EVENTS = {
     RENAME_FOLDER: "manager:renameFolder",
     START_POLL: "manager:startPoll",
     CLOSE_POLL: "manager:closePoll",
+    SET_ROOM_LOCK: "manager:setRoomLock",
   },
   QUIZZ: {
     GET: "quizz:get",
@@ -114,6 +116,8 @@ export const EVENTS = {
     RESET_SESSION: "sandbox:resetSession",
     SIMULATE_PRACTICE_ANSWER: "sandbox:simulatePracticeAnswer",
     PREVIEW_AWARDS: "sandbox:previewAwards",
+    SYNC: "sandbox:sync",
+    UPDATE_SETTINGS: "sandbox:updateSettings",
     CREATED: "sandbox:created",
     STATE: "sandbox:state",
   },

@@ -21,6 +21,7 @@ interface ManagerStore<T> {
   players: Player[]
   sessionTimer: SessionTimerState | null
   lobbyPoll: LobbyPollState | null
+  locked: boolean
 
   setConfig: (_config: ManagerConfig) => void
   setActiveQuizzId: (_id: string | null) => void
@@ -31,12 +32,13 @@ interface ManagerStore<T> {
   setPlayers: (_players: Player[]) => void
   setSessionTimer: (_timer: SessionTimerState | null) => void
   setLobbyPoll: (_poll: LobbyPollState | null) => void
+  setLocked: (_locked: boolean) => void
 
+  resetGame: () => void
   reset: () => void
 }
 
-const initialState = {
-  config: null,
+const initialGameState = {
   activeQuizzId: null,
   gameId: null,
   inviteCode: null,
@@ -44,6 +46,12 @@ const initialState = {
   players: [],
   sessionTimer: null,
   lobbyPoll: null,
+  locked: false,
+}
+
+const initialState = {
+  config: null,
+  ...initialGameState,
 }
 
 export const useManagerStore = create<ManagerStore<StatusDataMap>>((set) => ({
@@ -61,6 +69,8 @@ export const useManagerStore = create<ManagerStore<StatusDataMap>>((set) => ({
   setPlayers: (players) => set({ players }),
   setSessionTimer: (sessionTimer) => set({ sessionTimer }),
   setLobbyPoll: (lobbyPoll) => set({ lobbyPoll }),
+  setLocked: (locked) => set({ locked }),
 
+  resetGame: () => set(initialGameState),
   reset: () => set(initialState),
 }))

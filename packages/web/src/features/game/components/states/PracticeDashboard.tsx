@@ -5,6 +5,7 @@ import type {
 } from "@razzia/common/types/game"
 import type { ManagerStatusDataMap } from "@razzia/common/types/game/status"
 import { getClientMinigame } from "@razzia/minigames/client-registry"
+import AlertDialog from "@razzia/web/components/AlertDialog"
 import MinigameErrorBoundary from "@razzia/web/features/game/components/states/MinigameErrorBoundary"
 import { useMinigameBridge } from "@razzia/web/features/game/components/states/useMinigameBridge"
 import {
@@ -14,7 +15,8 @@ import {
 import { useManagerStore } from "@razzia/web/features/game/stores/manager"
 import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import { SFX } from "@razzia/web/features/game/utils/constants"
-import { ListFilter, X } from "lucide-react"
+import clsx from "clsx"
+import { Flag, ListFilter, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import useSound from "use-sound"
@@ -44,6 +46,7 @@ const PracticeDashboard = ({
     value: string | undefined
   } | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [showFinishConfirm, setShowFinishConfirm] = useState(false)
 
   const students =
     liveStudents?.base === initialStudents
@@ -149,12 +152,13 @@ const PracticeDashboard = ({
       id: s.playerId,
       clientId: s.playerId,
       username: s.username,
-      connected: true,
+      connected: s.connected ?? true,
     }))
   }, [managerPlayers, students])
 
   const allComplete =
-    students.length > 0 && students.every((s) => s.completed === s.total)
+    students.length > 0 &&
+    students.every((s) => s.total > 0 && s.completed >= s.total)
   const isTimeUp = Boolean(sessionTimer?.expired)
 
   const handleBackToLobby = () => {
@@ -163,22 +167,45 @@ const PracticeDashboard = ({
     }
   }
 
+  const handleFinishSession = () => {
+    setShowFinishConfirm(false)
+    if (gameId) {
+      socket.emit(EVENTS.MANAGER.END_GAME_EARLY, { gameId })
+    }
+  }
+
   const renderProgressList = () => (
     <div className="w-full space-y-3">
       {students.map((student) => {
         const pct =
           student.total > 0
-            ? Math.round((student.completed / student.total) * 100)
+            ? Math.min(
+                100,
+                Math.round((student.completed / student.total) * 100),
+              )
             : 0
-        const isComplete = student.completed === student.total
+        const isComplete =
+          student.total > 0 && student.completed >= student.total
+        const isAway = student.connected === false
 
         return (
           <div
             key={student.playerId}
-            className="flex items-center gap-4 rounded-2xl bg-white/10 px-5 py-4 backdrop-blur-sm"
+            className={clsx(
+              "flex items-center gap-4 rounded-2xl px-5 py-4 backdrop-blur-sm transition-opacity",
+              isAway
+                ? "border border-dashed border-white/25 bg-white/5 opacity-60"
+                : "bg-white/10",
+            )}
           >
-            <div className="flex min-w-[120px] items-center gap-2">
+            <div className="flex min-w-[120px] flex-wrap items-center gap-2">
               <p className="text-lg font-bold text-white">{student.username}</p>
+              {isAway && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-500/20 px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-200 uppercase">
+                  <span className="size-1.5 rounded-full bg-amber-300" />
+                  <span>{t("game:awayBadge", "Away")}</span>
+                </span>
+              )}
               {showProgress && student.practiceRound > 1 && (
                 <span className="rounded-full bg-blue-500/20 px-2 py-0.5 text-xs font-bold tracking-wider text-blue-200 uppercase">
                   Round {student.practiceRound}
@@ -195,6 +222,11 @@ const PracticeDashboard = ({
                     }`}
                     style={{ width: `${pct}%` }}
                   />
+                </div>
+              ) : isAway ? (
+                <div className="flex items-center gap-2 text-sm text-amber-300/85 italic">
+                  <span className="inline-flex h-2 w-2 rounded-full bg-amber-300" />
+                  {t("game:awayBadge", "Away")}
                 </div>
               ) : (
                 <div className="flex items-center gap-2 text-sm text-emerald-400 italic">
@@ -230,6 +262,20 @@ const PracticeDashboard = ({
         )
       })}
     </div>
+  )
+
+  const finishConfirmDialog = (
+    <AlertDialog
+      open={showFinishConfirm}
+      onOpenChange={setShowFinishConfirm}
+      title={t("game:finishSessionTitle", "Finish Practice Session?")}
+      description={t(
+        "game:finishSessionDescription",
+        "End practice now and show final results and awards to all students.",
+      )}
+      confirmLabel={t("game:endPracticeYes", "Yes, Finish")}
+      onConfirm={handleFinishSession}
+    />
   )
 
   if (practicePlugin?.PracticeHostView) {
@@ -342,9 +388,24 @@ const PracticeDashboard = ({
               </div>
 
               {renderProgressList()}
+
+              <div className="mt-auto border-t border-white/10 pt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false)
+                    setShowFinishConfirm(true)
+                  }}
+                  className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-amber-300/40 bg-amber-500/85 px-4 py-2.5 text-sm font-black text-slate-950 shadow-md transition-all hover:bg-amber-400 active:scale-95"
+                >
+                  <Flag className="size-4 shrink-0" />
+                  <span>{t("game:finishSession", "Finish Session")}</span>
+                </button>
+              </div>
             </div>
           </div>
         )}
+        {finishConfirmDialog}
       </section>
     )
   }
@@ -402,20 +463,32 @@ const PracticeDashboard = ({
         </div>
       )}
 
-      {/* Play Again — always available so manager can switch modes at any time */}
-      <div className="mt-8 flex w-full justify-center">
+      {/* Session actions: Finish Session (shows final results/awards) & Back to Lobby */}
+      <div className="mt-8 flex w-full flex-wrap items-center justify-center gap-3">
+        <button
+          type="button"
+          onClick={() => setShowFinishConfirm(true)}
+          className={clsx(
+            "inline-flex cursor-pointer items-center gap-2 rounded-2xl border px-7 py-3 text-lg font-black shadow-lg transition-all active:scale-95",
+            allComplete || isTimeUp
+              ? "border-emerald-300/60 bg-emerald-500 text-white hover:bg-emerald-400"
+              : "border-amber-300/40 bg-amber-500/85 text-slate-950 hover:bg-amber-400",
+          )}
+        >
+          <Flag className="size-5 shrink-0" />
+          <span>{t("game:finishSession", "Finish Session")}</span>
+        </button>
+
         <button
           type="button"
           onClick={handleBackToLobby}
-          className={`rounded-2xl border px-8 py-3 text-lg font-black shadow-lg transition-all active:scale-95 ${
-            allComplete || isTimeUp
-              ? "border-white/30 bg-white text-black hover:bg-gray-100"
-              : "border-white/20 bg-white/10 text-white hover:bg-white/20"
-          }`}
+          className="cursor-pointer rounded-2xl border border-white/20 bg-white/10 px-7 py-3 text-lg font-black text-white shadow-lg transition-all hover:bg-white/20 active:scale-95"
         >
           🏠 {t("game:backToLobby")}
         </button>
       </div>
+
+      {finishConfirmDialog}
     </section>
   )
 }

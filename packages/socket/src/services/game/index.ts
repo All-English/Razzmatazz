@@ -8,8 +8,10 @@ import type {
   LobbyPollOptionInput,
   LobbyPollState,
   Player,
+  QuizPlayerStat,
   Quizz,
   QuizzWithId,
+  SessionAward,
 } from "@razzia/common/types/game"
 import { getQuestionLobbyPreviews } from "@razzia/common/utils/questions"
 import type { Server, Socket } from "@razzia/common/types/game/socket"
@@ -72,6 +74,8 @@ class Game {
   } | null = null
   readonly pendingLobbyLeaves = new Map<string, NodeJS.Timeout>()
   private pendingManagerLobbyLeave: NodeJS.Timeout | null = null
+  private _locked = false
+  private practiceResultsSaved = false
 
   // oxlint-disable-next-line max-params
   constructor(
@@ -127,6 +131,9 @@ class Game {
       onGameFinished: (result) => {
         this.onSaveResult(result)
       },
+      onSavePracticeResults: (extras) => {
+        this.savePracticeResults(extras)
+      },
     })
 
     socket.join(this.gameId)
@@ -155,6 +162,28 @@ class Game {
 
   get mode(): GameMode {
     return this.round.getMode()
+  }
+
+  get locked(): boolean {
+    return this._locked
+  }
+
+  setLocked(locked: boolean): void {
+    this._locked = locked
+
+    if (this.managerStatus?.name === STATUS.SHOW_ROOM) {
+      this.managerStatus = {
+        name: STATUS.SHOW_ROOM,
+        data: {
+          ...(this.managerStatus
+            .data as StatusDataMap[typeof STATUS.SHOW_ROOM]),
+          locked,
+        },
+      }
+    }
+
+    this.io.to(this.gameId).emit(EVENTS.GAME.ROOM_LOCK_CHANGED, locked)
+    this.io.to(this._manager.id).emit(EVENTS.GAME.ROOM_LOCK_CHANGED, locked)
   }
 
   getQuizzId(): string {
@@ -234,7 +263,20 @@ class Game {
   // Player actions
 
   join(socket: Socket, username: string) {
+    const clientId = socket.handshake.auth.clientId as string
+    const existingPlayer = this.playerManager.findByClientId(clientId)
+
+    if (this._locked && !existingPlayer) {
+      socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:game.roomLocked")
+
+      return
+    }
+
     this.playerManager.join(socket, username)
+
+    if (!this.playerManager.findById(socket.id)) {
+      return
+    }
 
     if (this.started) {
       this.round.playerJoinedMidGame(socket, this.lastBroadcastStatus)
@@ -250,7 +292,12 @@ class Game {
       this.playerStatus.delete(playerId)
 
       if (target) {
+        this.round.removePlayerAnswer(target.id)
         this.round.handlePlayerLeave(target)
+        this.round.checkAllAnswered()
+        if (this.started && this.mode === "practice") {
+          this.round.emitPracticeProgress()
+        }
 
         if (this.lobbyPoll) {
           this.lobbyPoll.votesByClientId.delete(target.clientId)
@@ -371,6 +418,7 @@ class Game {
             data: {
               text: "game:waitingForPlayers",
               inviteCode: this.inviteCode,
+              locked: this._locked,
             },
           }
         : {
@@ -390,6 +438,7 @@ class Game {
           mode: this.mode,
           sessionTimer: this.round.getSessionTimerState(),
           lobbyPoll: this.started ? null : this.buildLobbyPollState(),
+          locked: this._locked,
         })
         socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
         this.syncManagerAfterReconnect(socket)
@@ -418,6 +467,7 @@ class Game {
       mode: this.mode,
       sessionTimer: this.round.getSessionTimerState(),
       lobbyPoll: this.started ? null : this.buildLobbyPollState(),
+      locked: this._locked,
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
     this.syncManagerAfterReconnect(socket)
@@ -507,7 +557,12 @@ class Game {
           practiceMinigameId: this.round.getActivePracticeMinigameId(),
         })
         socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
+        this.io.to(this._manager.id).emit(EVENTS.MANAGER.UPDATE_PLAYER, player)
         this.playerManager.broadcastCount()
+
+        if (this.started && this.mode === "practice") {
+          this.round.emitPracticeProgress()
+        }
 
         if (
           this.round.getMinigamePhase() === "active" ||
@@ -582,7 +637,12 @@ class Game {
       practiceMinigameId: this.round.getActivePracticeMinigameId(),
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
+    this.io.to(this._manager.id).emit(EVENTS.MANAGER.UPDATE_PLAYER, player)
     this.playerManager.broadcastCount()
+
+    if (this.started && this.mode === "practice") {
+      this.round.emitPracticeProgress()
+    }
 
     if (
       this.round.getMinigamePhase() === "active" ||
@@ -633,7 +693,14 @@ class Game {
     const removedPlayer = this.playerManager.removeByClientId(clientId)
 
     if (removedPlayer) {
+      this.playerStatus.delete(removedPlayer.id)
+      this.io.in(removedPlayer.id).socketsLeave(this.gameId)
+      this.round.removePlayerAnswer(removedPlayer.id)
       this.round.handlePlayerLeave(removedPlayer)
+      this.round.checkAllAnswered()
+      if (this.started && this.mode === "practice") {
+        this.round.emitPracticeProgress()
+      }
 
       if (this.lobbyPoll) {
         this.lobbyPoll.votesByClientId.delete(removedPlayer.clientId)
@@ -652,9 +719,24 @@ class Game {
     return player
   }
 
-  setPlayerDisconnected(socketId: string) {
+  setPlayerDisconnected(socketId: string): Player | undefined {
+    const player = this.playerManager.findById(socketId)
+
+    if (!player) {
+      return undefined
+    }
+
     this.playerManager.setDisconnected(socketId)
+    this.io.to(this._manager.id).emit(EVENTS.MANAGER.UPDATE_PLAYER, player)
     this.playerManager.broadcastCount()
+
+    if (this.started && this.mode === "practice") {
+      this.round.emitPracticeProgress()
+    } else {
+      this.round.checkAllAnswered()
+    }
+
+    return player
   }
 
   // Game flow
@@ -664,6 +746,9 @@ class Game {
   }
 
   updateQuiz(quizz: Quizz) {
+    if (this.started) {
+      return
+    }
     this.originalQuizz = JSON.parse(JSON.stringify(quizz)) as Quizz
     this.quizz = JSON.parse(JSON.stringify(this.originalQuizz)) as Quizz
     this.quizzId = (quizz as Partial<QuizzWithId>).id ?? ""
@@ -685,6 +770,7 @@ class Game {
     options?: RoundStartOptions,
   ) {
     if (!this.started && this._manager.id === socket.id) {
+      this.practiceResultsSaved = false
       this.clearLobbyPoll()
 
       const awayPlayers = this.playerManager
@@ -805,6 +891,7 @@ class Game {
 
     // Save practice results if in practice mode before resetting state
     this.savePracticeResults()
+    this.practiceResultsSaved = false
 
     // Reset all round + player state
     this.quizz = JSON.parse(JSON.stringify(this.originalQuizz)) as Quizz
@@ -825,7 +912,11 @@ class Game {
     const players = this.playerManager.getAll()
     const roomStatus = {
       name: STATUS.SHOW_ROOM,
-      data: { text: "game:waitingForPlayers", inviteCode: this.inviteCode },
+      data: {
+        text: "game:waitingForPlayers",
+        inviteCode: this.inviteCode,
+        locked: this._locked,
+      },
     } as const
 
     // Send players to a waiting screen (WAIT is already in their component map)
@@ -841,6 +932,7 @@ class Game {
     this.sendStatus(this._manager.id, STATUS.SHOW_ROOM, {
       text: "game:waitingForPlayers",
       inviteCode: this.inviteCode,
+      locked: this._locked,
     })
     this.io.to(this._manager.id).emit(EVENTS.GAME.SESSION_TIMER, null)
     this.io.to(this.gameId).emit(EVENTS.GAME.LOBBY_POLL, null)
@@ -854,6 +946,7 @@ class Game {
       mode: this.mode,
       sessionTimer: null,
       lobbyPoll: null,
+      locked: this._locked,
     })
 
     // Refresh counts for everyone
@@ -865,8 +958,11 @@ class Game {
     console.log(`Game ${this.inviteCode} reset for a new round`)
   }
 
-  savePracticeResults(): void {
-    if (this.mode !== "practice") {
+  savePracticeResults(extras?: {
+    awards?: SessionAward[]
+    quizStats?: QuizPlayerStat[]
+  }): void {
+    if (this.mode !== "practice" || this.practiceResultsSaved) {
       return
     }
 
@@ -888,7 +984,14 @@ class Game {
       })),
       questions: [],
       rounds: practiceResults,
+      ...(extras?.quizStats && extras.quizStats.length > 0
+        ? { quizStats: extras.quizStats }
+        : {}),
+      ...(extras?.awards && extras.awards.length > 0
+        ? { awards: extras.awards }
+        : {}),
     }
+    this.practiceResultsSaved = true
     this.onSaveResult(resultData)
   }
 

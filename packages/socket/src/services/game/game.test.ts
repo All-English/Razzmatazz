@@ -1949,3 +1949,668 @@ describe("lobby ready indicator and voting poll", () => {
     game.destroy()
   })
 })
+
+describe("critical bug fixes and live classroom controls", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    Registry.getInstance().cleanup()
+    vi.clearAllMocks()
+    vi.mocked(convexService.isConvexMode).mockReturnValue(false)
+    vi.useRealTimers()
+  })
+
+  it("blocks practiceSubmit and practiceRestart before the game has started", () => {
+    const server = createMockServer()
+    const host = createMockSocket("guard-host", "guard-host-client")
+    const alice = createMockSocket("guard-alice", "guard-alice-client")
+
+    const game = new Game(server.io, host.socket, sampleQuiz)
+    game.join(alice.socket, "Alice")
+
+    server.emitted.length = 0
+    game.practiceSubmit(alice.socket, 0, "Hello world", ["Hello", "world"])
+    game.practiceRestart(alice.socket)
+
+    expect(
+      server.emitted.some(
+        (e) =>
+          e.event === EVENTS.GAME.STATUS &&
+          [STATUS.SHOW_RESULT, STATUS.BUILD_SENTENCE].includes(
+            (e.args[0] as { name: string }).name as never,
+          ),
+      ),
+    ).toBe(false)
+    expect(game.players[0]?.points).toBe(0)
+    expect(game.players[0]?.practiceRound).toBe(1)
+
+    game.destroy()
+  })
+
+  it("ignores Versus submitAnswer outside active answering phase (SHOW_QUESTION / SHOW_RESULT / SHOW_LEADERBOARD)", async () => {
+    const server = createMockServer()
+    const host = createMockSocket("phase-host", "phase-host-client")
+    const alice = createMockSocket("phase-alice", "phase-alice-client")
+    const bob = createMockSocket("phase-bob", "phase-bob-client")
+
+    const game = new Game(server.io, host.socket, twoQuestionQuiz)
+    game.join(alice.socket, "Alice")
+    game.join(bob.socket, "Bob")
+
+    // Before start
+    game.submitAnswer(alice.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+
+    const startPromise = game.start(host.socket, "versus")
+    // Advance to SHOW_QUESTION (3s SHOW_START + 3s pre-question cooldown), still inside 3s question cooldown
+    await vi.advanceTimersByTimeAsync(6_000)
+
+    server.emitted.length = 0
+    game.submitAnswer(alice.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    expect(
+      server.emitted.some(
+        (e) =>
+          e.target === alice.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.WAIT,
+      ),
+    ).toBe(false)
+
+    // Advance into BUILD_SENTENCE answering phase
+    await vi.advanceTimersByTimeAsync(3_000)
+    await startPromise
+
+    game.submitAnswer(alice.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    game.abortRound(host.socket)
+    await vi.advanceTimersByTimeAsync(0)
+
+    // During SHOW_RESULT, Bob's late submission must be ignored
+    const resultCountBefore = server.emitted.filter(
+      (e) =>
+        e.target === bob.socket.id &&
+        e.event === EVENTS.GAME.STATUS &&
+        (e.args[0] as { name: string }).name === STATUS.WAIT,
+    ).length
+    game.submitAnswer(bob.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    const resultCountAfter = server.emitted.filter(
+      (e) =>
+        e.target === bob.socket.id &&
+        e.event === EVENTS.GAME.STATUS &&
+        (e.args[0] as { name: string }).name === STATUS.WAIT,
+    ).length
+    expect(resultCountAfter).toBe(resultCountBefore)
+
+    // During SHOW_LEADERBOARD, Bob's submission must still be ignored
+    game.showLeaderboard()
+    game.submitAnswer(bob.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    expect(game.players.find((p) => p.username === "Bob")?.points).toBe(0)
+
+    game.destroy()
+  })
+
+  it("auto-finishes a Versus question when the last unanswered player disconnects or is kicked, without aborting when an already-answered player disconnects", async () => {
+    const server = createMockServer()
+    const host = createMockSocket("af-host", "af-host-client")
+    const alice = createMockSocket("af-alice", "af-alice-client")
+    const bob = createMockSocket("af-bob", "af-bob-client")
+    const carol = createMockSocket("af-carol", "af-carol-client")
+    const registry = Registry.getInstance()
+
+    const game = new Game(server.io, host.socket, twoQuestionQuiz)
+    registry.addGame(game)
+    gameSocketHandlers({ io: server.io, socket: bob.socket })
+
+    game.join(alice.socket, "Alice")
+    game.join(bob.socket, "Bob")
+    game.join(carol.socket, "Carol")
+
+    const startPromise = game.start(host.socket, "versus")
+    await advanceToBuildSentence()
+    await startPromise
+
+    // Alice answers, then Alice disconnects while Bob & Carol are still answering -> must NOT abort
+    game.submitAnswer(alice.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    game.setPlayerDisconnected(alice.socket.id)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(
+      server.emitted.some(
+        (e) =>
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.SHOW_RESPONSES,
+      ),
+    ).toBe(false)
+
+    // Carol answers; now only Bob is connected and unanswered
+    game.submitAnswer(carol.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(
+      server.emitted.some(
+        (e) =>
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.SHOW_RESPONSES,
+      ),
+    ).toBe(false)
+
+    // Bob disconnects via socket disconnect -> all connected players have answered -> auto-finish!
+    bob.trigger("disconnect")
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(
+      server.emitted.some(
+        (e) =>
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.SHOW_RESPONSES,
+      ),
+    ).toBe(true)
+
+    // Mid-game disconnect must NOT remove Bob after 60s
+    await vi.advanceTimersByTimeAsync(65_000)
+    expect(game.players.some((p) => p.clientId === "af-bob-client")).toBe(true)
+    expect(
+      game.players.find((p) => p.clientId === "af-bob-client")?.connected,
+    ).toBe(false)
+
+    // Round 2: reconnect Bob, Carol answers, kick Bob -> auto-finish!
+    const bobReconnect = createMockSocket("af-bob-2", "af-bob-client")
+    game.reconnectPlayer(bobReconnect.socket)
+    game.nextRound(host.socket)
+    await vi.advanceTimersByTimeAsync(3_000)
+
+    const responsesBeforeQ2 = server.emitted.filter(
+      (e) =>
+        e.event === EVENTS.GAME.STATUS &&
+        (e.args[0] as { name: string }).name === STATUS.SHOW_RESPONSES,
+    ).length
+
+    game.submitAnswer(carol.socket, {
+      submittedSentence: "Bye now",
+      submittedChunks: ["Bye", "now"],
+    })
+    game.kickPlayer(host.socket, bobReconnect.socket.id)
+    await vi.advanceTimersByTimeAsync(0)
+
+    const responsesAfterQ2 = server.emitted.filter(
+      (e) =>
+        e.event === EVENTS.GAME.STATUS &&
+        (e.args[0] as { name: string }).name === STATUS.SHOW_RESPONSES,
+    ).length
+
+    expect(responsesAfterQ2).toBe(responsesBeforeQ2 + 1)
+
+    game.destroy()
+  })
+
+  it("derives finishGame leaderboard from live players (including late joiners, excluding kicked) and guards duplicate re-entry", async () => {
+    const onSave = vi.fn()
+    const server = createMockServer()
+    const host = createMockSocket("fin-host", "fin-host-client")
+    const alice = createMockSocket("fin-alice", "fin-alice-client")
+    const bob = createMockSocket("fin-bob", "fin-bob-client")
+    const lateCarol = createMockSocket("fin-carol", "fin-carol-client")
+
+    const game = new Game(server.io, host.socket, sampleQuiz, onSave)
+    game.join(alice.socket, "Alice")
+    game.join(bob.socket, "Bob")
+
+    const startPromise = game.start(host.socket, "versus")
+    await advanceToBuildSentence()
+    await startPromise
+
+    game.submitAnswer(alice.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    game.submitAnswer(bob.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    await vi.advanceTimersByTimeAsync(0)
+
+    // Kick Bob after Q1 results and join Carol late before showLeaderboard
+    game.kickPlayer(host.socket, bob.socket.id)
+    game.join(lateCarol.socket, "Carol")
+
+    // Double showLeaderboard should only finish and save ONCE
+    game.showLeaderboard()
+    game.showLeaderboard()
+
+    expect(onSave).toHaveBeenCalledTimes(1)
+    const saved = onSave.mock.calls[0]?.[0] as {
+      players: Array<{ username: string }>
+    }
+    expect(saved.players.map((p) => p.username)).toEqual(["Alice", "Carol"])
+    expect(saved.players.some((p) => p.username === "Bob")).toBe(false)
+
+    game.destroy()
+  })
+
+  it("emits UPDATE_PLAYER on reconnectPlayer & disconnect so host can kick reconnected players cleanly, and cleans up lobby timeouts", () => {
+    const server = createMockServer()
+    const socketsLeaveSpy = vi.fn()
+    ;(
+      server.io as unknown as {
+        in: () => { socketsLeave: typeof socketsLeaveSpy }
+      }
+    ).in = () => ({
+      socketsLeave: socketsLeaveSpy,
+    })
+
+    const host = createMockSocket("rc-host", "rc-host-client")
+    const aliceOld = createMockSocket("rc-alice-1", "rc-alice-client")
+    const aliceNew = createMockSocket("rc-alice-2", "rc-alice-client")
+    const registry = Registry.getInstance()
+
+    const game = new Game(server.io, host.socket, sampleQuiz)
+    registry.addGame(game)
+    gameSocketHandlers({ io: server.io, socket: aliceOld.socket })
+
+    game.join(aliceOld.socket, "Alice")
+
+    // Disconnect in lobby emits UPDATE_PLAYER with connected: false and schedules 60s removal
+    server.emitted.length = 0
+    aliceOld.trigger("disconnect")
+    expect(
+      server.emitted.some(
+        (e) =>
+          e.target === host.socket.id &&
+          e.event === EVENTS.MANAGER.UPDATE_PLAYER &&
+          (e.args[0] as { id: string; connected: boolean }).id ===
+            aliceOld.socket.id &&
+          (e.args[0] as { connected: boolean }).connected === false,
+      ),
+    ).toBe(true)
+
+    // Reconnect before 60s emits UPDATE_PLAYER with NEW socket id and connected: true
+    server.emitted.length = 0
+    game.reconnectPlayer(aliceNew.socket)
+    expect(
+      server.emitted.some(
+        (e) =>
+          e.target === host.socket.id &&
+          e.event === EVENTS.MANAGER.UPDATE_PLAYER &&
+          (e.args[0] as { id: string; connected: boolean }).id ===
+            aliceNew.socket.id &&
+          (e.args[0] as { connected: boolean }).connected === true,
+      ),
+    ).toBe(true)
+
+    // Advancing past 60s does NOT remove reconnected Alice
+    vi.advanceTimersByTime(65_000)
+    expect(game.players).toHaveLength(1)
+
+    // Host can now kick Alice using the updated socket ID
+    game.kickPlayer(host.socket, aliceNew.socket.id)
+    expect(game.players).toHaveLength(0)
+
+    // Lobby timeout removal calls socketsLeave
+    const bob = createMockSocket("rc-bob-1", "rc-bob-client")
+    gameSocketHandlers({ io: server.io, socket: bob.socket })
+    game.join(bob.socket, "Bob")
+    bob.trigger("disconnect")
+    vi.advanceTimersByTime(60_000)
+    expect(game.players).toHaveLength(0)
+    expect(socketsLeaveSpy).toHaveBeenCalledWith(game.gameId)
+
+    game.destroy()
+  })
+
+  it("rejects CHANGE_QUIZ after game starts (including during an in-flight Convex fetch)", async () => {
+    vi.mocked(convexService.isConvexMode).mockReturnValue(true)
+
+    let resolveFetch!: (_quiz: QuizzWithId) => void
+    const deferredQuiz = new Promise<QuizzWithId>((resolve) => {
+      resolveFetch = resolve
+    })
+    vi.mocked(convexService.fetchQuizForGame).mockReturnValueOnce(deferredQuiz)
+
+    const server = createMockServer()
+    const host = createMockSocket("cq-host", "cq-host-client")
+    const alice = createMockSocket("cq-alice", "cq-alice-client")
+    const registry = Registry.getInstance()
+
+    const game = new Game(server.io, host.socket, {
+      ...sampleQuiz,
+      id: "quiz-initial",
+    } as QuizzWithId)
+    registry.addGame(game)
+    game.join(alice.socket, "Alice")
+
+    manager.login(host.socket, {
+      mode: "convex",
+      creds: { syncCode: "CQ1" },
+    })
+    gameSocketHandlers({ io: server.io, socket: host.socket })
+
+    // Trigger CHANGE_QUIZ while in lobby (fetch stays pending)
+    host.trigger(EVENTS.MANAGER.CHANGE_QUIZ, {
+      gameId: game.gameId,
+      quizzId: "quiz-swap",
+    })
+
+    // Game starts before Convex fetch resolves
+    const startPromise = game.start(host.socket, "versus")
+
+    // Now resolve the in-flight Convex fetch
+    resolveFetch({ id: "quiz-swap", ...twoQuestionQuiz })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(game.getQuizzId()).toBe("quiz-initial")
+    expect(
+      host.emitted.some(
+        (e) =>
+          e.event === EVENTS.GAME.ERROR_MESSAGE &&
+          e.args[0] === "errors:invalidRequest",
+      ),
+    ).toBe(true)
+
+    // Subsequent CHANGE_QUIZ while started is rejected immediately
+    host.emitted.length = 0
+    host.trigger(EVENTS.MANAGER.CHANGE_QUIZ, {
+      gameId: game.gameId,
+      quizzId: "quiz-swap-2",
+    })
+    expect(
+      host.emitted.some(
+        (e) =>
+          e.event === EVENTS.GAME.ERROR_MESSAGE &&
+          e.args[0] === "errors:invalidRequest",
+      ),
+    ).toBe(true)
+
+    game.destroy()
+    await vi.advanceTimersByTimeAsync(5_000)
+    await startPromise
+    manager.logout(host.socket)
+  })
+
+  it("enforces Room Lock for new players while allowing existing players to reconnect and syncing locked state", () => {
+    const server = createMockServer()
+    const host = createMockSocket("lock-host", "lock-host-client")
+    const intruder = createMockSocket("lock-intruder", "lock-intruder-client")
+    const alice = createMockSocket("lock-alice-1", "lock-alice-client")
+    const aliceReconnect = createMockSocket("lock-alice-2", "lock-alice-client")
+    const newcomer = createMockSocket("lock-bob", "lock-bob-client")
+    const registry = Registry.getInstance()
+
+    const game = new Game(server.io, host.socket, sampleQuiz)
+    registry.addGame(game)
+
+    manager.login(host.socket, { mode: "local" })
+    gameSocketHandlers({ io: server.io, socket: host.socket })
+    gameSocketHandlers({ io: server.io, socket: intruder.socket })
+    gameSocketHandlers({ io: server.io, socket: alice.socket })
+    gameSocketHandlers({ io: server.io, socket: aliceReconnect.socket })
+    gameSocketHandlers({ io: server.io, socket: newcomer.socket })
+
+    game.join(alice.socket, "Alice")
+    expect(game.locked).toBe(false)
+
+    // Non-manager cannot toggle room lock
+    intruder.trigger(EVENTS.MANAGER.SET_ROOM_LOCK, {
+      gameId: game.gameId,
+      locked: true,
+    })
+    expect(game.locked).toBe(false)
+
+    // Manager locks room
+    server.emitted.length = 0
+    host.trigger(EVENTS.MANAGER.SET_ROOM_LOCK, {
+      gameId: game.gameId,
+      locked: true,
+    })
+    expect(game.locked).toBe(true)
+    expect(
+      server.emitted.some(
+        (e) =>
+          e.target === game.gameId &&
+          e.event === EVENTS.GAME.ROOM_LOCK_CHANGED &&
+          e.args[0] === true,
+      ),
+    ).toBe(true)
+
+    // Manager reconnect payload and SHOW_ROOM status include locked: true
+    host.emitted.length = 0
+    game.reconnectManager(host.socket)
+    const mgrReconnect = host.emitted.find(
+      (e) => e.event === EVENTS.MANAGER.SUCCESS_RECONNECT,
+    )?.args[0] as {
+      locked?: boolean
+      status: { name: string; data: { locked?: boolean } }
+    }
+    expect(mgrReconnect.locked).toBe(true)
+    expect(mgrReconnect.status.name).toBe(STATUS.SHOW_ROOM)
+    expect(mgrReconnect.status.data.locked).toBe(true)
+
+    // Newcomer is rejected at PLAYER.JOIN and PLAYER.LOGIN with errors:game.roomLocked
+    newcomer.trigger(EVENTS.PLAYER.JOIN, game.inviteCode)
+    expect(newcomer.emitted.at(-1)).toMatchObject({
+      event: EVENTS.GAME.ERROR_MESSAGE,
+      args: ["errors:game.roomLocked"],
+    })
+
+    newcomer.emitted.length = 0
+    newcomer.trigger(EVENTS.PLAYER.LOGIN, {
+      gameId: game.gameId,
+      data: { username: "Bob" },
+    })
+    expect(newcomer.emitted.at(-1)).toMatchObject({
+      event: EVENTS.GAME.ERROR_MESSAGE,
+      args: ["errors:game.roomLocked"],
+    })
+    expect(game.players).toHaveLength(1)
+
+    // Existing disconnected player Alice is STILL allowed to reconnect via PLAYER.JOIN
+    game.setPlayerDisconnected(alice.socket.id)
+    aliceReconnect.trigger(EVENTS.PLAYER.JOIN, game.inviteCode)
+    expect(
+      aliceReconnect.emitted.some(
+        (e) => e.event === EVENTS.PLAYER.SUCCESS_RECONNECT,
+      ),
+    ).toBe(true)
+
+    // Unlocking allows newcomer in
+    host.trigger(EVENTS.MANAGER.SET_ROOM_LOCK, {
+      gameId: game.gameId,
+      locked: false,
+    })
+    expect(game.locked).toBe(false)
+
+    newcomer.emitted.length = 0
+    newcomer.trigger(EVENTS.PLAYER.JOIN, game.inviteCode)
+    expect(
+      newcomer.emitted.some((e) => e.event === EVENTS.GAME.SUCCESS_ROOM),
+    ).toBe(true)
+
+    manager.logout(host.socket)
+    game.destroy()
+  })
+
+  it("supports Practice End Early with partial progress, synchronous history, away indicators, awards, and single save", async () => {
+    const onSave = vi.fn()
+    const server = createMockServer()
+    const host = createMockSocket("pe-host", "pe-host-client")
+    const alice = createMockSocket("pe-alice", "pe-alice-client")
+    const bob = createMockSocket("pe-bob", "pe-bob-client")
+    const bobReconnect = createMockSocket("pe-bob-2", "pe-bob-client")
+    const carol = createMockSocket("pe-carol", "pe-carol-client")
+    const registry = Registry.getInstance()
+
+    const game = new Game(server.io, host.socket, twoQuestionQuiz, onSave)
+    registry.addGame(game)
+
+    game.join(alice.socket, "Alice")
+    game.join(bob.socket, "Bob")
+    game.join(carol.socket, "Carol")
+
+    const startPromise = game.start(host.socket, "practice", {
+      minigame: {
+        selection: "none",
+        trigger: "every-n-questions",
+        practiceMinigameId: "_template",
+      },
+    })
+    await vi.advanceTimersByTimeAsync(3_000)
+    await startPromise
+
+    // Alice finishes Q0 and Q1 (completed round recorded synchronously BEFORE 2.5s delay!)
+    game.practiceSubmit(alice.socket, 0, "Hello world", ["Hello", "world"])
+    await vi.advanceTimersByTimeAsync(2_500)
+    game.practiceSubmit(alice.socket, 1, "Bye now", ["Bye", "now"])
+
+    // Bob finishes Q0 only (partial progress >= 1); Carol finishes 0
+    game.practiceSubmit(bob.socket, 0, "Hello world", ["Hello", "world"])
+
+    // Away indicator: Bob disconnects -> PRACTICE_PROGRESS reflects connected: false
+    server.emitted.length = 0
+    game.setPlayerDisconnected(bob.socket.id)
+    const progressOnAway = server.emitted
+      .filter((e) => e.event === EVENTS.MANAGER.PRACTICE_PROGRESS)
+      .at(-1)?.args[0] as {
+      students: Array<{ username: string; connected?: boolean }>
+    }
+    expect(
+      progressOnAway.students.find((s) => s.username === "Bob")?.connected,
+    ).toBe(false)
+    expect(
+      progressOnAway.students.find((s) => s.username === "Alice")?.connected,
+    ).toBe(true)
+
+    // Bob reconnects -> PRACTICE_PROGRESS reflects connected: true
+    server.emitted.length = 0
+    game.reconnectPlayer(bobReconnect.socket)
+    const progressOnReturn = server.emitted
+      .filter((e) => e.event === EVENTS.MANAGER.PRACTICE_PROGRESS)
+      .at(-1)?.args[0] as {
+      students: Array<{ username: string; connected?: boolean }>
+    }
+    expect(
+      progressOnReturn.students.find((s) => s.username === "Bob")?.connected,
+    ).toBe(true)
+
+    // End Practice Early BEFORE the 2.5s timers elapse
+    server.emitted.length = 0
+    game.endGameEarly(host.socket)
+
+    expect(game.started).toBe(false)
+
+    // Saved once with Alice's completed round + Bob's partial round (Carol had 0 completed)
+    expect(onSave).toHaveBeenCalledTimes(1)
+    const saved = onSave.mock.calls[0]?.[0] as {
+      mode: string
+      rounds: Array<{
+        round: number
+        playerResults: Array<{ playerName: string; score: number }>
+      }>
+      awards?: Array<{ id: string }>
+      quizStats?: Array<{ username: string; correctCount: number }>
+    }
+    expect(saved.mode).toBe("practice")
+    expect(saved.rounds).toHaveLength(1)
+    expect(
+      saved.rounds[0]?.playerResults.map((r) => r.playerName).sort(),
+    ).toEqual(["Alice", "Bob"])
+    expect(saved.awards?.some((a) => a.id === "quiz:champion")).toBe(true)
+    expect(
+      saved.quizStats?.find((s) => s.username === "Alice")?.correctCount,
+    ).toBe(2)
+
+    // Manager and all players transitioned to STATUS.FINISHED
+    const hostFinished = server.emitted.find(
+      (e) =>
+        e.target === host.socket.id &&
+        e.event === EVENTS.GAME.STATUS &&
+        (e.args[0] as { name: string }).name === STATUS.FINISHED,
+    )?.args[0] as { data: StatusDataMap[typeof STATUS.FINISHED] }
+
+    expect(hostFinished).toBeDefined()
+    expect(hostFinished.data.top[0]?.username).toBe("Alice")
+    expect(hostFinished.data.awards?.length).toBeGreaterThan(0)
+    expect(hostFinished.data.quizStats?.length).toBeGreaterThan(0)
+
+    for (const sock of [alice.socket, bobReconnect.socket, carol.socket]) {
+      const playerFinished = server.emitted.find(
+        (e) =>
+          e.target === sock.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.FINISHED,
+      )?.args[0] as { data: StatusDataMap[typeof STATUS.FINISHED] }
+
+      expect(playerFinished).toBeDefined()
+      expect(playerFinished.data.rank).toBe(0)
+      expect(playerFinished.data.practiceSessionEnded).toBe(true)
+    }
+
+    // Cancelled practice timeouts must not send BUILD_SENTENCE later
+    server.emitted.length = 0
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(
+      server.emitted.some(
+        (e) =>
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.BUILD_SENTENCE,
+      ),
+    ).toBe(false)
+
+    // Play Again and destroy must NOT double-save the already saved practice result
+    game.playAgain(host.socket)
+    game.destroy()
+    expect(onSave).toHaveBeenCalledTimes(1)
+  })
+
+  it("broadcasts STATUS.MINIGAME_ACTIVE before plugin.onRoundStart emits initial minigame:event packets", async () => {
+    const server = createMockServer()
+    const host = createMockSocket("mg-ord-host", "mg-ord-host-client")
+    const alice = createMockSocket("mg-ord-alice", "mg-ord-alice-client")
+
+    const game = new Game(server.io, host.socket, twoQuestionQuiz)
+    game.join(alice.socket, "Alice")
+
+    const startPromise = game.start(host.socket, "versus")
+    await advanceToBuildSentence()
+    await startPromise
+
+    server.emitted.length = 0
+    game.launchMinigameNow(host.socket, "_template")
+
+    // Advance past 3s MINIGAME_INTRO
+    await vi.advanceTimersByTimeAsync(3_000)
+
+    const activeIdx = server.emitted.findIndex(
+      (e) =>
+        e.event === EVENTS.GAME.STATUS &&
+        (e.args[0] as { name: string }).name === STATUS.MINIGAME_ACTIVE,
+    )
+    const firstMinigameEventIdx = server.emitted.findIndex(
+      (e) => e.event === EVENTS.MINIGAME.EVENT,
+    )
+
+    expect(activeIdx).toBeGreaterThanOrEqual(0)
+    expect(firstMinigameEventIdx).toBeGreaterThan(activeIdx)
+
+    game.destroy()
+  })
+})

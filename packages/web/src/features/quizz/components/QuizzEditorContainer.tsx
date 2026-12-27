@@ -8,7 +8,14 @@ import { useEffect, useCallback } from "react"
 import { useTranslation } from "react-i18next"
 
 const QuizzEditorContainer = () => {
-  const { isDirty, hasSaved } = useQuizzEditor()
+  const {
+    isDirty,
+    hasSaved,
+    currentIndex,
+    questions,
+    focusQuestion,
+    triggerSave,
+  } = useQuizzEditor()
   const { t } = useTranslation()
 
   // Intercept in-app route transitions (Exit button, NavRail clicks)
@@ -31,6 +38,46 @@ const QuizzEditorContainer = () => {
       window.removeEventListener("beforeunload", handleBeforeUnload)
     }
   }, [isDirty, hasSaved])
+
+  // Editor keyboard shortcuts (Cmd/Ctrl+S to save, Alt+ArrowUp/Down to switch slides)
+  useEffect(() => {
+    const isModalOpen = () =>
+      document.querySelector('[role="dialog"], [role="alertdialog"]') !== null
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault()
+        if (!isModalOpen()) {
+          triggerSave()
+        }
+        return
+      }
+
+      if (
+        e.altKey &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.shiftKey &&
+        (e.key === "ArrowUp" || e.key === "ArrowDown")
+      ) {
+        if (isModalOpen()) {
+          return
+        }
+
+        e.preventDefault()
+        if (e.key === "ArrowUp") {
+          focusQuestion(Math.max(0, currentIndex - 1))
+        } else {
+          focusQuestion(Math.min(questions.length - 1, currentIndex + 1))
+        }
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown)
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown)
+    }
+  }, [currentIndex, questions.length, focusQuestion, triggerSave])
 
   return (
     <div className="relative flex h-svh flex-col bg-gray-50">

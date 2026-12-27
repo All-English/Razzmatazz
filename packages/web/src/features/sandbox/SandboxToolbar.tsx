@@ -1,6 +1,11 @@
 import * as AlertDialog from "@radix-ui/react-alert-dialog"
-import type { MinigameManifest } from "@razzia/common/types/game"
+import type {
+  MinigameManifest,
+  MinigameSettingsValues,
+  MinigameSettingValue,
+} from "@razzia/common/types/game"
 import type { SandboxState } from "@razzia/common/types/game/socket"
+import MinigameSettingsPanel from "@razzia/web/features/game/components/MinigameSettingsPanel"
 import { useOnClickOutside } from "@razzia/web/hooks/useOnClickOutside"
 import clsx from "clsx"
 import {
@@ -10,19 +15,23 @@ import {
   Plus,
   QrCode,
   RotateCcw,
+  SlidersHorizontal,
+  Square,
   Trophy,
   X,
   XCircle,
   Zap,
 } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
-import { useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 interface SandboxToolbarProps {
   manifest: MinigameManifest | null
   state: SandboxState | null
   mode: "versus" | "practice"
+  gameSettings: MinigameSettingsValues
+  onSettingChange: (_settingId: string, _value: MinigameSettingValue) => void
   onModeChange: (_nextMode: "versus" | "practice") => void
   onStartRound: () => void
   onSkipRound: () => void
@@ -37,6 +46,8 @@ export const SandboxToolbar = ({
   manifest,
   state,
   mode,
+  gameSettings,
+  onSettingChange,
   onModeChange,
   onStartRound,
   onSkipRound,
@@ -48,9 +59,38 @@ export const SandboxToolbar = ({
 }: SandboxToolbarProps) => {
   const { t } = useTranslation(["manager"])
   const [qrOpen, setQrOpen] = useState(false)
+  const [openSettingsGameId, setOpenSettingsGameId] = useState<string | null>(
+    null,
+  )
   const qrRef = useRef<HTMLDivElement>(null)
+  const settingsRef = useRef<HTMLDivElement>(null)
 
-  useOnClickOutside({ ref: qrRef, handler: () => setQrOpen(false) })
+  const settingsOpen =
+    openSettingsGameId !== null && openSettingsGameId === manifest?.id
+
+  const closeQr = useCallback(() => setQrOpen(false), [])
+  const closeSettings = useCallback(() => setOpenSettingsGameId(null), [])
+
+  useOnClickOutside({ ref: qrRef, handler: closeQr })
+  useOnClickOutside({ ref: settingsRef, handler: closeSettings })
+
+  useEffect(() => {
+    if (!settingsOpen) {
+      return
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenSettingsGameId(null)
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown)
+
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown)
+    }
+  }, [settingsOpen])
 
   const origin = typeof window === "undefined" ? "" : window.location.origin
   const isLocalhost =
@@ -65,6 +105,7 @@ export const SandboxToolbar = ({
   const isActive = phase === "active"
   const supportsVersus = manifest?.supportsVersus ?? false
   const supportsPractice = manifest?.supportsPractice ?? false
+  const hasSettings = (manifest?.settings?.length ?? 0) > 0
   const sandboxActions = manifest?.sandboxActions ?? []
   const startLabel =
     phase === "summary" || phase === "awards"
@@ -72,7 +113,7 @@ export const SandboxToolbar = ({
       : t("manager:sandbox.startRound", "Start Round")
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-zinc-900/90 px-4 py-3 backdrop-blur-md">
+    <header className="relative z-20 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-zinc-900/90 px-4 py-3 backdrop-blur-md">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center rounded-xl border border-white/10 bg-black/40 p-1">
           <button
@@ -151,6 +192,15 @@ export const SandboxToolbar = ({
             <button
               type="button"
               disabled={!isReady || !isActive}
+              onClick={onSkipRound}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Square className="size-3 fill-current" />
+              {t("manager:sandbox.stopPractice", "Stop Practice")}
+            </button>
+            <button
+              type="button"
+              disabled={!isReady || !isActive}
               onClick={() => onSimulatePractice(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -165,6 +215,15 @@ export const SandboxToolbar = ({
             >
               <XCircle className="size-3.5" />
               {t("manager:sandbox.simWrong", "Simulate Wrong")}
+            </button>
+            <button
+              type="button"
+              disabled={!isReady}
+              onClick={onPreviewAwards}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Trophy className="size-3.5" />
+              {t("manager:sandbox.previewAwards", "Preview Awards")}
             </button>
           </>
         )}
@@ -181,6 +240,45 @@ export const SandboxToolbar = ({
             {action.label}
           </button>
         ))}
+
+        {hasSettings && manifest && (
+          <div ref={settingsRef} className="relative">
+            <button
+              type="button"
+              disabled={!isReady}
+              aria-expanded={settingsOpen}
+              aria-haspopup="dialog"
+              onClick={() =>
+                setOpenSettingsGameId((prev) =>
+                  prev === manifest.id ? null : manifest.id,
+                )
+              }
+              className={clsx(
+                "inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                settingsOpen
+                  ? "border-amber-400/50 bg-amber-500/20 text-amber-100"
+                  : "border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10 hover:text-white",
+              )}
+            >
+              <SlidersHorizontal className="size-3.5" />
+              {t("manager:sandbox.settings", "Settings")}
+            </button>
+
+            {settingsOpen && (
+              <div
+                role="dialog"
+                aria-label={t("manager:sandbox.settings", "Settings")}
+                className="absolute top-full left-0 z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-white/15 bg-zinc-900/95 p-3 shadow-2xl backdrop-blur-xl"
+              >
+                <MinigameSettingsPanel
+                  manifest={manifest}
+                  values={gameSettings}
+                  onChange={onSettingChange}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         <button
           type="button"

@@ -11,6 +11,12 @@ interface GameModeStore {
   minigameOptions: MinigameSessionOptions | null
   timeLimitMin: number | null
   gameSettingsById: Record<string, MinigameSettingsValues>
+  shuffle: boolean
+  easyMode: boolean
+  isLimitEnabled: boolean
+  startIndex: number
+  endIndex: number
+  rangeQuizId: string | null
   setMode: (_mode: GameMode) => void
   setMinigameOptions: (_options: MinigameSessionOptions | null) => void
   setTimeLimitMin: (_minutes: number | null) => void
@@ -19,6 +25,13 @@ interface GameModeStore {
     _settingId: string,
     _value: MinigameSettingValue,
   ) => void
+  setShuffle: (_shuffle: boolean) => void
+  setEasyMode: (_easyMode: boolean) => void
+  setIsLimitEnabled: (_enabled: boolean) => void
+  setStartIndex: (_index: number) => void
+  setEndIndex: (_index: number) => void
+  setRangeQuizId: (_quizId: string | null) => void
+  resetRangeForQuiz: (_quizId: string | null, _questionCount: number) => void
 }
 
 export const useGameModeStore = create<GameModeStore>((set) => ({
@@ -26,6 +39,12 @@ export const useGameModeStore = create<GameModeStore>((set) => ({
   minigameOptions: null,
   timeLimitMin: null,
   gameSettingsById: {},
+  shuffle: false,
+  easyMode: false,
+  isLimitEnabled: false,
+  startIndex: 1,
+  endIndex: 1,
+  rangeQuizId: null,
   setMode: (mode) => set({ mode }),
   setMinigameOptions: (minigameOptions) => set({ minigameOptions }),
   setTimeLimitMin: (timeLimitMin) => set({ timeLimitMin }),
@@ -39,4 +58,17 @@ export const useGameModeStore = create<GameModeStore>((set) => ({
         },
       },
     })),
+  setShuffle: (shuffle) => set({ shuffle }),
+  setEasyMode: (easyMode) => set({ easyMode }),
+  setIsLimitEnabled: (isLimitEnabled) => set({ isLimitEnabled }),
+  setStartIndex: (startIndex) => set({ startIndex }),
+  setEndIndex: (endIndex) => set({ endIndex }),
+  setRangeQuizId: (rangeQuizId) => set({ rangeQuizId }),
+  resetRangeForQuiz: (quizId, questionCount) =>
+    set({
+      rangeQuizId: quizId,
+      isLimitEnabled: false,
+      startIndex: 1,
+      endIndex: Math.max(1, questionCount),
+    }),
 }))

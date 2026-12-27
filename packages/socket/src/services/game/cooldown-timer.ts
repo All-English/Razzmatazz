@@ -5,6 +5,8 @@ export class CooldownTimer {
   private readonly io: Server
   private readonly gameId: string
   private active = false
+  private interval: ReturnType<typeof setInterval> | null = null
+  private resolvePending: (() => void) | null = null
 
   constructor(io: Server, gameId: string) {
     this.io = io
@@ -23,23 +25,22 @@ export class CooldownTimer {
 
     if (seconds === NO_TIME_LIMIT) {
       return new Promise<void>((resolve) => {
-        const interval = setInterval(() => {
-          if (!this.active) {
-            clearInterval(interval)
-            resolve()
-          }
-        }, 1000)
+        this.resolvePending = resolve
       })
+    }
+
+    if (seconds <= 0) {
+      this.active = false
+      return Promise.resolve()
     }
 
     let count = seconds - 1
 
     return new Promise<void>((resolve) => {
-      const interval = setInterval(() => {
+      this.resolvePending = resolve
+      this.interval = setInterval(() => {
         if (!this.active || count <= 0) {
-          this.active = false
-          clearInterval(interval)
-          resolve()
+          this.finish()
 
           return
         }
@@ -50,7 +51,20 @@ export class CooldownTimer {
     })
   }
 
-  abort() {
-    this.active &&= false
+  abort(): void {
+    this.finish()
+  }
+
+  private finish(): void {
+    if (this.interval !== null) {
+      clearInterval(this.interval)
+      this.interval = null
+    }
+
+    this.active = false
+
+    const resolve = this.resolvePending
+    this.resolvePending = null
+    resolve?.()
   }
 }

@@ -8,7 +8,15 @@ import {
 import AlertDialog from "@razzia/web/components/AlertDialog"
 import { type QuestionWithId } from "@razzia/web/features/quizz/contexts/quizz-editor-context"
 import clsx from "clsx"
-import { AlertTriangle, Check, Copy, Music, Trash2, Video } from "lucide-react"
+import {
+  AlertCircle,
+  AlertTriangle,
+  Check,
+  Copy,
+  Music,
+  Trash2,
+  Video,
+} from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { twMerge } from "tailwind-merge"
 
@@ -54,6 +62,7 @@ interface Props {
   index: number
   isActive: boolean
   canDelete: boolean
+  validationError?: string
   onClick: () => void
   onDelete: () => void
   onDuplicate: () => void
@@ -64,6 +73,7 @@ const QuizzEditorCard = ({
   index,
   isActive,
   canDelete,
+  validationError,
   onClick,
   onDelete,
   onDuplicate,
@@ -71,17 +81,25 @@ const QuizzEditorCard = ({
   const { t } = useTranslation()
   const questionType = getQuestionType(question)
   const isMismatched = hasSentenceMismatch(question)
+  const hasValidationError = Boolean(validationError)
 
   return (
     <div
       onClick={onClick}
       className={twMerge(
         clsx(
-          "group relative flex h-36 cursor-pointer flex-col justify-between gap-1 rounded-lg border-2 border-gray-200 bg-white px-6 py-2",
+          "group relative flex h-36 cursor-pointer flex-col justify-between gap-1 rounded-lg border-2 border-gray-200 bg-white px-6 py-2 transition-shadow",
           {
-            "border-indigo-600": isActive,
-            "border-red-400 bg-red-50/10": isMismatched && !isActive,
-            "border-red-500": isMismatched && isActive,
+            "border-indigo-600":
+              isActive && !isMismatched && !hasValidationError,
+            "border-amber-400 bg-amber-50/20":
+              isMismatched && !hasValidationError && !isActive,
+            "border-amber-500 bg-amber-50/20":
+              isMismatched && !hasValidationError && isActive,
+            "border-red-500 bg-red-50/30 ring-2 ring-red-400/50":
+              hasValidationError && !isActive,
+            "border-red-600 bg-red-50/25 ring-2 ring-red-500/60":
+              hasValidationError && isActive,
           },
         ),
       )}
@@ -96,7 +114,24 @@ const QuizzEditorCard = ({
         >
           {t(TYPE_BADGE_LABEL_KEYS[questionType])}
         </span>
-        {isMismatched && <AlertTriangle className="size-3.5 text-red-500" />}
+        {isMismatched && (
+          <span
+            title={t("quizz:mismatchWarning")}
+            aria-label={t("quizz:mismatchWarning")}
+            className="inline-flex items-center"
+          >
+            <AlertTriangle className="size-3.5 text-amber-500" />
+          </span>
+        )}
+        {hasValidationError && (
+          <span
+            title={validationError}
+            aria-label={validationError}
+            className="inline-flex items-center gap-0.5 rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white shadow-xs"
+          >
+            <AlertCircle className="size-3 shrink-0" />
+          </span>
+        )}
       </div>
       <p className="mt-3 truncate text-center text-xs font-semibold text-gray-700">
         {question.prompt || t("quizz:noQuestionYet")}

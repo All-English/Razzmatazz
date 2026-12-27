@@ -696,4 +696,95 @@ describe("MinigameManager", () => {
       },
     })
   })
+
+  it("runs onBeforeStart before plugin.onRoundStart emits initial packets and handles synchronous endRound", () => {
+    const timeline: string[] = []
+    const plugin = makeFakePlugin("instant-end", {
+      onRoundStart: (ctx) => {
+        timeline.push("onRoundStart:begin")
+        ctx.emitToAll("init", { ok: true })
+        timeline.push("onRoundStart:emitted")
+        ctx.endRound({
+          summaryTitle: "Instant",
+          awards: [],
+        })
+      },
+    }) as MinigameServerPlugin<unknown>
+
+    const { manager, allPackets, completions } = createHarness([plugin])
+
+    const started = manager.startRound("instant-end", 1, () => {
+      timeline.push("onBeforeStart")
+      expect(allPackets).toHaveLength(0)
+    })
+
+    expect(started).not.toBeNull()
+    expect(timeline).toEqual([
+      "onBeforeStart",
+      "onRoundStart:begin",
+      "onRoundStart:emitted",
+    ])
+    expect(allPackets).toHaveLength(1)
+    expect(completions).toHaveLength(1)
+    expect(manager.isActive()).toBe(false)
+  })
+
+  it("isolates plugin hook exceptions without crashing or leaking timers", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+    let leakedTicks = 0
+
+    const throwingStartPlugin = makeFakePlugin("bad-start", {
+      onRoundStart: (ctx) => {
+        ctx.startLoop(10, () => {
+          leakedTicks += 1
+        })
+        throw new Error("boom on start")
+      },
+    }) as MinigameServerPlugin<unknown>
+
+    const throwingRuntimePlugin = makeFakePlugin("bad-runtime", {
+      onRoundStart: (ctx) => {
+        ctx.startLoop(10, () => {
+          throw new Error("boom in loop")
+        })
+      },
+      onPlayerAction: () => {
+        throw new Error("boom in player action")
+      },
+      onHostAction: () => {
+        throw new Error("boom in host action")
+      },
+      onRoundEnd: () => {
+        throw new Error("boom on round end")
+      },
+      getSessionAwards: () => {
+        throw new Error("boom in awards")
+      },
+    }) as MinigameServerPlugin<unknown>
+
+    const { manager, errors } = createHarness([
+      throwingStartPlugin,
+      throwingRuntimePlugin,
+    ])
+
+    try {
+      expect(manager.startRound("bad-start")).toBeNull()
+      expect(manager.isActive()).toBe(false)
+      expect(errors.length).toBeGreaterThan(0)
+      vi.advanceTimersByTime(1000)
+      expect(leakedTicks).toBe(0)
+
+      expect(manager.startRound("bad-runtime")).not.toBeNull()
+      expect(() =>
+        manager.handlePlayerAction("client-a", { type: "tap" }),
+      ).not.toThrow()
+      expect(() => manager.handleHostAction({ type: "go" })).not.toThrow()
+      expect(() => vi.advanceTimersByTime(500)).not.toThrow()
+      expect(() => manager.skipRound()).not.toThrow()
+      expect(manager.isActive()).toBe(false)
+      expect(() => manager.finalizeSession()).not.toThrow()
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
 })

@@ -11,7 +11,10 @@ import {
   Trash2,
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
+
+const RESERVED_FOLDER_NAMES = new Set(["all", "favorites", "trash"])
 
 export interface FolderNode {
   name: string
@@ -64,7 +67,10 @@ export type FolderSelection = "all" | "favorites" | "trash" | string
 
 interface Props {
   selectedFolder: FolderSelection
-  onSelectFolder: (_folder: FolderSelection) => void
+  onSelectFolder: (
+    _folder: FolderSelection,
+    _options?: { pending?: boolean },
+  ) => void
 }
 
 const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
@@ -145,54 +151,157 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
     }
   }, [openMenuFolder])
 
-  const handleCreateFolder = (e: React.FormEvent) => {
+  const validateSegmentName = (segment: string): boolean => {
+    if (segment.includes("/")) {
+      toast.error(t("manager:sidebar.invalidFolderSlash"))
+      return false
+    }
+
+    if (RESERVED_FOLDER_NAMES.has(segment.toLowerCase())) {
+      toast.error(t("manager:sidebar.reservedFolderName", { name: segment }))
+      return false
+    }
+
+    return true
+  }
+
+  const handleCreateFolder = async (e: React.FormEvent) => {
     e.preventDefault()
     const name = newFolderName.trim()
-    if (name) {
-      void createFolder(name)
-      onSelectFolder(name)
+    if (!name) {
+      setNewFolderName("")
+      setIsCreating(false)
+      return
     }
+
+    if (!validateSegmentName(name)) {
+      return
+    }
+
+    if (folders.includes(name)) {
+      onSelectFolder(name)
+      setNewFolderName("")
+      setIsCreating(false)
+      return
+    }
+
+    const previousFolder = selectedFolder
     setNewFolderName("")
     setIsCreating(false)
+    onSelectFolder(name, { pending: true })
+
+    try {
+      await createFolder(name)
+    } catch (err: unknown) {
+      onSelectFolder(previousFolder)
+      toast.error(
+        t(err instanceof Error ? err.message : "errors:invalidRequest"),
+      )
+    }
   }
 
   const handleCreateSubfolder =
-    (parentPath: string) => (e: React.FormEvent) => {
+    (parentPath: string) => async (e: React.FormEvent) => {
       e.preventDefault()
       const name = newSubfolderName.trim()
-      if (name) {
-        const fullPath = `${parentPath}/${name}`
-        if (!folders.includes(fullPath)) {
-          void createFolder(fullPath)
-          onSelectFolder(fullPath)
-        }
+      if (!name) {
+        setNewSubfolderName("")
+        setCreatingSubfolderOf(null)
+        return
       }
+
+      if (!validateSegmentName(name)) {
+        return
+      }
+
+      const fullPath = `${parentPath}/${name}`
+      if (folders.includes(fullPath)) {
+        onSelectFolder(fullPath)
+        setNewSubfolderName("")
+        setCreatingSubfolderOf(null)
+        return
+      }
+
+      const previousFolder = selectedFolder
       setNewSubfolderName("")
       setCreatingSubfolderOf(null)
+      onSelectFolder(fullPath, { pending: true })
+
+      try {
+        await createFolder(fullPath)
+      } catch (err: unknown) {
+        onSelectFolder(previousFolder)
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:invalidRequest"),
+        )
+      }
     }
 
-  const handleRenameFolder = (oldPath: string) => (e: React.FormEvent) => {
-    e.preventDefault()
-    const newSegmentName = renameValue.trim()
-    if (newSegmentName) {
+  const handleRenameFolder =
+    (oldPath: string) => async (e: React.FormEvent) => {
+      e.preventDefault()
+      const newSegmentName = renameValue.trim()
+      if (!newSegmentName) {
+        setEditingFolderName(null)
+        setRenameValue("")
+        return
+      }
+
+      if (!validateSegmentName(newSegmentName)) {
+        return
+      }
+
       const parts = oldPath.split("/")
       parts[parts.length - 1] = newSegmentName
       const newPath = parts.join("/")
 
-      if (newPath !== oldPath) {
-        void renameFolder(oldPath, newPath)
-        if (selectedFolder === oldPath) {
-          onSelectFolder(newPath)
+      if (newPath === oldPath) {
+        setEditingFolderName(null)
+        setRenameValue("")
+        return
+      }
+
+      if (folders.includes(newPath)) {
+        toast.error(
+          t("manager:sidebar.folderAlreadyExists", { name: newSegmentName }),
+        )
+        return
+      }
+
+      const previousFolder = selectedFolder
+      let nextSelectedFolder: FolderSelection | null = null
+      if (selectedFolder === oldPath) {
+        nextSelectedFolder = newPath
+      } else if (selectedFolder.startsWith(`${oldPath}/`)) {
+        nextSelectedFolder = `${newPath}${selectedFolder.slice(oldPath.length)}`
+      }
+
+      setEditingFolderName(null)
+      setRenameValue("")
+
+      if (nextSelectedFolder) {
+        onSelectFolder(nextSelectedFolder, { pending: true })
+      }
+
+      try {
+        await renameFolder(oldPath, newPath)
+      } catch (err: unknown) {
+        if (nextSelectedFolder) {
+          onSelectFolder(previousFolder)
         }
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:invalidRequest"),
+        )
       }
     }
-    setEditingFolderName(null)
-    setRenameValue("")
-  }
 
   const handleDeleteFolder = (name: string) => {
-    void deleteFolder(name)
-    if (selectedFolder === name) {
+    void deleteFolder(name).catch((err: unknown) => {
+      toast.error(
+        t(err instanceof Error ? err.message : "errors:invalidRequest"),
+      )
+    })
+    if (selectedFolder === name || selectedFolder.startsWith(`${name}/`)) {
       onSelectFolder("all")
     }
     setOpenMenuFolder(null)
@@ -206,7 +315,9 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
       return (
         <form
           key={node.path}
-          onSubmit={handleRenameFolder(node.path)}
+          onSubmit={(e) => {
+            void handleRenameFolder(node.path)(e)
+          }}
           className="py-1 pr-3"
           style={{ paddingLeft: `${12 + depth * 16}px` }}
         >
@@ -215,8 +326,14 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
             type="text"
             value={renameValue}
             onChange={(e) => setRenameValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setEditingFolderName(null)
+                setRenameValue("")
+              }
+            }}
             onBlur={() => setEditingFolderName(null)}
-            className="focus:border-primary focus:ring-primary w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm outline-none focus:ring-1"
+            className="focus:border-primary focus:ring-primary w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 outline-none focus:ring-1 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </form>
       )
@@ -304,7 +421,9 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
 
         {creatingSubfolderOf === node.path && (
           <form
-            onSubmit={handleCreateSubfolder(node.path)}
+            onSubmit={(e) => {
+              void handleCreateSubfolder(node.path)(e)
+            }}
             className="py-1 pr-3"
             style={{ paddingLeft: `${12 + (depth + 1) * 16}px` }}
           >
@@ -314,6 +433,12 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
               placeholder={t("manager:sidebar.newSubfolder") + "..."}
               value={newSubfolderName}
               onChange={(e) => setNewSubfolderName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  setCreatingSubfolderOf(null)
+                  setNewSubfolderName("")
+                }
+              }}
               onBlur={() => {
                 setTimeout(() => {
                   if (!newSubfolderName.trim()) setCreatingSubfolderOf(null)
@@ -386,13 +511,24 @@ const FolderSidebar = ({ selectedFolder, onSelectFolder }: Props) => {
           {/* Folder List */}
           <div className="flex flex-col gap-1">
             {isCreating && (
-              <form onSubmit={handleCreateFolder} className="px-2 py-1">
+              <form
+                onSubmit={(e) => {
+                  void handleCreateFolder(e)
+                }}
+                className="px-2 py-1"
+              >
                 <input
                   ref={createInputRef}
                   type="text"
                   placeholder={t("manager:sidebar.newFolder") + "..."}
                   value={newFolderName}
                   onChange={(e) => setNewFolderName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      setIsCreating(false)
+                      setNewFolderName("")
+                    }
+                  }}
                   onBlur={() => {
                     setTimeout(() => {
                       if (!newFolderName.trim()) setIsCreating(false)

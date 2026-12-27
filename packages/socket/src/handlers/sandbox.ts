@@ -9,15 +9,6 @@ export const sandboxSocketHandlers = ({ io, socket }: SocketContext) => {
 
   sandboxService.attachServer(io)
 
-  if (manager.isLogged(socket)) {
-    const existingSession = sandboxService.getByManagerClientId(clientId)
-
-    if (existingSession) {
-      sandboxService.syncManagerSocket(existingSession, socket)
-      sandboxService.emitState(io, existingSession)
-    }
-  }
-
   const withOwnedSandbox = (
     sandboxId: string,
     callback: (
@@ -38,14 +29,44 @@ export const sandboxSocketHandlers = ({ io, socket }: SocketContext) => {
       return
     }
 
-    sandboxService.syncManagerSocket(session, socket)
+    sandboxService.syncManagerSocket(session, socket, io)
     callback(session)
   }
 
   socket.on(
+    EVENTS.SANDBOX.SYNC,
+    manager.withAuth(socket, () => {
+      const existingSession = sandboxService.getByManagerClientId(clientId)
+
+      if (existingSession) {
+        sandboxService.syncManagerSocket(existingSession, socket, io)
+        sandboxService.emitState(io, existingSession)
+
+        if (existingSession.minigameManager.isActive()) {
+          existingSession.minigameManager.handleHostReconnect()
+        }
+      }
+    }),
+  )
+
+  socket.on(
     EVENTS.SANDBOX.CREATE,
-    manager.withAuth(socket, ({ minigameId, mode, botCount }) => {
-      sandboxService.createSession(io, socket, { minigameId, mode, botCount })
+    manager.withAuth(socket, ({ minigameId, mode, botCount, gameSettings }) => {
+      sandboxService.createSession(io, socket, {
+        minigameId,
+        mode,
+        botCount,
+        gameSettings,
+      })
+    }),
+  )
+
+  socket.on(
+    EVENTS.SANDBOX.UPDATE_SETTINGS,
+    manager.withAuth(socket, ({ sandboxId, gameSettings }) => {
+      withOwnedSandbox(sandboxId, (session) => {
+        sandboxService.updateSettings(io, session, gameSettings)
+      })
     }),
   )
 
@@ -60,11 +81,19 @@ export const sandboxSocketHandlers = ({ io, socket }: SocketContext) => {
 
   socket.on(
     EVENTS.SANDBOX.ADD_BOT,
-    manager.withAuth(socket, ({ sandboxId, username, avatar, teamId }) => {
-      withOwnedSandbox(sandboxId, (session) => {
-        sandboxService.addBot(io, session, { username, avatar, teamId })
-      })
-    }),
+    manager.withAuth(
+      socket,
+      ({ sandboxId, username, avatar, accessory, teamId }) => {
+        withOwnedSandbox(sandboxId, (session) => {
+          sandboxService.addBot(io, session, {
+            username,
+            avatar,
+            accessory,
+            teamId,
+          })
+        })
+      },
+    ),
   )
 
   socket.on(

@@ -1,4 +1,5 @@
 import type { GameResult, QuizPlayerStat } from "@razzia/common/types/game"
+import AwardBadgeIcon from "@razzia/web/components/AwardBadgeIcon"
 import { Award, Trophy } from "lucide-react"
 import { useMemo } from "react"
 import { useTranslation } from "react-i18next"
@@ -52,9 +53,11 @@ const ResultModalAwards = ({ result }: Props) => {
                   }
                 >
                   <div className="flex items-start gap-2.5">
-                    <span className="text-2xl leading-none" aria-hidden="true">
-                      {award.icon}
-                    </span>
+                    <AwardBadgeIcon
+                      icon={award.icon}
+                      className="text-2xl leading-none"
+                      imgClassName="size-8 shrink-0"
+                    />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-bold text-gray-900">
                         {award.title}

@@ -3,16 +3,21 @@ set -e
 
 # Replace __RAZZIA_APP_DOMAIN__ placeholders if APP_DOMAIN environment variable is set
 if [ -n "$APP_DOMAIN" ]; then
-  # Strip trailing slash if present
-  CLEAN_URL=$(echo "$APP_DOMAIN" | sed 's|/$||')
-  # Extract host (without scheme) for wildcard matching
-  HOST=$(echo "$CLEAN_URL" | sed -e 's|^[^/]*//||' -e 's|/.*$||')
-  # Extract scheme (e.g. http or https)
-  SCHEME=$(echo "$CLEAN_URL" | grep :// | sed -e 's|://.*||')
-  if [ -z "$SCHEME" ]; then
-    SCHEME="https"
-    CLEAN_URL="https://${CLEAN_URL}"
-  fi
+  # Strip trailing slashes if present
+  CLEAN_URL=$(printf '%s' "$APP_DOMAIN" | sed 's|/*$||')
+  # Extract scheme (e.g. http or https) without failing under set -e when omitted
+  case "$CLEAN_URL" in
+    *://*)
+      SCHEME=${CLEAN_URL%%://*}
+      ;;
+    *)
+      SCHEME="https"
+      CLEAN_URL="https://${CLEAN_URL}"
+      ;;
+  esac
+  # Extract host (without scheme or path) for wildcard matching
+  HOST=${CLEAN_URL#*://}
+  HOST=${HOST%%/*}
 
   echo "🔧 Configuring PWA for APP_DOMAIN: ${CLEAN_URL} (Host: ${HOST}, Scheme: ${SCHEME})"
 

@@ -25,7 +25,10 @@
     "trash": "Trash",
     "renameFolder": "Rename folder",
     "deleteFolder": "Delete folder",
-    "deleteFolderConfirm": "Delete folder \"{{name}}\"? All quizzes in this folder will be moved to Trash."
+    "deleteFolderConfirm": "Delete folder \"{{name}}\"? All quizzes in this folder will be moved to Trash.",
+    "invalidFolderSlash": "Folder names cannot contain \"/\".",
+    "reservedFolderName": "\"{{name}}\" is a reserved folder name.",
+    "folderAlreadyExists": "A folder named \"{{name}}\" already exists."
   },
   "quizz": {
     "create": "Create Quiz",

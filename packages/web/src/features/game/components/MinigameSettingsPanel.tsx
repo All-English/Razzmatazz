@@ -6,6 +6,7 @@ import type {
 import { resolveMinigameSettings } from "@razzia/minigames/client-registry"
 import clsx from "clsx"
 import { SlidersHorizontal } from "lucide-react"
+import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
 interface MinigameSettingsPanelProps {
@@ -16,6 +17,70 @@ interface MinigameSettingsPanelProps {
 
 const clampNumber = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value))
+
+interface SettingNumberInputProps {
+  value: number
+  min: number
+  max: number
+  step?: number
+  defaultValue: number
+  onChange: (_value: number) => void
+}
+
+const SettingNumberInput = ({
+  value,
+  min,
+  max,
+  step,
+  defaultValue,
+  onChange,
+}: SettingNumberInputProps) => {
+  const [draft, setDraft] = useState<string | null>(null)
+  const displayValue = draft ?? String(value)
+
+  const commit = (raw: string) => {
+    const trimmed = raw.trim()
+    const parsed = trimmed === "" ? Number.NaN : Number(trimmed)
+    const next = Number.isFinite(parsed)
+      ? clampNumber(parsed, min, max)
+      : defaultValue
+
+    setDraft(null)
+    onChange(next)
+  }
+
+  return (
+    <input
+      type="number"
+      min={min}
+      max={max}
+      step={step ?? 1}
+      value={displayValue}
+      onFocus={() => setDraft(String(value))}
+      onChange={(e) => {
+        const raw = e.target.value
+        setDraft(raw)
+
+        const trimmed = raw.trim()
+
+        if (trimmed !== "") {
+          const parsed = Number(trimmed)
+
+          if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
+            onChange(parsed)
+          }
+        }
+      }}
+      onBlur={(e) => commit(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          commit(e.currentTarget.value)
+        }
+      }}
+      className="focus:ring-primary w-18 rounded-lg border border-white/20 bg-white/10 p-1 text-center text-white focus:ring-1 focus:outline-none"
+    />
+  )
+}
 
 const MinigameSettingsPanel = ({
   manifest,
@@ -140,28 +205,13 @@ const MinigameSettingsPanel = ({
             <div key={def.id} className="flex flex-col gap-1">
               <label className="flex items-center justify-between gap-2 text-xs font-semibold text-white/90">
                 <span>{def.label}</span>
-                <input
-                  type="number"
+                <SettingNumberInput
+                  value={numValue}
                   min={def.min}
                   max={def.max}
-                  step={def.step ?? 1}
-                  value={numValue}
-                  onChange={(e) => {
-                    const parsed = Number(e.target.value)
-
-                    if (Number.isFinite(parsed)) {
-                      onChange(def.id, clampNumber(parsed, def.min, def.max))
-                    }
-                  }}
-                  onBlur={(e) => {
-                    const parsed = Number(e.target.value)
-                    const next = Number.isFinite(parsed)
-                      ? clampNumber(parsed, def.min, def.max)
-                      : def.defaultValue
-
-                    onChange(def.id, next)
-                  }}
-                  className="focus:ring-primary w-18 rounded-lg border border-white/20 bg-white/10 p-1 text-center text-white focus:ring-1 focus:outline-none"
+                  step={def.step}
+                  defaultValue={def.defaultValue}
+                  onChange={(next) => onChange(def.id, next)}
                 />
               </label>
               {def.description && (

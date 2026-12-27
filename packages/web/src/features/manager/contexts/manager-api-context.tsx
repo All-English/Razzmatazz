@@ -1,11 +1,8 @@
-import {
-  EVENTS,
-  QUESTION_TYPES,
-  SCORING_MODES,
-} from "@razzia/common/constants"
+import { EVENTS, QUESTION_TYPES, SCORING_MODES } from "@razzia/common/constants"
 import {
   razzmatazzApi,
   syncApi,
+  type ConvexUpdateSettingsArgs,
   type CreateWorkspaceErrorCode,
   type RazzmatazzDashboardData,
   type RazzmatazzSettings,
@@ -49,15 +46,14 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react"
 
 export type ManagerBackendMode = "local" | "convex"
 export type ManagerAuthStatus = "loading" | "authenticated" | "unauthenticated"
-export type ManagerSettingsPatch = Partial<
-  Omit<RazzmatazzSettings, "updatedAt">
->
+export type ManagerSettingsPatch = ConvexUpdateSettingsArgs
 
 export type WorkspaceSignInResult =
   { ok: true } | { ok: false; errorKey: string; message?: string }
@@ -202,9 +198,15 @@ const toMappedError = (err: unknown, fallbackKey: string): Error => {
 
 const sanitizeQuestions = (questions: Question[]): Question[] =>
   questions.map((q) => {
+    const trimmedMediaUrl = q.media?.url.trim()
+    const sanitizedMedia =
+      q.media?.type && trimmedMediaUrl
+        ? { type: q.media.type, url: trimmedMediaUrl }
+        : undefined
+
     const base = {
       prompt: q.prompt,
-      ...(q.media ? { media: q.media } : {}),
+      ...(sanitizedMedia ? { media: sanitizedMedia } : {}),
       cooldown: q.cooldown,
       time: q.time,
     }
@@ -321,6 +323,17 @@ const toManagerConfig = (
 const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
   const { socket, isConnected } = useSocket()
   const { config, setConfig, reset } = useManagerStore()
+  const quizOpQueueRef = useRef<Promise<void>>(Promise.resolve())
+
+  const enqueueQuizOp = useCallback(<T,>(op: () => Promise<T>): Promise<T> => {
+    const next = quizOpQueueRef.current.then(op, op)
+    quizOpQueueRef.current = next.then(
+      () => undefined,
+      () => undefined,
+    )
+
+    return next
+  }, [])
 
   useEvent(EVENTS.MANAGER.CONFIG, (data) => {
     setConfig(data)
@@ -360,50 +373,53 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
 
   const getQuiz = useCallback(
     (id: string): Promise<QuizzWithId> =>
-      new Promise((resolve, reject) => {
-        let settled = false
+      enqueueQuizOp(
+        () =>
+          new Promise((resolve, reject) => {
+            let settled = false
 
-        const cleanup = () => {
-          window.clearTimeout(timer)
-          socket.off(EVENTS.QUIZZ.DATA, handleData)
-          socket.off(EVENTS.QUIZZ.ERROR, handleError)
-        }
+            const cleanup = () => {
+              window.clearTimeout(timer)
+              socket.off(EVENTS.QUIZZ.DATA, handleData)
+              socket.off(EVENTS.QUIZZ.ERROR, handleError)
+            }
 
-        const handleData = (data: QuizzWithId) => {
-          if (data.id !== id || settled) {
-            return
-          }
+            const handleData = (data: QuizzWithId) => {
+              if (data.id !== id || settled) {
+                return
+              }
 
-          settled = true
-          cleanup()
-          resolve(data)
-        }
+              settled = true
+              cleanup()
+              resolve(data)
+            }
 
-        const handleError = (message: string) => {
-          if (settled) {
-            return
-          }
+            const handleError = (message: string) => {
+              if (settled) {
+                return
+              }
 
-          settled = true
-          cleanup()
-          reject(new Error(message))
-        }
+              settled = true
+              cleanup()
+              reject(new Error(message))
+            }
 
-        const timer = window.setTimeout(() => {
-          if (settled) {
-            return
-          }
+            const timer = window.setTimeout(() => {
+              if (settled) {
+                return
+              }
 
-          settled = true
-          cleanup()
-          reject(new Error("errors:quizz.notFound"))
-        }, REQUEST_TIMEOUT_MS)
+              settled = true
+              cleanup()
+              reject(new Error("errors:quizz.notFound"))
+            }, REQUEST_TIMEOUT_MS)
 
-        socket.on(EVENTS.QUIZZ.DATA, handleData)
-        socket.on(EVENTS.QUIZZ.ERROR, handleError)
-        socket.emit(EVENTS.QUIZZ.GET, id)
-      }),
-    [socket],
+            socket.on(EVENTS.QUIZZ.DATA, handleData)
+            socket.on(EVENTS.QUIZZ.ERROR, handleError)
+            socket.emit(EVENTS.QUIZZ.GET, id)
+          }),
+      ),
+    [enqueueQuizOp, socket],
   )
 
   const saveQuiz = useCallback(
@@ -412,54 +428,57 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
       questions: Question[]
       folder?: string
     }): Promise<{ id: string }> =>
-      new Promise((resolve, reject) => {
-        let settled = false
+      enqueueQuizOp(
+        () =>
+          new Promise((resolve, reject) => {
+            let settled = false
 
-        const cleanup = () => {
-          window.clearTimeout(timer)
-          socket.off(EVENTS.QUIZZ.SAVE_SUCCESS, handleSuccess)
-          socket.off(EVENTS.QUIZZ.ERROR, handleError)
-        }
+            const cleanup = () => {
+              window.clearTimeout(timer)
+              socket.off(EVENTS.QUIZZ.SAVE_SUCCESS, handleSuccess)
+              socket.off(EVENTS.QUIZZ.ERROR, handleError)
+            }
 
-        const handleSuccess = (res: { id: string }) => {
-          if (settled) {
-            return
-          }
+            const handleSuccess = (res: { id: string }) => {
+              if (settled) {
+                return
+              }
 
-          settled = true
-          cleanup()
-          resolve(res)
-        }
+              settled = true
+              cleanup()
+              resolve(res)
+            }
 
-        const handleError = (message: string) => {
-          if (settled) {
-            return
-          }
+            const handleError = (message: string) => {
+              if (settled) {
+                return
+              }
 
-          settled = true
-          cleanup()
-          reject(new Error(message))
-        }
+              settled = true
+              cleanup()
+              reject(new Error(message))
+            }
 
-        const timer = window.setTimeout(() => {
-          if (settled) {
-            return
-          }
+            const timer = window.setTimeout(() => {
+              if (settled) {
+                return
+              }
 
-          settled = true
-          cleanup()
-          reject(new Error("errors:quizz.failedToSave"))
-        }, REQUEST_TIMEOUT_MS)
+              settled = true
+              cleanup()
+              reject(new Error("errors:quizz.failedToSave"))
+            }, REQUEST_TIMEOUT_MS)
 
-        socket.on(EVENTS.QUIZZ.SAVE_SUCCESS, handleSuccess)
-        socket.on(EVENTS.QUIZZ.ERROR, handleError)
-        socket.emit(EVENTS.QUIZZ.SAVE, {
-          subject: data.subject,
-          questions: sanitizeQuestions(data.questions),
-          folder: data.folder,
-        })
-      }),
-    [socket],
+            socket.on(EVENTS.QUIZZ.SAVE_SUCCESS, handleSuccess)
+            socket.on(EVENTS.QUIZZ.ERROR, handleError)
+            socket.emit(EVENTS.QUIZZ.SAVE, {
+              subject: data.subject,
+              questions: sanitizeQuestions(data.questions),
+              folder: data.folder,
+            })
+          }),
+      ),
+    [enqueueQuizOp, socket],
   )
 
   const updateQuiz = useCallback(
@@ -468,54 +487,57 @@ const LocalSocketManagerProvider = ({ children }: { children: ReactNode }) => {
       subject: string
       questions: Question[]
     }): Promise<{ id: string }> =>
-      new Promise((resolve, reject) => {
-        let settled = false
+      enqueueQuizOp(
+        () =>
+          new Promise((resolve, reject) => {
+            let settled = false
 
-        const cleanup = () => {
-          window.clearTimeout(timer)
-          socket.off(EVENTS.QUIZZ.UPDATE_SUCCESS, handleSuccess)
-          socket.off(EVENTS.QUIZZ.ERROR, handleError)
-        }
+            const cleanup = () => {
+              window.clearTimeout(timer)
+              socket.off(EVENTS.QUIZZ.UPDATE_SUCCESS, handleSuccess)
+              socket.off(EVENTS.QUIZZ.ERROR, handleError)
+            }
 
-        const handleSuccess = (res: { id: string }) => {
-          if (res.id !== data.id || settled) {
-            return
-          }
+            const handleSuccess = (res: { id: string }) => {
+              if (res.id !== data.id || settled) {
+                return
+              }
 
-          settled = true
-          cleanup()
-          resolve(res)
-        }
+              settled = true
+              cleanup()
+              resolve(res)
+            }
 
-        const handleError = (message: string) => {
-          if (settled) {
-            return
-          }
+            const handleError = (message: string) => {
+              if (settled) {
+                return
+              }
 
-          settled = true
-          cleanup()
-          reject(new Error(message))
-        }
+              settled = true
+              cleanup()
+              reject(new Error(message))
+            }
 
-        const timer = window.setTimeout(() => {
-          if (settled) {
-            return
-          }
+            const timer = window.setTimeout(() => {
+              if (settled) {
+                return
+              }
 
-          settled = true
-          cleanup()
-          reject(new Error("errors:quizz.failedToUpdate"))
-        }, REQUEST_TIMEOUT_MS)
+              settled = true
+              cleanup()
+              reject(new Error("errors:quizz.failedToUpdate"))
+            }, REQUEST_TIMEOUT_MS)
 
-        socket.on(EVENTS.QUIZZ.UPDATE_SUCCESS, handleSuccess)
-        socket.on(EVENTS.QUIZZ.ERROR, handleError)
-        socket.emit(EVENTS.QUIZZ.UPDATE, {
-          id: data.id,
-          subject: data.subject,
-          questions: sanitizeQuestions(data.questions),
-        })
-      }),
-    [socket],
+            socket.on(EVENTS.QUIZZ.UPDATE_SUCCESS, handleSuccess)
+            socket.on(EVENTS.QUIZZ.ERROR, handleError)
+            socket.emit(EVENTS.QUIZZ.UPDATE, {
+              id: data.id,
+              subject: data.subject,
+              questions: sanitizeQuestions(data.questions),
+            })
+          }),
+      ),
+    [enqueueQuizOp, socket],
   )
 
   const moveQuizzes = useCallback(

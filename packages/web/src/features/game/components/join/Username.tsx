@@ -10,22 +10,39 @@ import {
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
 
 import { useNavigate } from "@tanstack/react-router"
-import { type KeyboardEvent, useState } from "react"
+import { ArrowLeft } from "lucide-react"
+import { type KeyboardEvent, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
+
+const MAX_USERNAME_LENGTH = 20
 
 const Username = () => {
   const { socket } = useSocket()
-  const { gameId, login, setStatus } = usePlayerStore()
+  const { gameId, login, setStatus, reset } = usePlayerStore()
   const navigate = useNavigate()
   const [username, setUsername] = useState("")
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const submittedUsernameRef = useRef("")
   const { t } = useTranslation()
 
+  const trimmedUsername = username.trim()
+
   const handleLogin = () => {
-    if (!gameId) {
+    if (!gameId || !trimmedUsername || isSubmitting) {
       return
     }
 
-    socket.emit(EVENTS.PLAYER.LOGIN, { gameId, data: { username } })
+    submittedUsernameRef.current = trimmedUsername
+    setIsSubmitting(true)
+    socket.emit(EVENTS.PLAYER.LOGIN, {
+      gameId,
+      data: { username: trimmedUsername },
+    })
+  }
+
+  const handleChangePin = () => {
+    reset()
+    navigate({ to: "/", search: { pin: undefined }, replace: true })
   }
 
   const handleKeyDown = (event: KeyboardEvent) => {
@@ -34,9 +51,18 @@ const Username = () => {
     }
   }
 
+  useEvent(EVENTS.GAME.ERROR_MESSAGE, () => {
+    setIsSubmitting(false)
+  })
+
+  useEvent(EVENTS.GAME.RESET, () => {
+    setIsSubmitting(false)
+  })
+
   useEvent(EVENTS.GAME.SUCCESS_JOIN, (joinedGameId) => {
+    setIsSubmitting(false)
     setStatus(STATUS.WAIT, { text: "game:waitingForPlayers" })
-    login(username.trim())
+    login(submittedUsernameRef.current || username.trim())
 
     navigate({ to: "/party/$gameId", params: { gameId: joinedGameId } })
   })
@@ -45,14 +71,28 @@ const Username = () => {
     <Card>
       <Input
         className="text-center"
+        value={username}
+        maxLength={MAX_USERNAME_LENGTH}
         onChange={(e) => setUsername(e.target.value)}
         onKeyDown={handleKeyDown}
         placeholder={t("game:usernamePlaceholder")}
         autoFocus
       />
-      <Button className="mt-4" onClick={handleLogin}>
+      <Button
+        className="mt-4"
+        disabled={!trimmedUsername || isSubmitting}
+        onClick={handleLogin}
+      >
         {t("common:submit")}
       </Button>
+      <button
+        type="button"
+        onClick={handleChangePin}
+        className="mt-3 inline-flex cursor-pointer items-center justify-center gap-1.5 text-sm font-semibold text-gray-500 transition-colors hover:text-gray-800"
+      >
+        <ArrowLeft className="size-4" />
+        <span>{t("game:changePin", "Change PIN")}</span>
+      </button>
     </Card>
   )
 }

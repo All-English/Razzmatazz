@@ -1,5 +1,5 @@
 import type { MinigameEventHandler } from "@razzia/minigames/sdk/client-types"
-import { useCallback, useRef } from "react"
+import { useState } from "react"
 
 type EventSubscribe = (
   _event: string,
@@ -17,7 +17,7 @@ const notifyEventSet = (
     return
   }
 
-  for (const handler of handlers) {
+  for (const handler of [...handlers]) {
     handler(payload)
   }
 }
@@ -51,95 +51,132 @@ const addListener = (
   }
 }
 
-export const useMinigameEventBus = () => {
-  const generalListenersRef = useRef<Map<string, Set<MinigameEventHandler>>>(
-    new Map(),
-  )
-  const playerListenersRef = useRef<
-    Map<string, Map<string, Set<MinigameEventHandler>>>
-  >(new Map())
-  const playerCacheRef = useRef<Map<string, Map<string, unknown>>>(new Map())
-  const playerSubscribersRef = useRef<Map<string, EventSubscribe>>(new Map())
+export const createMinigameEventBus = () => {
+  const generalListeners = new Map<string, Set<MinigameEventHandler>>()
+  const playerListeners = new Map<
+    string,
+    Map<string, Set<MinigameEventHandler>>
+  >()
+  const broadcastCache = new Map<string, unknown>()
+  const playerCache = new Map<string, Map<string, unknown>>()
+  const playerSubscribers = new Map<string, EventSubscribe>()
 
-  const dispatch = useCallback(
-    (event: string, payload: unknown, targetPlayerId?: string) => {
-      if (targetPlayerId !== undefined) {
-        let cachedEvents = playerCacheRef.current.get(targetPlayerId)
+  const dispatch = (
+    event: string,
+    payload: unknown,
+    targetPlayerId?: string,
+  ) => {
+    if (targetPlayerId !== undefined) {
+      let cachedEvents = playerCache.get(targetPlayerId)
 
-        if (!cachedEvents) {
-          cachedEvents = new Map<string, unknown>()
-          playerCacheRef.current.set(targetPlayerId, cachedEvents)
-        }
-
-        if (payload === null || payload === undefined) {
-          cachedEvents.delete(event)
-        } else {
-          cachedEvents.set(event, payload)
-        }
-
-        notifyEventSet(
-          playerListenersRef.current.get(targetPlayerId),
-          event,
-          payload,
-        )
-
-        return
+      if (!cachedEvents) {
+        cachedEvents = new Map<string, unknown>()
+        playerCache.set(targetPlayerId, cachedEvents)
       }
 
-      notifyEventSet(generalListenersRef.current, event, payload)
-
-      for (const playerMap of playerListenersRef.current.values()) {
-        notifyEventSet(playerMap, event, payload)
+      if (payload === null || payload === undefined) {
+        cachedEvents.delete(event)
+      } else {
+        cachedEvents.set(event, payload)
       }
-    },
-    [],
-  )
 
-  const onEvent = useCallback<EventSubscribe>(
-    (event, handler) => addListener(generalListenersRef.current, event, handler),
-    [],
-  )
+      notifyEventSet(playerListeners.get(targetPlayerId), event, payload)
 
-  const onPlayerEvent = useCallback((playerId: string): EventSubscribe => {
-    const existing = playerSubscribersRef.current.get(playerId)
+      return
+    }
+
+    if (payload === null || payload === undefined) {
+      broadcastCache.delete(event)
+    } else {
+      broadcastCache.set(event, payload)
+    }
+
+    notifyEventSet(generalListeners, event, payload)
+
+    for (const playerMap of playerListeners.values()) {
+      notifyEventSet(playerMap, event, payload)
+    }
+  }
+
+  const onEvent: EventSubscribe = (event, handler) => {
+    const unsub = addListener(generalListeners, event, handler)
+
+    if (broadcastCache.has(event)) {
+      const cachedPayload = broadcastCache.get(event)
+
+      if (cachedPayload !== null && cachedPayload !== undefined) {
+        handler(cachedPayload)
+      }
+    }
+
+    return unsub
+  }
+
+  const onPlayerEvent = (playerId: string): EventSubscribe => {
+    const existing = playerSubscribers.get(playerId)
 
     if (existing) {
       return existing
     }
 
     const subscribe: EventSubscribe = (event, handler) => {
-      let playerMap = playerListenersRef.current.get(playerId)
+      let playerMap = playerListeners.get(playerId)
 
       if (!playerMap) {
         playerMap = new Map<string, Set<MinigameEventHandler>>()
-        playerListenersRef.current.set(playerId, playerMap)
+        playerListeners.set(playerId, playerMap)
       }
 
       const unsub = addListener(playerMap, event, handler)
-      const cachedEvents = playerCacheRef.current.get(playerId)
+      const cachedPlayerEvents = playerCache.get(playerId)
 
-      // Replay cached non-null bot offers so switching bots in Sandbox preserves pending pickers.
-      if (cachedEvents?.has(event)) {
-        const cachedPayload = cachedEvents.get(event)
+      // Replay cached per-bot events (e.g. pending pickers) or latest broadcast state when switching bots or toggling Split View.
+      if (cachedPlayerEvents?.has(event)) {
+        const cachedPayload = cachedPlayerEvents.get(event)
 
         if (cachedPayload !== null && cachedPayload !== undefined) {
           handler(cachedPayload)
+        }
+      } else if (broadcastCache.has(event)) {
+        const cachedBroadcast = broadcastCache.get(event)
+
+        if (cachedBroadcast !== null && cachedBroadcast !== undefined) {
+          handler(cachedBroadcast)
         }
       }
 
       return unsub
     }
 
-    playerSubscribersRef.current.set(playerId, subscribe)
+    playerSubscribers.set(playerId, subscribe)
 
     return subscribe
-  }, [])
+  }
 
-  const clear = useCallback(() => {
-    generalListenersRef.current.clear()
-    playerListenersRef.current.clear()
-    playerCacheRef.current.clear()
-  }, [])
+  const clearCaches = () => {
+    broadcastCache.clear()
+    playerCache.clear()
+  }
 
-  return { dispatch, onEvent, onPlayerEvent, clear }
+  const evictPlayer = (playerId: string) => {
+    playerListeners.delete(playerId)
+    playerCache.delete(playerId)
+    playerSubscribers.delete(playerId)
+  }
+
+  const clear = () => {
+    generalListeners.clear()
+    playerListeners.clear()
+    broadcastCache.clear()
+    playerCache.clear()
+    playerSubscribers.clear()
+  }
+
+  return { dispatch, onEvent, onPlayerEvent, clearCaches, evictPlayer, clear }
+}
+
+export const useMinigameEventBus = () => {
+  const [bus] = useState(createMinigameEventBus)
+
+  return bus
 }

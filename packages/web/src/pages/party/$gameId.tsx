@@ -2,10 +2,14 @@ import { EVENTS } from "@razzia/common/constants"
 import type { MinigamePlayer } from "@razzia/common/types/game"
 import { STATUS } from "@razzia/common/types/game/status"
 import { getClientMinigame } from "@razzia/minigames/client-registry"
-import type { MinigameEventHandler } from "@razzia/minigames/sdk/client-types"
+import Loader from "@razzia/web/components/Loader"
 import GameWrapper from "@razzia/web/features/game/components/GameWrapper"
 import MinigameErrorBoundary from "@razzia/web/features/game/components/states/MinigameErrorBoundary"
-import { useMinigameBridge } from "@razzia/web/features/game/components/states/useMinigameBridge"
+import {
+  clearMinigamePacketBuffer,
+  installMinigamePacketBuffer,
+  useMinigameBridge,
+} from "@razzia/web/features/game/components/states/useMinigameBridge"
 import {
   socketClient,
   useEvent,
@@ -18,79 +22,23 @@ import {
   isKeyOf,
 } from "@razzia/web/features/game/utils/constants"
 import { createFileRoute, useNavigate, useParams } from "@tanstack/react-router"
-import {
-  type RefObject,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-} from "react"
+import { useCallback, useEffect, useMemo } from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 
-interface BufferedMinigamePacket {
-  minigameId: string
-  event: string
-  payload: unknown
-}
-
 const EMPTY_PLAYERS: MinigamePlayer[] = []
-const MAX_BUFFERED_PACKETS = 16
 
 interface PracticePlayerOverlayProps {
   practiceMinigameId: string
-  bufferedPacketsRef: RefObject<BufferedMinigamePacket[]>
-  overlayMountedRef: RefObject<boolean>
 }
 
 const PracticePlayerOverlay = ({
   practiceMinigameId,
-  bufferedPacketsRef,
-  overlayMountedRef,
 }: PracticePlayerOverlayProps) => {
   const { socket, clientId } = useSocket()
   const { gameId, player } = usePlayerStore()
   const plugin = getClientMinigame(practiceMinigameId)
   const { onEvent, timeLeft } = useMinigameBridge(practiceMinigameId)
-
-  useEffect(() => {
-    overlayMountedRef.current = true
-
-    return () => {
-      overlayMountedRef.current = false
-    }
-  }, [overlayMountedRef])
-
-  const onEventWithReplay = useCallback(
-    (event: string, handler: MinigameEventHandler) => {
-      const unsubscribe = onEvent(event, handler)
-      const pending = bufferedPacketsRef.current
-      const remaining: BufferedMinigamePacket[] = []
-      const matched: BufferedMinigamePacket[] = []
-
-      for (const packet of pending) {
-        if (
-          packet.minigameId === practiceMinigameId &&
-          packet.event === event
-        ) {
-          matched.push(packet)
-        } else {
-          remaining.push(packet)
-        }
-      }
-
-      if (matched.length > 0) {
-        bufferedPacketsRef.current = remaining
-
-        for (const packet of matched) {
-          handler(packet.payload)
-        }
-      }
-
-      return unsubscribe
-    },
-    [bufferedPacketsRef, onEvent, practiceMinigameId],
-  )
 
   const sendAction = useCallback(
     (type: string, payload?: unknown) => {
@@ -139,7 +87,7 @@ const PracticePlayerOverlay = ({
         roundNumber={player?.practiceRound ?? 1}
         timeLeft={timeLeft}
         sendAction={sendAction}
-        onEvent={onEventWithReplay}
+        onEvent={onEvent}
       />
     </MinigameErrorBoundary>
   )
@@ -163,28 +111,17 @@ const PlayerGamePage = () => {
   } = usePlayerStore()
   const { setQuestionStates } = useQuestionStore()
   const { t } = useTranslation()
-  const bufferedPacketsRef = useRef<BufferedMinigamePacket[]>([])
-  const overlayMountedRef = useRef(false)
+
+  useEffect(() => {
+    installMinigamePacketBuffer(socket)
+  }, [socket])
 
   useEffect(() => {
     if (isConnected && gameIdParam) {
+      clearMinigamePacketBuffer()
       socket.emit(EVENTS.PLAYER.RECONNECT, { gameId: gameIdParam })
     }
   }, [isConnected, gameIdParam, socket])
-
-  useEvent(EVENTS.MINIGAME.EVENT, (packet) => {
-    if (overlayMountedRef.current) {
-      return
-    }
-
-    const next = [...bufferedPacketsRef.current, packet]
-
-    if (next.length > MAX_BUFFERED_PACKETS) {
-      next.shift()
-    }
-
-    bufferedPacketsRef.current = next
-  })
 
   useEvent(
     EVENTS.PLAYER.SUCCESS_RECONNECT,
@@ -235,8 +172,13 @@ const PlayerGamePage = () => {
       name === STATUS.SHOW_START ||
       name === STATUS.SHOW_ROOM
     ) {
-      bufferedPacketsRef.current = []
+      clearMinigamePacketBuffer()
       setPracticeMinigameId(null)
+    } else if (
+      name === STATUS.MINIGAME_INTRO ||
+      name === STATUS.MINIGAME_SUMMARY
+    ) {
+      clearMinigamePacketBuffer()
     }
 
     // New game starting — reset practice stats from previous session
@@ -246,7 +188,7 @@ const PlayerGamePage = () => {
   })
 
   useEvent(EVENTS.GAME.RESET, (message) => {
-    bufferedPacketsRef.current = []
+    clearMinigamePacketBuffer()
     localStorage.removeItem("game_pin")
     navigate({ to: "/" })
     reset()
@@ -264,7 +206,16 @@ const PlayerGamePage = () => {
       : null
 
   if (!status) {
-    return null
+    return (
+      <GameWrapper statusName={undefined}>
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4">
+          <Loader className="h-24" />
+          <p className="text-2xl font-bold text-white drop-shadow-md">
+            {isConnected ? t("common:reconnecting") : t("common:connecting")}
+          </p>
+        </div>
+      </GameWrapper>
+    )
   }
 
   return (
@@ -273,11 +224,7 @@ const PlayerGamePage = () => {
         {CurrentComponent && <CurrentComponent data={status.data as never} />}
       </GameWrapper>
       {practiceMinigameId && (
-        <PracticePlayerOverlay
-          practiceMinigameId={practiceMinigameId}
-          bufferedPacketsRef={bufferedPacketsRef}
-          overlayMountedRef={overlayMountedRef}
-        />
+        <PracticePlayerOverlay practiceMinigameId={practiceMinigameId} />
       )}
     </>
   )
@@ -286,6 +233,9 @@ const PlayerGamePage = () => {
 export const Route = createFileRoute("/party/$gameId")({
   component: PlayerGamePage,
   onLeave: ({ params: { gameId } }) => {
+    clearMinigamePacketBuffer()
     socketClient.emit(EVENTS.PLAYER.LEAVE, { gameId })
+    usePlayerStore.getState().reset()
+    useQuestionStore.getState().setQuestionStates(null)
   },
 })

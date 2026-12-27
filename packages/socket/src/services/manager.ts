@@ -9,30 +9,51 @@ import {
 } from "@razzia/socket/services/config"
 import type { ConvexManagerCreds } from "@razzia/socket/services/convex"
 import Registry from "@razzia/socket/services/registry"
+import { extractValidClientId } from "@razzia/socket/utils/game"
 
 export type ManagerSession =
   { mode: "local" } | { mode: "convex"; creds: ConvexManagerCreds }
 
-const getClientId = (socket: SocketContext["socket"]) =>
-  socket.handshake.auth.clientId as string
+const getClientId = (socket: SocketContext["socket"]): string | null =>
+  extractValidClientId(socket.handshake.auth)
 
 class Manager {
   private sessions = new Map<string, ManagerSession>()
 
   isLogged(socket: Socket): boolean {
-    return this.sessions.has(getClientId(socket))
+    const clientId = getClientId(socket)
+
+    return clientId !== null && this.sessions.has(clientId)
   }
 
   login(socket: Socket, session: ManagerSession = { mode: "local" }): void {
-    this.sessions.set(getClientId(socket), session)
+    const clientId = getClientId(socket)
+
+    if (!clientId) {
+      return
+    }
+
+    this.sessions.set(clientId, session)
   }
 
   logout(socket: Socket): void {
-    this.sessions.delete(getClientId(socket))
+    const clientId = getClientId(socket)
+
+    if (!clientId) {
+      return
+    }
+
+    this.sessions.delete(clientId)
   }
 
   getSession(socket: Socket): ManagerSession | undefined {
-    return this.sessions.get(getClientId(socket))
+    const clientId = getClientId(socket)
+
+    if (!clientId) {
+      return undefined
+    }
+
+    return this.sessions.get(clientId)
   }
 
   // oxlint-disable-next-line class-methods-use-this
@@ -88,7 +109,7 @@ export const emitConfig = (socket: SocketContext["socket"]) => {
     results: getResultsMeta(),
     folders: getFolders(),
     trash: getTrashMeta(),
-    activeGameId: manager.getActiveGameId(clientId),
+    activeGameId: clientId ? manager.getActiveGameId(clientId) : undefined,
   })
 }
 
@@ -96,7 +117,7 @@ export const emitActiveGame = (socket: SocketContext["socket"]) => {
   const clientId = getClientId(socket)
 
   socket.emit(EVENTS.MANAGER.ACTIVE_GAME, {
-    activeGameId: manager.getActiveGameId(clientId) ?? null,
+    activeGameId: clientId ? (manager.getActiveGameId(clientId) ?? null) : null,
   })
 }
 

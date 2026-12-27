@@ -10,7 +10,6 @@ import { useQuestionStore } from "@razzia/web/features/game/stores/question"
 import { useNavigate } from "@tanstack/react-router"
 import { X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 
 const Reconnect = () => {
@@ -55,10 +54,6 @@ const Reconnect = () => {
     localStorage.removeItem("game_pin")
     setSavedPin(null)
   }
-
-  useEvent(EVENTS.GAME.RESET, (message) => {
-    toast.error(t(message))
-  })
 
   useEvent(
     EVENTS.PLAYER.SUCCESS_RECONNECT,

@@ -14,6 +14,7 @@
     "noPlayersConnected": "Keine Spieler verbunden",
     "notFound": "Spiel nicht gefunden",
     "playerAlreadyConnected": "Spieler bereits verbunden",
+    "roomLocked": "Dieser Raum ist gesperrt. Neue Spieler können derzeit nicht beitreten.",
     "usernameTaken": "Benutzername ist bereits vergeben",
     "invalidRange": "Ungültiger Fragenbereich konfiguriert"
   },

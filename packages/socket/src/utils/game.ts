@@ -49,10 +49,12 @@ export const normalizeFilename = (subject: string) => {
     .replace(/\s+/gu, "-")
     .replace(/[^a-z0-9-]/gu, "")
     .slice(0, 10)
+    .replace(/^-+/gu, "")
 
+  const prefix = slug.length > 0 ? slug : "quiz"
   const shortId = nanoid(8)
 
-  return `${slug}-${shortId}`
+  return `${prefix}-${shortId}`
 }
 
 const MAX_POINTS = 1000
@@ -68,13 +70,52 @@ export const orderToPoint = (index: number, totalPlayers: number): number => {
 }
 
 export const timeToPoint = (startTime: number, seconds: number): number => {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    return 0
+  }
+
   let points = MAX_POINTS
 
   const actualTime = Date.now()
-  const timePassedSeconds = (actualTime - startTime) / 1000
+  const timePassedSeconds = Math.max(0, (actualTime - startTime) / 1000)
 
   points -= (MAX_POINTS / seconds) * timePassedSeconds
-  points = Math.max(0, points)
+  points = Math.min(MAX_POINTS, Math.max(0, points))
 
   return points
+}
+
+export const extractValidClientId = (auth: unknown): string | null => {
+  if (!auth || typeof auth !== "object" || !("clientId" in auth)) {
+    return null
+  }
+
+  const rawClientId = (auth as { clientId?: unknown }).clientId
+
+  if (typeof rawClientId !== "string") {
+    return null
+  }
+
+  const trimmed = rawClientId.trim()
+
+  return trimmed.length > 0 ? trimmed : null
+}
+
+export const validateSocketClientId = (
+  socket: { handshake: { auth?: Record<string, unknown> } },
+  next: (_err?: Error) => void,
+): void => {
+  const clientId = extractValidClientId(socket.handshake.auth)
+
+  if (!clientId) {
+    next(new Error("Invalid clientId"))
+
+    return
+  }
+
+  if (socket.handshake.auth) {
+    socket.handshake.auth.clientId = clientId
+  }
+
+  next()
 }

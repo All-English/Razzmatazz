@@ -5,7 +5,10 @@ import {
   SCORING_MODES,
 } from "@razzia/common/constants"
 import type { QuestionType, ScoringMode } from "@razzia/common/types/game"
-import { getQuestionType, isMultiQuestion } from "@razzia/common/utils/questions"
+import {
+  getQuestionType,
+  isMultiQuestion,
+} from "@razzia/common/utils/questions"
 import ConfigField from "@razzia/web/features/quizz/components/QuestionEditor/QuestionEditorConfig/ConfigField"
 import ConfigNumberInput from "@razzia/web/features/quizz/components/QuestionEditor/QuestionEditorConfig/ConfigNumberInput"
 import ConfigSection from "@razzia/web/features/quizz/components/QuestionEditor/QuestionEditorConfig/ConfigSection"
@@ -13,14 +16,18 @@ import { useQuizzEditor } from "@razzia/web/features/quizz/contexts/quizz-editor
 import clsx from "clsx"
 import {
   AlignLeft,
+  CheckCheck,
   CheckSquare,
   CircleDot,
   Clock,
   Timer,
 } from "lucide-react"
+import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 
 const DEFAULT_TIME = 20
+const MAX_COOLDOWN = 60
+const MAX_ANSWER_TIME = 600
 
 const QUESTION_TYPE_OPTIONS: Array<{
   value: QuestionType
@@ -68,9 +75,11 @@ const SCORING_MODE_OPTIONS: Array<{
 
 const QuestionEditorConfig = () => {
   const {
+    questions,
     currentQuestion,
     currentIndex,
     updateQuestion,
+    applyTimingsToAll,
     changeQuestionType,
   } = useQuizzEditor()
   const { t } = useTranslation()
@@ -89,6 +98,15 @@ const QuestionEditorConfig = () => {
     updateQuestion(currentIndex, {
       time: checked ? DEFAULT_TIME : NO_TIME_LIMIT,
     })
+  }
+
+  const handleApplyTimingsToAll = () => {
+    applyTimingsToAll(currentQuestion.cooldown, currentQuestion.time)
+    toast.success(
+      t("quizz:question.config.appliedTimingsToAll", {
+        count: questions.length,
+      }),
+    )
   }
 
   const handleChangeScoringMode = (scoringMode: ScoringMode) => {
@@ -167,8 +185,10 @@ const QuestionEditorConfig = () => {
             label={t("quizz:question.config.questionDisplay")}
           />
           <ConfigNumberInput
+            key={`${currentQuestion.id}-cooldown`}
             value={currentQuestion.cooldown}
             min={3}
+            max={MAX_COOLDOWN}
             onChange={handleUpdateQuestion("cooldown")}
           />
           <ConfigField.Description>
@@ -180,7 +200,7 @@ const QuestionEditorConfig = () => {
           <ConfigField.Label
             icon={<Timer className="size-4" />}
             label={t("quizz:question.config.answerTime")}
-            unit={isTimeLimitEnabled ? "sec" : undefined}
+            unit={isTimeLimitEnabled ? "sec" : ""}
             action={
               <Switch.Root
                 checked={isTimeLimitEnabled}
@@ -193,8 +213,10 @@ const QuestionEditorConfig = () => {
           />
           {isTimeLimitEnabled && (
             <ConfigNumberInput
+              key={`${currentQuestion.id}-time`}
               value={currentQuestion.time}
               min={5}
+              max={MAX_ANSWER_TIME}
               onChange={handleUpdateQuestion("time")}
             />
           )}
@@ -204,6 +226,16 @@ const QuestionEditorConfig = () => {
               : t("quizz:question.config.noTimeLimitHint")}
           </ConfigField.Description>
         </ConfigField>
+
+        <button
+          type="button"
+          onClick={handleApplyTimingsToAll}
+          disabled={questions.length <= 1}
+          className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-semibold text-gray-700 transition-colors hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <CheckCheck className="size-3.5 shrink-0" />
+          <span>{t("quizz:question.config.applyToAll")}</span>
+        </button>
       </ConfigSection>
     </aside>
   )

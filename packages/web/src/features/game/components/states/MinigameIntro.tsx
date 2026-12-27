@@ -1,4 +1,5 @@
 import type { CommonStatusDataMap } from "@razzia/common/types/game/status"
+import { preloadClientMinigame } from "@razzia/minigames/client-registry"
 import { motion } from "motion/react"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
@@ -15,6 +16,10 @@ const MinigameIntro = ({
   const introKey = `${minigameId}-${roundNumber}-${countdownSec}`
   const initialSec = Math.max(0, countdownSec)
   const [tick, setTick] = useState({ key: introKey, value: initialSec })
+
+  useEffect(() => {
+    void preloadClientMinigame(minigameId)
+  }, [minigameId])
 
   useEffect(() => {
     if (initialSec <= 0) {

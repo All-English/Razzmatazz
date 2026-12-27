@@ -14,6 +14,7 @@
     "noPlayersConnected": "接続中のプレイヤーがいません",
     "notFound": "ゲームが見つかりません",
     "playerAlreadyConnected": "プレイヤーはすでに接続されています",
+    "roomLocked": "このルームはロックされています。現在、新しいプレイヤーは参加できません。",
     "usernameTaken": "ユーザー名はすでに使用されています",
     "invalidRange": "無効な問題の範囲が選択されました"
   },
