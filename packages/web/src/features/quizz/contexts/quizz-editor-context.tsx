@@ -1,4 +1,8 @@
-import { QUESTION_TYPES, SCORING_MODES } from "@razzia/common/constants"
+import {
+  MIN_ANSWERS,
+  QUESTION_TYPES,
+  SCORING_MODES,
+} from "@razzia/common/constants"
 import type {
   BaseQuestion,
   MultiChoiceQuestion,
@@ -10,13 +14,30 @@ import type {
 } from "@razzia/common/types/game"
 import {
   getQuestionType,
+  isChoiceQuestion,
   isSentenceQuestion,
   isSingleQuestion,
 } from "@razzia/common/utils/questions"
 import {
+  dismissEditorUndoToast,
+  showEditorUndoToast,
+} from "@razzia/web/features/quizz/components/EditorUndoToast"
+import {
   deriveCorrectChunks,
   isValidChunksOrder,
 } from "@razzia/web/features/quizz/utils/chunks"
+import {
+  applyEditorUndo,
+  hasChoiceRemovalLostContent,
+  hasChunkRemovalLostContent,
+  hasMediaRemovalLostContent,
+  hasQuestionLostContent,
+  hasTypeSwitchLostContent,
+  shouldInvalidateUndoOnQuestionRemove,
+  shouldInvalidateUndoOnQuestionUpdate,
+  shouldInvalidateUndoOnTypeChange,
+  type EditorUndoEntry,
+} from "@razzia/web/features/quizz/utils/editor-undo"
 import {
   cloneQuestionDrafts,
   switchQuestionType,
@@ -32,6 +53,7 @@ import {
   useState,
   type PropsWithChildren,
 } from "react"
+import { useTranslation } from "react-i18next"
 import { v7 as uuid } from "uuid"
 
 export type QuestionWithId = Question & {
@@ -65,6 +87,9 @@ interface QuizzEditorContextType {
   removeQuestion: (_index: number) => void
   reorderQuestions: (_from: number, _to: number) => void
   updateQuestion: (_index: number, _updates: QuestionPatch) => void
+  removeChunk: (_questionIndex: number, _chunkIndex: number) => void
+  removeChoice: (_questionIndex: number, _choiceIndex: number) => void
+  removeMedia: (_questionIndex: number) => void
   applyTimingsToAll: (_cooldown: number, _time: number) => void
   setQuestions: (_questions: QuestionWithId[]) => void
   validationErrors: Record<number, string>
@@ -133,6 +158,25 @@ const remapErrorsOnRemove = (
       next[idx] = message
     } else if (idx > removedIndex) {
       next[idx - 1] = message
+    }
+  }
+
+  return next
+}
+
+const remapErrorsOnInsert = (
+  errors: Record<number, string>,
+  insertedIndex: number,
+): Record<number, string> => {
+  const next: Record<number, string> = {}
+
+  for (const [key, message] of Object.entries(errors)) {
+    const idx = Number(key)
+
+    if (idx < insertedIndex) {
+      next[idx] = message
+    } else {
+      next[idx + 1] = message
     }
   }
 
@@ -284,7 +328,9 @@ export const QuizzEditorProvider = ({
   const [rawCurrentIndex, setRawCurrentIndex] = useState(0)
   const currentIndex = clampIndex(rawCurrentIndex, questions)
   const currentQuestion = questions[currentIndex]
-  const [hasSaved, setHasSaved] = useState(false)
+  const { t } = useTranslation()
+  const tRef = useRef(t)
+  const [hasSaved, setHasSavedState] = useState(false)
   const [validationErrors, setValidationErrors] = useState<
     Record<number, string>
   >({})
@@ -292,6 +338,12 @@ export const QuizzEditorProvider = ({
   const typeDraftsRef = useRef<Map<string, QuestionTypeDrafts>>(new Map())
   const saveHandlerRef = useRef<(() => void) | null>(null)
   const questionsRef = useRef(questions)
+  const pendingUndoRef = useRef<EditorUndoEntry | null>(null)
+  const undoSeqRef = useRef(0)
+
+  useEffect(() => {
+    tRef.current = t
+  }, [t])
 
   useEffect(() => {
     questionsRef.current = questions
@@ -364,22 +416,138 @@ export const QuizzEditorProvider = ({
     })
   }, [])
 
-  const setQuestions = useCallback((nextQuestions: QuestionWithId[]) => {
-    const validIds = new Set(nextQuestions.map((q) => q.id))
-
-    for (const key of typeDraftsRef.current.keys()) {
-      if (!validIds.has(key)) {
-        typeDraftsRef.current.delete(key)
-      }
-    }
-
-    questionsRef.current = nextQuestions
-    setQuestionsState(nextQuestions)
-    setRawCurrentIndex((prev) =>
-      prev >= nextQuestions.length ? 0 : Math.max(0, prev),
-    )
-    setValidationErrors({})
+  const dismissUndo = useCallback(() => {
+    pendingUndoRef.current = null
+    dismissEditorUndoToast()
   }, [])
+
+  useEffect(() => () => dismissUndo(), [dismissUndo])
+
+  const setHasSaved = useCallback(
+    (val: boolean) => {
+      if (val) {
+        dismissUndo()
+      }
+
+      setHasSavedState(val)
+    },
+    [dismissUndo],
+  )
+
+  const applyUndo = useCallback(
+    (entryId: number) => {
+      const entry = pendingUndoRef.current
+
+      if (!entry || entry.id !== entryId) {
+        return
+      }
+
+      pendingUndoRef.current = null
+      dismissEditorUndoToast()
+
+      const result = applyEditorUndo(questionsRef.current, entry)
+
+      if (!result.applied) {
+        return
+      }
+
+      questionsRef.current = result.questions
+      setQuestionsState(result.questions)
+
+      if (result.restoredDrafts) {
+        if (result.restoredDrafts.drafts) {
+          typeDraftsRef.current.set(
+            result.restoredDrafts.questionId,
+            result.restoredDrafts.drafts,
+          )
+        } else {
+          typeDraftsRef.current.delete(result.restoredDrafts.questionId)
+        }
+      }
+
+      if (result.insertedAtIndex !== undefined) {
+        const insertedAt = result.insertedAtIndex
+        setValidationErrors((prev) => remapErrorsOnInsert(prev, insertedAt))
+      } else if (result.focusIndex !== undefined) {
+        clearValidationError(result.focusIndex)
+      }
+
+      if (result.focusIndex !== undefined) {
+        focusQuestion(result.focusIndex)
+      }
+    },
+    [clearValidationError, focusQuestion],
+  )
+
+  type UndoEntryInput =
+    | {
+        reason: "questionDeleted"
+        question: QuestionWithId
+        index: number
+        drafts?: QuestionTypeDrafts
+      }
+    | {
+        reason: "typeChanged"
+        questionId: string
+        previousQuestion: QuestionWithId
+        previousDrafts?: QuestionTypeDrafts
+      }
+    | {
+        reason: "chunkRemoved"
+        questionId: string
+        chunk: string
+        index: number
+      }
+    | {
+        reason: "choiceRemoved"
+        questionId: string
+        answer: string
+        index: number
+        wasSolution: boolean
+      }
+    | {
+        reason: "mediaRemoved"
+        questionId: string
+        media: NonNullable<Question["media"]>
+      }
+
+  const offerUndo = useCallback(
+    (input: UndoEntryInput) => {
+      undoSeqRef.current += 1
+      const id = undoSeqRef.current
+      const entry: EditorUndoEntry = { ...input, id }
+      pendingUndoRef.current = entry
+
+      showEditorUndoToast({
+        label: tRef.current(`quizz:undo.${entry.reason}`),
+        undoLabel: tRef.current("common:undo"),
+        onUndo: () => applyUndo(id),
+      })
+    },
+    [applyUndo],
+  )
+
+  const setQuestions = useCallback(
+    (nextQuestions: QuestionWithId[]) => {
+      dismissUndo()
+
+      const validIds = new Set(nextQuestions.map((q) => q.id))
+
+      for (const key of typeDraftsRef.current.keys()) {
+        if (!validIds.has(key)) {
+          typeDraftsRef.current.delete(key)
+        }
+      }
+
+      questionsRef.current = nextQuestions
+      setQuestionsState(nextQuestions)
+      setRawCurrentIndex((prev) =>
+        prev >= nextQuestions.length ? 0 : Math.max(0, prev),
+      )
+      setValidationErrors({})
+    },
+    [dismissUndo],
+  )
 
   const addQuestion = useCallback(
     (type?: QuestionType) => {
@@ -391,7 +559,7 @@ export const QuizzEditorProvider = ({
       const created = createDefaultQuestion(nextType)
 
       questionsRef.current = [...currentList, created]
-      setQuestionsState((prev) => [...prev, created])
+      setQuestionsState(questionsRef.current)
       setRawCurrentIndex(nextIndex)
       setScrollRequest((prev) => ({
         index: nextIndex,
@@ -403,11 +571,17 @@ export const QuizzEditorProvider = ({
 
   const changeQuestionType = useCallback(
     (index: number, nextType: QuestionType) => {
-      const target = questionsRef.current.at(index)
+      const currentList = questionsRef.current
+      const target = currentList.at(index)
 
-      if (!target) {
+      if (!target || getQuestionType(target) === nextType) {
         return
       }
+
+      const previousQuestion = structuredClone(target)
+      const previousDrafts = cloneQuestionDrafts(
+        typeDraftsRef.current.get(target.id),
+      )
 
       const { question, drafts } = switchQuestionType(
         target,
@@ -416,16 +590,33 @@ export const QuizzEditorProvider = ({
       )
 
       typeDraftsRef.current.set(target.id, drafts)
-      setQuestionsState((prev) =>
-        prev.map((q, i) => (i === index ? question : q)),
+      const nextQuestions = currentList.map((q, i) =>
+        i === index ? question : q,
       )
+      questionsRef.current = nextQuestions
+      setQuestionsState(nextQuestions)
       clearValidationError(index)
+
+      if (hasTypeSwitchLostContent(previousQuestion, nextType)) {
+        offerUndo({
+          reason: "typeChanged",
+          questionId: target.id,
+          previousQuestion,
+          previousDrafts,
+        })
+      } else if (
+        pendingUndoRef.current &&
+        shouldInvalidateUndoOnTypeChange(pendingUndoRef.current, target.id)
+      ) {
+        dismissUndo()
+      }
     },
-    [clearValidationError],
+    [clearValidationError, dismissUndo, offerUndo],
   )
 
   const duplicateQuestion = useCallback((index: number) => {
-    const source = questionsRef.current.at(index)
+    const currentList = questionsRef.current
+    const source = currentList.at(index)
 
     if (!source) {
       return
@@ -445,12 +636,10 @@ export const QuizzEditorProvider = ({
       id: newId,
     }
 
-    setQuestionsState((prev) => {
-      const next = [...prev]
-      next.splice(index + 1, 0, copy)
-
-      return next
-    })
+    const nextQuestions = [...currentList]
+    nextQuestions.splice(index + 1, 0, copy)
+    questionsRef.current = nextQuestions
+    setQuestionsState(nextQuestions)
     setValidationErrors((prev) => remapErrorsOnDuplicate(prev, index))
     setRawCurrentIndex(index + 1)
     setScrollRequest((prev) => ({
@@ -459,95 +648,297 @@ export const QuizzEditorProvider = ({
     }))
   }, [])
 
-  const removeQuestion = useCallback((index: number) => {
-    const currentList = questionsRef.current
-    const removed = currentList.at(index)
+  const removeQuestion = useCallback(
+    (index: number) => {
+      const currentList = questionsRef.current
+      const removed = currentList.at(index)
 
-    if (removed) {
+      if (currentList.length <= 1 || !removed) {
+        return
+      }
+
+      const removedClone = structuredClone(removed)
+      const removedDrafts = cloneQuestionDrafts(
+        typeDraftsRef.current.get(removed.id),
+      )
+
       typeDraftsRef.current.delete(removed.id)
-    }
 
-    const nextLength = Math.max(0, currentList.length - 1)
+      const nextQuestions = currentList.filter((_, i) => i !== index)
+      const nextLength = nextQuestions.length
 
-    setQuestionsState((prev) => prev.filter((_, i) => i !== index))
-    setValidationErrors((prev) => remapErrorsOnRemove(prev, index))
-    setRawCurrentIndex((current) => {
-      if (current < index) {
-        return current
+      questionsRef.current = nextQuestions
+      setQuestionsState(nextQuestions)
+      setValidationErrors((prev) => remapErrorsOnRemove(prev, index))
+      setRawCurrentIndex((current) => {
+        if (current < index) {
+          return current
+        }
+
+        if (current > index) {
+          return current - 1
+        }
+
+        return Math.max(0, Math.min(current, nextLength - 1))
+      })
+
+      if (hasQuestionLostContent(removedClone)) {
+        offerUndo({
+          reason: "questionDeleted",
+          question: removedClone,
+          index,
+          drafts: removedDrafts,
+        })
+      } else if (
+        pendingUndoRef.current &&
+        shouldInvalidateUndoOnQuestionRemove(pendingUndoRef.current, removed.id)
+      ) {
+        dismissUndo()
       }
-
-      if (current > index) {
-        return current - 1
-      }
-
-      return Math.max(0, Math.min(current, nextLength - 1))
-    })
-  }, [])
+    },
+    [dismissUndo, offerUndo],
+  )
 
   const reorderQuestions = useCallback((from: number, to: number) => {
     if (from === to) {
       return
     }
 
-    setQuestionsState((prev) => {
-      if (from < 0 || from >= prev.length || to < 0 || to >= prev.length) {
-        return prev
-      }
+    const currentList = questionsRef.current
 
-      const next = [...prev]
-      const [moved] = next.splice(from, 1)
-      next.splice(to, 0, moved)
+    if (
+      from < 0 ||
+      from >= currentList.length ||
+      to < 0 ||
+      to >= currentList.length
+    ) {
+      return
+    }
 
-      return next
-    })
+    const nextQuestions = [...currentList]
+    const [moved] = nextQuestions.splice(from, 1)
+    nextQuestions.splice(to, 0, moved)
+
+    questionsRef.current = nextQuestions
+    setQuestionsState(nextQuestions)
     setValidationErrors((prev) => remapErrorsOnReorder(prev, from, to))
     setRawCurrentIndex(to)
   }, [])
 
   const updateQuestion = useCallback(
     (index: number, updates: QuestionPatch) => {
-      setQuestionsState((prev) =>
-        prev.map((q, i) => {
-          if (i !== index) {
-            return q
-          }
+      const currentList = questionsRef.current
+      const prevTarget = currentList.at(index)
 
-          const next = {
-            ...q,
-            ...updates,
-            type: getQuestionType(q),
-          } as QuestionWithId
+      if (!prevTarget) {
+        return
+      }
 
-          // If the sentence or scrambled chunks changed on a sentence question, re-derive the correct order
-          if (
-            isSentenceQuestion(next) &&
-            (("correctSentence" in updates &&
-              updates.correctSentence !== undefined) ||
-              ("scrambledChunks" in updates &&
-                updates.scrambledChunks !== undefined))
-          ) {
-            next.correctChunks = deriveCorrectChunks(
-              next.correctSentence,
-              next.scrambledChunks,
-            )
-          }
+      if (
+        pendingUndoRef.current &&
+        shouldInvalidateUndoOnQuestionUpdate(
+          pendingUndoRef.current,
+          prevTarget,
+          updates as Record<string, unknown>,
+        )
+      ) {
+        dismissUndo()
+      }
 
-          return next
-        }),
-      )
+      const nextQuestions = currentList.map((q, i) => {
+        if (i !== index) {
+          return q
+        }
+
+        const next = {
+          ...q,
+          ...updates,
+          type: getQuestionType(q),
+        } as QuestionWithId
+
+        // If the sentence or scrambled chunks changed on a sentence question, re-derive the correct order
+        if (
+          isSentenceQuestion(next) &&
+          (("correctSentence" in updates &&
+            updates.correctSentence !== undefined) ||
+            ("scrambledChunks" in updates &&
+              updates.scrambledChunks !== undefined))
+        ) {
+          next.correctChunks = deriveCorrectChunks(
+            next.correctSentence,
+            next.scrambledChunks,
+          )
+        }
+
+        return next
+      })
+
+      questionsRef.current = nextQuestions
+      setQuestionsState(nextQuestions)
       clearValidationError(index)
     },
-    [clearValidationError],
+    [clearValidationError, dismissUndo],
+  )
+
+  const removeChunk = useCallback(
+    (questionIndex: number, chunkIndex: number) => {
+      const currentList = questionsRef.current
+      const target = currentList.at(questionIndex)
+
+      if (
+        !target ||
+        !isSentenceQuestion(target) ||
+        target.scrambledChunks.length <= 2 ||
+        chunkIndex < 0 ||
+        chunkIndex >= target.scrambledChunks.length
+      ) {
+        return
+      }
+
+      const removedChunk = target.scrambledChunks[chunkIndex]
+      const nextChunks = target.scrambledChunks.filter(
+        (_, i) => i !== chunkIndex,
+      )
+      const nextCorrectChunks = deriveCorrectChunks(
+        target.correctSentence,
+        nextChunks,
+      )
+      const nextQuestions = currentList.map((q, i) =>
+        i === questionIndex
+          ? {
+              ...target,
+              scrambledChunks: nextChunks,
+              correctChunks: nextCorrectChunks,
+            }
+          : q,
+      )
+
+      questionsRef.current = nextQuestions
+      setQuestionsState(nextQuestions)
+      clearValidationError(questionIndex)
+
+      if (hasChunkRemovalLostContent(removedChunk)) {
+        offerUndo({
+          reason: "chunkRemoved",
+          questionId: target.id,
+          chunk: removedChunk,
+          index: chunkIndex,
+        })
+      } else if (
+        pendingUndoRef.current &&
+        shouldInvalidateUndoOnQuestionUpdate(pendingUndoRef.current, target, {
+          scrambledChunks: nextChunks,
+        })
+      ) {
+        dismissUndo()
+      }
+    },
+    [clearValidationError, dismissUndo, offerUndo],
+  )
+
+  const removeChoice = useCallback(
+    (questionIndex: number, choiceIndex: number) => {
+      const currentList = questionsRef.current
+      const target = currentList.at(questionIndex)
+
+      if (
+        !target ||
+        !isChoiceQuestion(target) ||
+        target.answers.length <= MIN_ANSWERS ||
+        choiceIndex < 0 ||
+        choiceIndex >= target.answers.length
+      ) {
+        return
+      }
+
+      const removedAnswer = target.answers[choiceIndex]
+      const wasSolution = target.solutions.includes(choiceIndex)
+      const nextAnswers = target.answers.filter((_, i) => i !== choiceIndex)
+      const remappedSolutions = target.solutions
+        .filter((sol) => sol !== choiceIndex)
+        .map((sol) => (sol > choiceIndex ? sol - 1 : sol))
+      const nextSolutions =
+        isSingleQuestion(target) && remappedSolutions.length === 0
+          ? [0]
+          : remappedSolutions
+
+      const nextQuestions = currentList.map((q, i) =>
+        i === questionIndex
+          ? {
+              ...target,
+              answers: nextAnswers,
+              solutions: nextSolutions,
+            }
+          : q,
+      )
+
+      questionsRef.current = nextQuestions
+      setQuestionsState(nextQuestions)
+      clearValidationError(questionIndex)
+
+      if (hasChoiceRemovalLostContent(removedAnswer, wasSolution)) {
+        offerUndo({
+          reason: "choiceRemoved",
+          questionId: target.id,
+          answer: removedAnswer,
+          index: choiceIndex,
+          wasSolution,
+        })
+      } else if (
+        pendingUndoRef.current &&
+        shouldInvalidateUndoOnQuestionUpdate(pendingUndoRef.current, target, {
+          answers: nextAnswers,
+          solutions: nextSolutions,
+        })
+      ) {
+        dismissUndo()
+      }
+    },
+    [clearValidationError, dismissUndo, offerUndo],
+  )
+
+  const removeMedia = useCallback(
+    (questionIndex: number) => {
+      const currentList = questionsRef.current
+      const target = currentList.at(questionIndex)
+
+      if (!target?.media) {
+        return
+      }
+
+      const prevMedia = target.media
+      const nextQuestions = currentList.map((q, i) =>
+        i === questionIndex
+          ? {
+              ...q,
+              media: undefined,
+            }
+          : q,
+      )
+
+      questionsRef.current = nextQuestions
+      setQuestionsState(nextQuestions)
+      clearValidationError(questionIndex)
+
+      if (hasMediaRemovalLostContent(prevMedia)) {
+        offerUndo({
+          reason: "mediaRemoved",
+          questionId: target.id,
+          media: { ...prevMedia },
+        })
+      }
+    },
+    [clearValidationError, offerUndo],
   )
 
   const applyTimingsToAll = useCallback((cooldown: number, time: number) => {
-    setQuestionsState((prev) =>
-      prev.map((q) => ({
-        ...q,
-        cooldown,
-        time,
-      })),
-    )
+    const nextQuestions = questionsRef.current.map((q) => ({
+      ...q,
+      cooldown,
+      time,
+    }))
+    questionsRef.current = nextQuestions
+    setQuestionsState(nextQuestions)
   }, [])
 
   const registerSaveHandler = useCallback((handler: (() => void) | null) => {
@@ -576,6 +967,9 @@ export const QuizzEditorProvider = ({
         removeQuestion,
         reorderQuestions,
         updateQuestion,
+        removeChunk,
+        removeChoice,
+        removeMedia,
         applyTimingsToAll,
         setQuestions,
         validationErrors,

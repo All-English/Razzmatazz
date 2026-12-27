@@ -112,5 +112,12 @@
     "noSolutionWarning": "Wähle mindestens eine richtige Antwort aus.",
     "addChoice": "Option hinzufügen",
     "removeChoice": "Option entfernen"
+  },
+  "undo": {
+    "questionDeleted": "Frage gelöscht",
+    "typeChanged": "Fragetyp geändert",
+    "chunkRemoved": "Baustein entfernt",
+    "choiceRemoved": "Antwortmöglichkeit entfernt",
+    "mediaRemoved": "Medium entfernt"
   }
 }

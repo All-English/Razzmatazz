@@ -110,5 +110,12 @@
     "noSolutionWarning": "최소 한 개 이상의 정답을 선택하세요.",
     "addChoice": "보기 추가",
     "removeChoice": "보기 삭제"
+  },
+  "undo": {
+    "questionDeleted": "문제가 삭제되었습니다",
+    "typeChanged": "문제 유형이 변경되었습니다",
+    "chunkRemoved": "조각이 삭제되었습니다",
+    "choiceRemoved": "선택지가 삭제되었습니다",
+    "mediaRemoved": "미디어가 삭제되었습니다"
   }
 }

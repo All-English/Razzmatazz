@@ -60,7 +60,8 @@ const isSameAsCorrectOrder = (
 }
 
 const QuestionEditorAnswers = () => {
-  const { currentQuestion, currentIndex, updateQuestion } = useQuizzEditor()
+  const { currentQuestion, currentIndex, updateQuestion, removeChunk } =
+    useQuizzEditor()
   const { t } = useTranslation()
 
   if (isChoiceQuestion(currentQuestion)) {
@@ -90,26 +91,12 @@ const QuestionEditorAnswers = () => {
     })
   }
 
-  const removeChunk = () => {
-    if (currentQuestion.scrambledChunks.length <= 2) {
-      return
-    }
-
-    updateQuestion(currentIndex, {
-      scrambledChunks: currentQuestion.scrambledChunks.slice(0, -1),
-    })
+  const handleRemoveLastChunk = () => {
+    removeChunk(currentIndex, currentQuestion.scrambledChunks.length - 1)
   }
 
   const removeChunkAt = (index: number) => {
-    if (currentQuestion.scrambledChunks.length <= 2) {
-      return
-    }
-
-    updateQuestion(currentIndex, {
-      scrambledChunks: currentQuestion.scrambledChunks.filter(
-        (_, i) => i !== index,
-      ),
-    })
+    removeChunk(currentIndex, index)
   }
 
   const handleReshuffleChunks = () => {
@@ -252,7 +239,7 @@ const QuestionEditorAnswers = () => {
             </button>
             <button
               type="button"
-              onClick={removeChunk}
+              onClick={handleRemoveLastChunk}
               disabled={!canRemoveChunk}
               className="flex size-7 items-center justify-center rounded-lg bg-gray-200 text-gray-600 hover:bg-gray-300 disabled:opacity-40"
             >

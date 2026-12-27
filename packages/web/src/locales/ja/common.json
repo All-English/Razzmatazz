@@ -27,5 +27,6 @@
   "close": "閉じる",
   "goBack": "戻る",
   "updateAvailable": "アップデートがあります",
-  "updateNow": "更新"
+  "updateNow": "更新",
+  "undo": "元に戻す"
 }

@@ -11,7 +11,8 @@ import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 
 const QuestionEditorMedia = () => {
-  const { updateQuestion, currentIndex, currentQuestion } = useQuizzEditor()
+  const { updateQuestion, removeMedia, currentIndex, currentQuestion } =
+    useQuizzEditor()
   const questionMedia = currentQuestion.media
   const { t } = useTranslation()
 
@@ -31,11 +32,7 @@ const QuestionEditorMedia = () => {
   }
 
   const handleRemoveMedia = () => {
-    if (!questionMedia) {
-      return
-    }
-
-    updateQuestion(currentIndex, { media: undefined })
+    removeMedia(currentIndex)
   }
 
   const handleChangeMedia = (e: ChangeEvent<HTMLInputElement>) => {

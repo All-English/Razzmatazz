@@ -27,5 +27,6 @@
   "close": "Chiudi",
   "goBack": "Indietro",
   "updateAvailable": "Aggiornamento pronto",
-  "updateNow": "Aggiorna"
+  "updateNow": "Aggiorna",
+  "undo": "Annulla"
 }

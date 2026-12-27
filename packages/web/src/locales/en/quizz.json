@@ -110,5 +110,12 @@
     "noSolutionWarning": "Select at least one correct answer.",
     "addChoice": "Add choice",
     "removeChoice": "Remove choice"
+  },
+  "undo": {
+    "questionDeleted": "Question deleted",
+    "typeChanged": "Question type changed",
+    "chunkRemoved": "Chunk removed",
+    "choiceRemoved": "Answer choice removed",
+    "mediaRemoved": "Media removed"
   }
 }

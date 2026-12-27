@@ -27,5 +27,6 @@
   "close": "Fermer",
   "goBack": "Retourner",
   "updateAvailable": "Mise à jour prête",
-  "updateNow": "Actualiser"
+  "updateNow": "Actualiser",
+  "undo": "Annuler"
 }

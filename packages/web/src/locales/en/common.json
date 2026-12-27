@@ -25,5 +25,6 @@
   "close": "Close",
   "goBack": "Go Back",
   "updateAvailable": "Update ready",
-  "updateNow": "Refresh"
+  "updateNow": "Refresh",
+  "undo": "Undo"
 }

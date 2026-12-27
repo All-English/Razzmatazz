@@ -112,5 +112,12 @@
     "noSolutionWarning": "少なくとも1つの正解を選択してください。",
     "addChoice": "選択肢を追加",
     "removeChoice": "選択肢を削除"
+  },
+  "undo": {
+    "questionDeleted": "問題を削除しました",
+    "typeChanged": "問題の形式を変更しました",
+    "chunkRemoved": "チャンクを削除しました",
+    "choiceRemoved": "選択肢を削除しました",
+    "mediaRemoved": "メディアを削除しました"
   }
 }

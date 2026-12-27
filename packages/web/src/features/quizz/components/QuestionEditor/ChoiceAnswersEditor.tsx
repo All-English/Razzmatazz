@@ -15,7 +15,7 @@ interface Props {
 }
 
 const ChoiceAnswersEditor = ({ question }: Props) => {
-  const { currentIndex, updateQuestion } = useQuizzEditor()
+  const { currentIndex, updateQuestion, removeChoice } = useQuizzEditor()
   const { t } = useTranslation()
   const isSingle = isSingleQuestion(question)
 
@@ -51,21 +51,7 @@ const ChoiceAnswersEditor = ({ question }: Props) => {
   }
 
   const handleRemoveChoice = () => {
-    if (question.answers.length <= MIN_ANSWERS) {
-      return
-    }
-
-    const nextAnswers = question.answers.slice(0, -1)
-    const filteredSolutions = question.solutions.filter(
-      (sol) => sol < nextAnswers.length,
-    )
-    const nextSolutions =
-      isSingle && filteredSolutions.length === 0 ? [0] : filteredSolutions
-
-    updateQuestion(currentIndex, {
-      answers: nextAnswers,
-      solutions: nextSolutions,
-    })
+    removeChoice(currentIndex, question.answers.length - 1)
   }
 
   return (
