@@ -290,7 +290,7 @@ export const SandboxPlayerPreview = ({
               </div>
 
               {botAwards.length > 0 ? (
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-stretch justify-center gap-2">
                   {botAwards.map((award) => {
                     const winner = findWinnerByClientId(
                       award.winners,
@@ -300,18 +300,16 @@ export const SandboxPlayerPreview = ({
                     return (
                       <div
                         key={`${bot.id}-${award.id}`}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-amber-200/20 bg-black/35 px-3 py-2"
+                        className="flex max-w-[170px] min-w-[115px] flex-1 basis-[125px] flex-col items-center justify-between gap-1.5 rounded-xl border border-amber-200/20 bg-black/35 p-2.5 text-center"
                       >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <AwardBadgeIcon
-                            icon={award.icon}
-                            imgClassName="h-10 w-10 shrink-0"
-                            className="text-2xl"
-                          />
-                          <span className="truncate text-xs font-black text-white">
-                            {award.title}
-                          </span>
-                        </div>
+                        <AwardBadgeIcon
+                          icon={award.icon}
+                          imgClassName="h-10 w-10 shrink-0"
+                          className="text-2xl"
+                        />
+                        <span className="text-xs leading-tight font-black text-white">
+                          {award.title}
+                        </span>
                         {winner && (
                           <span className="shrink-0 rounded-full border border-cyan-300/35 bg-cyan-400/20 px-2 py-0.5 text-[11px] font-bold text-cyan-100">
                             {winner.valueLabel}

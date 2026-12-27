@@ -151,12 +151,12 @@ const MinigameSummary = ({
 
   if (isPlayerView) {
     return (
-      <section className="mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center px-4 py-6">
+      <section className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center px-4 py-4">
         <motion.div
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35 }}
-          className="flex w-full flex-col items-center gap-6 rounded-3xl border border-white/15 bg-black/50 p-6 text-white shadow-2xl backdrop-blur-xl sm:p-8"
+          className="flex w-full flex-col items-center gap-5 rounded-3xl border border-white/15 bg-black/50 p-5 text-white shadow-2xl backdrop-blur-xl sm:p-6"
         >
           <h1 className="flex items-center justify-center gap-2.5 text-center text-2xl font-black drop-shadow-md sm:text-3xl">
             <AwardBadgeIcon
@@ -189,7 +189,7 @@ const MinigameSummary = ({
               <div className="text-center text-sm font-black tracking-widest text-amber-200 uppercase">
                 <span>{t("game:minigameYourAwards", "Your Awards")}</span>
               </div>
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-stretch justify-center gap-3">
                 {myAwards.map((award) => {
                   const myWinner = findMatchingWinner(
                     award.winners,
@@ -200,27 +200,25 @@ const MinigameSummary = ({
                   return (
                     <div
                       key={`mine-${award.id}`}
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-amber-300/40 bg-amber-500/15 p-4 shadow-lg"
+                      className="flex max-w-[220px] min-w-[155px] flex-1 basis-[175px] flex-col items-center justify-between gap-2 rounded-2xl border border-amber-300/40 bg-amber-500/15 p-4 text-center shadow-lg"
                     >
-                      <div className="flex min-w-0 items-center gap-3.5">
-                        <AwardBadgeIcon
-                          icon={award.icon}
-                          className="shrink-0 text-5xl leading-none drop-shadow-md"
-                          imgClassName="h-16 w-16 shrink-0 drop-shadow-md"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-xl leading-tight font-black text-white sm:text-2xl">
-                            {award.title}
+                      <AwardBadgeIcon
+                        icon={award.icon}
+                        className="shrink-0 text-5xl leading-none drop-shadow-md"
+                        imgClassName="h-16 w-16 shrink-0 drop-shadow-md"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-base leading-tight font-black text-white sm:text-lg">
+                          {award.title}
+                        </p>
+                        {award.subtitle && (
+                          <p className="mt-0.5 text-xs font-medium text-white/85 sm:text-sm">
+                            {award.subtitle}
                           </p>
-                          {award.subtitle && (
-                            <p className="mt-0.5 text-sm font-medium text-white/85 sm:text-base">
-                              {award.subtitle}
-                            </p>
-                          )}
-                        </div>
+                        )}
                       </div>
                       {myWinner && (
-                        <span className="shrink-0 rounded-full border border-cyan-300/45 bg-cyan-400/20 px-3.5 py-1.5 text-sm font-black text-cyan-100 sm:text-base">
+                        <span className="shrink-0 rounded-full border border-cyan-300/45 bg-cyan-400/20 px-3 py-1 text-xs font-black text-cyan-100 sm:text-sm">
                           {myWinner.valueLabel}
                         </span>
                       )}

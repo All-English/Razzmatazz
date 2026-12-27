@@ -258,10 +258,11 @@ export interface MinigameClientPlugin {
 
 - Always return the unsubscribe functions returned by `onEvent(...)` from your `useEffect` cleanup.
 - `HostView` is designed for the classroom projector (wide layout, readable from the back row).
-- `PlayerView` is designed primarily for **tablets in landscape orientation** (wide 4:3 touch layout, minimal scrolling, scaling gracefully on phones). Follow the three rules in **Section 4.8**:
+- `PlayerView` is designed primarily for **tablets in landscape orientation** (wide 4:3 touch layout, minimal scrolling, scaling gracefully on phones). Follow the four rules in **Section 4.8**:
   - **Full-screen edge-to-edge:** Fill 100% of the viewport (`flex h-full min-h-0 w-full flex-1`) with an opaque background or canvas — never wrap `PlayerView` in a centered card (`mx-auto`, `max-w-*`, outer `rounded-*`, outer `border`, or outer margin) that lets the Razzmatazz background show through.
   - **Canonical touch-anywhere thumbstick:** Any game needing directional drag/steering **must** use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` so every game looks and feels identical (touch & drag work anywhere on screen, while the visual thumbstick stays parked at the bottom-center and never jumps to where the player touches).
   - **Tap-anywhere action surface:** Any single-action tap/click/hold game must bind input across the entire screen rather than drawing a dedicated single-purpose click button (only use buttons when they serve distinct purposes like multiple choices, lanes, or secondary actions).
+  - **Full-map camera zoom (arena/map games):** When players run around a map, fit the entire map cleanly on screen whenever the viewport allows a readable scale (especially on landscape tablets); only zoom in and follow the player on smaller screens or intentionally huge worlds where fitting the whole map would make avatars too tiny to read.
 - `PracticeHostView` is optional — omit it if `supportsPractice: false`, or provide it for live Practice Mode widgets.
 - The host app wraps `HostView`, `PlayerView`, and `PracticeHostView` in a React `ErrorBoundary`, so a runtime crash in your plugin will not take down the quiz.
 
@@ -1619,7 +1620,7 @@ Do **not** use Unicode emojis anywhere in Razzmatazz mini-games. Aim for **visua
 
 ## 4.8 Player Screen Layout & Touch Controls
 
-`GameWrapper` and `MinigamePlayer` already hand `PlayerView` the entire `h-dvh w-full` viewport with no top or bottom chrome, and the Sandbox tablet preview frames `PlayerView` edge-to-edge in a `4:3` landscape screen. Follow these three rules on every `PlayerView`:
+`GameWrapper` and `MinigamePlayer` already hand `PlayerView` the entire `h-dvh w-full` viewport with no top or bottom chrome, and the Sandbox tablet preview frames `PlayerView` edge-to-edge in a `4:3` landscape screen. Follow these four rules on every `PlayerView`:
 
 1. **Full-Screen Edge-to-Edge `PlayerView` (No Boxed Cards):**
    - Root container MUST fill 100% of the available screen with an opaque background or canvas:
@@ -1659,6 +1660,11 @@ Do **not** use Unicode emojis anywhere in Razzmatazz mini-games. Aim for **visua
    - Whenever a game's core input is a single tap/click or press-and-hold action (drop, jump, flap, pull, tap, fire), **do not** place a dedicated button on screen just for clicking unless buttons serve a real distinct purpose (such as multiple choices, separate lanes/ingredients, or distinct secondary actions).
    - Instead, bind `onPointerDown` (and `onPointerUp`/`onPointerCancel` for hold mechanics) directly to the entire full-screen play surface, plus a `Space`/`Enter` keyboard fallback for desktop and Sandbox testing. Show clean visual feedback or a brief prompt (see `packages/minigames/src/games/sky-high-stackers/client.tsx` and `_template/client.tsx`).
 
+4. **Map-Based Camera Zoom (Show the Whole Map When It Fits):**
+   - For arena/map games where players run around a map (like `floor-is-lava` or `crown-chase`), compute `fitMapZoom = Math.min((width - padX) / mapWidth, (height - padY) / mapHeight)` and **show the entire map centered in the viewport** whenever the screen allows it at a readable scale (which is usually true on landscape tablets).
+   - Only zoom in closer and smoothly follow the player's avatar (clamped to map bounds) on compact screens (like narrow phones) or intentionally large scrolling worlds where fitting the whole map would shrink avatars below a comfortable readable size (~28–32 px on screen).
+   - Showing the full map lets students read hazards, goals, and other players without blind spots.
+
 ---
 
 ## 5. Guardrails (Avoid Broken Builds)
@@ -1693,7 +1699,7 @@ Keep these rules front and center whenever you or an AI writes a mini-game:
 9. **No emojis — use Nano Banana artwork (or `lucide-react` for UI chrome).**
    Default props/icons next to avatars to Razzmatazz's chunky `#1E293B`-outlined cartoon style, while allowing each game its own cohesive world theme as long as avatars stand out cleanly with no photorealistic/noisy clutter behind them (Section 4.7). Generate with the `image-generator` subagent and store clean PNGs under `packages/web/public/images/<game-id>/`.
 10. **Full-screen `PlayerView` & touch-anywhere controls.**
-    Make `PlayerView` fill the viewport edge-to-edge (`h-full min-h-0 w-full flex-1`, no outer `max-w-*`, `rounded-*`, `border`, or gap showing the background). For directional/thumbstick games, use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` (touch & drag anywhere on screen; visual thumbstick stays parked at the bottom-center and never jumps to where the player touches). For single-action tap/hold games, make the whole screen the tap target instead of drawing a redundant click button (Section 4.8).
+    Make `PlayerView` fill the viewport edge-to-edge (`h-full min-h-0 w-full flex-1`, no outer `max-w-*`, `rounded-*`, `border`, or gap showing the background). For directional/thumbstick games, use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` (touch & drag anywhere on screen; visual thumbstick stays parked at the bottom-center and never jumps to where the player touches). For single-action tap/hold games, make the whole screen the tap target instead of drawing a redundant click button. For map/arena games where players run around a map, show the entire map on screen whenever the viewport allows a readable scale (Section 4.8).
 
 ---
 
@@ -1755,6 +1761,6 @@ Rules & Constraints:
 7. Enforce equal footing: quiz scores/streaks must NEVER affect gameplay stats or boosts.
 8. Key persistent state by player.clientId, validate/clamp unknown action.payload values on the server, always end the round via timer or win condition, and implement onPlayerReconnect + onHostReconnect.
 9. Follow strict TS flags (verbatimModuleSyntax, erasableSyntaxOnly, noUnusedLocals, noUnusedParameters) and .oxlintrc.json (max-params: 3, no semicolons, double quotes, no any, no !, no ++, capitalized comments on lines above).
-10. Make PlayerView full-screen edge-to-edge (h-full min-h-0 w-full flex-1 with opaque bg/canvas, NO outer max-w-*, rounded-*, border, or background peek-through). If movement uses a thumbstick/drag, import and use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` so every game looks and feels identical (touch & drag anywhere on screen, visual thumbstick stays parked at the bottom-center and never jumps to where the player touches). If input is a single tap/click/hold action, bind it to the entire screen instead of adding a redundant single-purpose button (only use buttons when they serve distinct purposes like choices, lanes, or secondary actions).
+10. Make PlayerView full-screen edge-to-edge (h-full min-h-0 w-full flex-1 with opaque bg/canvas, NO outer max-w-*, rounded-*, border, or background peek-through). If movement uses a thumbstick/drag, import and use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` so every game looks and feels identical (touch & drag anywhere on screen, visual thumbstick stays parked at the bottom-center and never jumps to where the player touches). If input is a single tap/click/hold action, bind it to the entire screen instead of adding a redundant single-purpose button (only use buttons when they serve distinct purposes like choices, lanes, or secondary actions). If it is a map/arena game where players run around a map, fit the entire map on screen whenever the viewport allows a readable scale (especially on landscape tablets), only zooming in to follow the player on smaller screens.
 11. When finished, run: pnpm lint && pnpm test && pnpm build — and report any errors fixed.
 ````

@@ -66,7 +66,7 @@ Before writing any code:
     readable from the back of the room).
   - `PlayerView`: designed primarily for **tablets in landscape orientation**
     (4:3 / wide touch layout, minimal text, scroll-safe / `touch-action`
-    friendly, while remaining responsive on phones). Enforce all three rules
+    friendly, while remaining responsive on phones). Enforce all four rules
     from Section 4.8 of `MINIGAME_SDK.md`:
     - **Full-screen edge-to-edge:** fill `h-full min-h-0 w-full flex-1` with
       an opaque background/canvas — NEVER wrap the root in a centered
@@ -86,6 +86,12 @@ Before writing any code:
       a dedicated click button — only use visible buttons when they serve a
       real distinct purpose (multiple choices, lanes, ingredients, or
       secondary actions).
+    - **Full-map camera zoom (map/arena games):** when players run around a
+      map (like `floor-is-lava` or `crown-chase`), fit and center the entire
+      map on screen whenever the viewport allows a readable scale (e.g., on
+      landscape tablets); only zoom in and follow the player (clamped to map
+      bounds) on smaller screens where showing the whole map would make avatars
+      too small to read.
 - **Host-owned soft session timer:** The lobby handles overall session time
   limits (`Unlimited / 3m / 5m / 7m / 10m`) for both Versus and Practice modes
   and wraps up after the active round ends. Only manage your game's per-round

@@ -635,9 +635,9 @@ const PlayerFinished = ({
       {mainContent}
 
       {(Boolean(myQuizStat) || myAwards.length > 0) && (
-        <div className="mt-2 flex w-full max-w-lg flex-col gap-4">
+        <div className="mt-2 flex w-full max-w-4xl flex-col items-center gap-4">
           {myQuizStat && (
-            <div className="rounded-2xl border border-white/15 bg-black/50 p-5 text-white shadow-xl backdrop-blur-md">
+            <div className="w-full max-w-lg rounded-2xl border border-white/15 bg-black/50 p-5 text-white shadow-xl backdrop-blur-md">
               <div className="mb-3 flex items-center gap-2 text-sm font-black tracking-widest text-white/75 uppercase">
                 <CheckCircle2 className="size-5 text-emerald-400" />
                 <span>
@@ -674,14 +674,14 @@ const PlayerFinished = ({
           )}
 
           {myAwards.length > 0 && (
-            <div className="rounded-2xl border border-amber-300/35 bg-amber-500/12 p-5 text-white shadow-xl backdrop-blur-md">
-              <div className="mb-3 flex items-center gap-2 text-sm font-black tracking-widest text-amber-200 uppercase">
+            <div className="w-full rounded-2xl border border-amber-300/35 bg-amber-500/12 p-5 text-white shadow-xl backdrop-blur-md">
+              <div className="mb-3 flex items-center justify-center gap-2 text-sm font-black tracking-widest text-amber-200 uppercase">
                 <Award className="size-5" />
                 <span>
                   {t("game:playerFinished.yourAwards", "Your Awards")}
                 </span>
               </div>
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-stretch justify-center gap-3">
                 {myAwards.map((award) => {
                   const myWin = award.winners.find(
                     (w) =>
@@ -695,27 +695,25 @@ const PlayerFinished = ({
                   return (
                     <div
                       key={award.id}
-                      className="flex items-center justify-between gap-3 rounded-2xl bg-black/35 p-3.5"
+                      className="flex max-w-[220px] min-w-[150px] flex-1 basis-[170px] flex-col items-center justify-between gap-2 rounded-2xl border border-amber-200/20 bg-black/35 p-3.5 text-center"
                     >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <AwardBadgeIcon
-                          icon={award.icon}
-                          className="shrink-0 text-4xl leading-none"
-                          imgClassName="h-14 w-14 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-lg leading-tight font-black text-white sm:text-xl">
-                            {award.title}
+                      <AwardBadgeIcon
+                        icon={award.icon}
+                        className="shrink-0 text-4xl leading-none"
+                        imgClassName="h-14 w-14 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-base leading-tight font-black text-white sm:text-lg">
+                          {award.title}
+                        </p>
+                        {detail && (
+                          <p className="mt-0.5 text-xs font-medium text-white/80">
+                            {detail}
                           </p>
-                          {detail && (
-                            <p className="mt-0.5 text-sm font-medium text-white/80">
-                              {detail}
-                            </p>
-                          )}
-                        </div>
+                        )}
                       </div>
                       {myWin?.valueLabel && (
-                        <span className="shrink-0 rounded-full bg-amber-400/20 px-3 py-1 text-sm font-black text-amber-200">
+                        <span className="shrink-0 rounded-full bg-amber-400/20 px-3 py-0.5 text-xs font-black text-amber-200 sm:text-sm">
                           {myWin.valueLabel}
                         </span>
                       )}
