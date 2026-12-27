@@ -12,6 +12,8 @@ import type {
   Quizz,
   QuizzWithId,
   SessionAward,
+  TeamConfig,
+  TeamId,
 } from "@razzia/common/types/game"
 import type { Server, Socket } from "@razzia/common/types/game/socket"
 import {
@@ -20,6 +22,12 @@ import {
   type StatusDataMap,
 } from "@razzia/common/types/game/status"
 import { getQuestionLobbyPreviews } from "@razzia/common/utils/questions"
+import {
+  balancePlayerTeams,
+  DEFAULT_TEAM_CONFIG,
+  getActiveTeamIds,
+  pickSmallestTeamId,
+} from "@razzia/common/utils/teams"
 import type { MinigameAction } from "@razzia/minigames/sdk"
 import { saveResult } from "@razzia/socket/services/config"
 import { CooldownTimer } from "@razzia/socket/services/game/cooldown-timer"
@@ -75,6 +83,7 @@ class Game {
   readonly pendingLobbyLeaves = new Map<string, NodeJS.Timeout>()
   private pendingManagerLobbyLeave: NodeJS.Timeout | null = null
   private _locked = false
+  private teamConfig: TeamConfig = { ...DEFAULT_TEAM_CONFIG }
   private practiceResultsSaved = false
 
   // oxlint-disable-next-line max-params
@@ -185,6 +194,122 @@ class Game {
     this.round.setAutoAdvance(enabled)
   }
 
+  private broadcastTeamConfig(): void {
+    this.io.to(this.gameId).emit(EVENTS.GAME.TEAM_CONFIG, this.teamConfig)
+    this.io.to(this._manager.id).emit(EVENTS.GAME.TEAM_CONFIG, this.teamConfig)
+  }
+
+  private ensurePlayersAssignedToActiveTeams(): void {
+    const activeTeamIds = getActiveTeamIds(this.teamConfig.teamCount)
+    const activeSet = new Set<TeamId>(activeTeamIds)
+    const simulated = this.playerManager.getAll().map((p) => ({
+      id: p.id,
+      connected: p.connected,
+      teamId: p.teamId && activeSet.has(p.teamId) ? p.teamId : undefined,
+    }))
+    const assignments = new Map<string, TeamId | undefined>()
+
+    for (const entry of simulated) {
+      if (!entry.teamId) {
+        const picked = pickSmallestTeamId(simulated, activeTeamIds)
+        entry.teamId = picked
+      }
+
+      assignments.set(entry.id, entry.teamId)
+    }
+
+    this.playerManager.applyTeamAssignments(assignments)
+  }
+
+  setTeamConfig(socket: Socket, patch: Partial<TeamConfig>): void {
+    if (this._manager.id !== socket.id || this.started) {
+      return
+    }
+
+    this.teamConfig = {
+      ...this.teamConfig,
+      ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
+      ...(patch.teamCount !== undefined ? { teamCount: patch.teamCount } : {}),
+      ...(patch.assignment !== undefined
+        ? { assignment: patch.assignment }
+        : {}),
+      ...(patch.scoring !== undefined ? { scoring: patch.scoring } : {}),
+    }
+
+    if (!this.teamConfig.enabled) {
+      const cleared = new Map<string, TeamId | undefined>()
+
+      for (const player of this.playerManager.getAll()) {
+        cleared.set(player.id, undefined)
+      }
+
+      this.playerManager.applyTeamAssignments(cleared)
+    } else {
+      this.ensurePlayersAssignedToActiveTeams()
+    }
+
+    this.broadcastTeamConfig()
+  }
+
+  balanceTeams(socket: Socket): void {
+    if (
+      this._manager.id !== socket.id ||
+      this.started ||
+      !this.teamConfig.enabled
+    ) {
+      return
+    }
+
+    const activeTeamIds = getActiveTeamIds(this.teamConfig.teamCount)
+    const shuffled = [...this.playerManager.getAll()]
+
+    for (let i = shuffled.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1))
+      const temp = shuffled[i]
+      shuffled[i] = shuffled[j]
+      shuffled[j] = temp
+    }
+
+    const assignments = balancePlayerTeams(shuffled, activeTeamIds)
+    this.playerManager.applyTeamAssignments(assignments)
+  }
+
+  assignPlayerTeam(socket: Socket, playerId: string, teamId: TeamId): void {
+    if (
+      this._manager.id !== socket.id ||
+      this.started ||
+      !this.teamConfig.enabled
+    ) {
+      return
+    }
+
+    if (!getActiveTeamIds(this.teamConfig.teamCount).includes(teamId)) {
+      return
+    }
+
+    this.playerManager.setTeam(playerId, teamId)
+  }
+
+  selectTeam(socket: Socket, teamId: TeamId): void {
+    if (
+      this.started ||
+      !this.teamConfig.enabled ||
+      this.teamConfig.assignment !== "self"
+    ) {
+      return
+    }
+
+    if (!getActiveTeamIds(this.teamConfig.teamCount).includes(teamId)) {
+      return
+    }
+
+    this.playerManager.setTeam(socket.id, teamId)
+  }
+
+  getTeamConfig(): TeamConfig {
+    return { ...this.teamConfig }
+  }
+
   getQuizzId(): string {
     return this.quizzId
   }
@@ -284,6 +409,18 @@ class Game {
 
     if (!joinedPlayer) {
       return
+    }
+
+    if (this.teamConfig.enabled) {
+      const activeTeamIds = getActiveTeamIds(this.teamConfig.teamCount)
+      const pickedTeamId = pickSmallestTeamId(
+        this.playerManager
+          .getAll()
+          .filter((p) => p.id !== joinedPlayer.id),
+        activeTeamIds,
+      )
+      this.playerManager.setTeam(joinedPlayer.id, pickedTeamId)
+      socket.emit(EVENTS.GAME.TEAM_CONFIG, this.teamConfig)
     }
 
     if (this.started) {
@@ -461,6 +598,7 @@ class Game {
           minigameOptions: this.round.getMinigameOptions(),
           locked: this._locked,
           autoAdvance: this.round.getAutoAdvanceState(),
+          teamConfig: this.teamConfig,
         })
         socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
         this.syncManagerAfterReconnect(socket)
@@ -492,6 +630,7 @@ class Game {
       minigameOptions: this.round.getMinigameOptions(),
       locked: this._locked,
       autoAdvance: this.round.getAutoAdvanceState(),
+      teamConfig: this.teamConfig,
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
     this.syncManagerAfterReconnect(socket)
@@ -582,12 +721,14 @@ class Game {
             avatar: player.avatar,
             accessory: player.accessory,
             ready: Boolean(player.ready),
+            ...(player.teamId ? { teamId: player.teamId } : {}),
           },
           practiceRound: player.practiceRound ?? 1,
           ...(storedToken ? { reconnectToken: storedToken } : {}),
           lobbyPoll: this.started
             ? null
             : this.buildLobbyPollState(player.clientId),
+          teamConfig: this.teamConfig,
           practiceMinigameId: this.round.getActivePracticeMinigameId(),
         })
         socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
@@ -656,12 +797,14 @@ class Game {
         avatar: player.avatar,
         accessory: player.accessory,
         ready: Boolean(player.ready),
+        ...(player.teamId ? { teamId: player.teamId } : {}),
       },
       practiceRound: player.practiceRound ?? 1,
       ...(storedToken ? { reconnectToken: storedToken } : {}),
       lobbyPoll: this.started
         ? null
         : this.buildLobbyPollState(player.clientId),
+      teamConfig: this.teamConfig,
       practiceMinigameId: this.round.getActivePracticeMinigameId(),
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
@@ -806,9 +949,19 @@ class Game {
       for (const player of awayPlayers) {
         this.removePlayer(player.id)
       }
+
+      if (mode === "versus" && this.teamConfig.enabled) {
+        this.ensurePlayersAssignedToActiveTeams()
+      }
     }
 
-    await this.round.start(socket, mode, options)
+    await this.round.start(
+      socket,
+      mode,
+      mode === "versus" && this.teamConfig.enabled
+        ? { ...options, teamConfig: this.teamConfig }
+        : options,
+    )
   }
 
   handleMinigamePlayerAction(socket: Socket, action: MinigameAction): void {
@@ -987,9 +1140,11 @@ class Game {
       lobbyPoll: null,
       minigameOptions: null,
       locked: this._locked,
+      teamConfig: this.teamConfig,
     })
 
     // Refresh counts for everyone
+    this.broadcastTeamConfig()
     this.io
       .to(this.gameId)
       .emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())

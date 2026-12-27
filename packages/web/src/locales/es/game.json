@@ -260,5 +260,26 @@
   "resultRank": "Terminaste en {{rank}}",
   "resultRankBehind": "Terminaste en {{rank}}, detrás de {{player}}",
   "retryConnection": "Reintentar conexión",
-  "selectLanguage": "Seleccionar idioma"
+  "selectLanguage": "Seleccionar idioma",
+  "teams": {
+    "red": "Equipo Rojo",
+    "blue": "Equipo Azul",
+    "green": "Equipo Verde",
+    "gold": "Equipo Dorado",
+    "teamMode": "Modo por equipos",
+    "teamCount": "Equipos",
+    "assignmentLabel": "Asignar",
+    "assignmentAuto": "Auto",
+    "assignmentSelf": "Elegir equipo",
+    "scoringLabel": "Puntuación",
+    "scoringAverage": "Promedio",
+    "scoringTotal": "Total",
+    "balanceTeams": "Equilibrar equipos",
+    "moveTeam": "Cambiar de equipo",
+    "pickYourTeam": "Elige tu equipo",
+    "teamLeaderboard": "Clasificación por equipos",
+    "topPlayers": "Mejores jugadores",
+    "continueToAwards": "Continuar a los premios",
+    "teamRankSummary": "{{team}} · {{rank}} · {{points}} pts"
+  }
 }

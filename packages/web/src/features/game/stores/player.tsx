@@ -1,4 +1,9 @@
-import type { LobbyPollState } from "@razzia/common/types/game"
+import type {
+  LobbyPollState,
+  TeamConfig,
+  TeamId,
+} from "@razzia/common/types/game"
+import { DEFAULT_TEAM_CONFIG } from "@razzia/common/utils/teams"
 import type { StatusDataMap } from "@razzia/common/types/game/status"
 import {
   createStatus,
@@ -13,6 +18,7 @@ interface PlayerState {
   avatar?: string
   accessory?: string
   ready?: boolean
+  teamId?: TeamId
 }
 
 interface PlayerStore<T> {
@@ -21,6 +27,7 @@ interface PlayerStore<T> {
   player: PlayerState | null
   status: Status<T> | null
   lobbyPoll: LobbyPollState | null
+  teamConfig: TeamConfig
   practiceMinigameId: string | null
   bestPracticeTime: number | null
   bestPracticeScore: number | null
@@ -37,6 +44,7 @@ interface PlayerStore<T> {
   setStatus: <K extends keyof T>(name: K, data: T[K]) => void
   setLobbyPoll: (_poll: LobbyPollState | null) => void
   setMyPollVote: (_pollId: string, _optionId: string) => void
+  setTeamConfig: (_config: TeamConfig) => void
   setPracticeMinigameId: (practiceMinigameId: string | null) => void
   setBestPracticeTime: (bestPracticeTime: number | null) => void
   setBestPracticeScore: (bestPracticeScore: number | null) => void
@@ -52,6 +60,7 @@ const initialState = {
   player: null,
   status: null,
   lobbyPoll: null,
+  teamConfig: { ...DEFAULT_TEAM_CONFIG },
   practiceMinigameId: null,
   bestPracticeTime: null,
   bestPracticeScore: null,
@@ -118,6 +127,7 @@ export const usePlayerStore = create<PlayerStore<StatusDataMap>>((set) => ({
         },
       }
     }),
+  setTeamConfig: (teamConfig) => set({ teamConfig }),
   setPracticeMinigameId: (practiceMinigameId) => set({ practiceMinigameId }),
   setBestPracticeTime: (bestPracticeTime) => set({ bestPracticeTime }),
   setBestPracticeScore: (bestPracticeScore) => set({ bestPracticeScore }),

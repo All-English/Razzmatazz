@@ -16,6 +16,7 @@ export const EVENTS = {
     LOBBY_POLL: "game:lobbyPoll",
     ROOM_LOCK_CHANGED: "game:roomLockChanged",
     AUTO_ADVANCE: "game:autoAdvance",
+    TEAM_CONFIG: "game:teamConfig",
   },
   PLAYER: {
     SUCCESS_RECONNECT: "player:successReconnect",
@@ -33,6 +34,7 @@ export const EVENTS = {
     UPDATE_AVATAR: "player:updateAvatar",
     SET_READY: "player:setReady",
     VOTE_POLL: "player:votePoll",
+    SELECT_TEAM: "player:selectTeam",
     UPDATE: "player:update",
   },
   MANAGER: {
@@ -70,6 +72,9 @@ export const EVENTS = {
     CLOSE_POLL: "manager:closePoll",
     SET_ROOM_LOCK: "manager:setRoomLock",
     SET_AUTO_ADVANCE: "manager:setAutoAdvance",
+    SET_TEAM_CONFIG: "manager:setTeamConfig",
+    BALANCE_TEAMS: "manager:balanceTeams",
+    ASSIGN_PLAYER_TEAM: "manager:assignPlayerTeam",
   },
   QUIZZ: {
     GET: "quizz:get",

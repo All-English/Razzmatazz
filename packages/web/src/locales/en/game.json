@@ -262,5 +262,26 @@
   "resultRank": "You finished {{rank}}",
   "resultRankBehind": "You finished {{rank}}, behind {{player}}",
   "retryConnection": "Retry Connection",
-  "selectLanguage": "Select language"
+  "selectLanguage": "Select language",
+  "teams": {
+    "red": "Red Team",
+    "blue": "Blue Team",
+    "green": "Green Team",
+    "gold": "Gold Team",
+    "teamMode": "Team Mode",
+    "teamCount": "Teams",
+    "assignmentLabel": "Assign",
+    "assignmentAuto": "Auto",
+    "assignmentSelf": "Students Pick",
+    "scoringLabel": "Scoring",
+    "scoringAverage": "Average",
+    "scoringTotal": "Total",
+    "balanceTeams": "Balance Teams",
+    "moveTeam": "Move team",
+    "pickYourTeam": "Pick Your Team",
+    "teamLeaderboard": "Team Standings",
+    "topPlayers": "Top Players",
+    "continueToAwards": "Continue to Award Ceremony",
+    "teamRankSummary": "{{team}} · {{rank}} · {{points}} pts"
+  }
 }

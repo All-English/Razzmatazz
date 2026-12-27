@@ -259,5 +259,26 @@
   "resultRank": "{{rank}}으로 마쳤습니다",
   "resultRankBehind": "{{player}}님 뒤, {{rank}}입니다",
   "retryConnection": "다시 연결",
-  "selectLanguage": "언어 선택"
+  "selectLanguage": "언어 선택",
+  "teams": {
+    "red": "레드 팀",
+    "blue": "블루 팀",
+    "green": "그린 팀",
+    "gold": "골드 팀",
+    "teamMode": "팀 모드",
+    "teamCount": "팀 수",
+    "assignmentLabel": "배정",
+    "assignmentAuto": "자동",
+    "assignmentSelf": "직접 선택",
+    "scoringLabel": "점수 방식",
+    "scoringAverage": "평균",
+    "scoringTotal": "합계",
+    "balanceTeams": "팀 균형 맞추기",
+    "moveTeam": "팀 이동",
+    "pickYourTeam": "팀 선택",
+    "teamLeaderboard": "팀 순위",
+    "topPlayers": "상위 플레이어",
+    "continueToAwards": "시상식으로 계속하기",
+    "teamRankSummary": "{{team}} · {{rank}} · {{points}}점"
+  }
 }

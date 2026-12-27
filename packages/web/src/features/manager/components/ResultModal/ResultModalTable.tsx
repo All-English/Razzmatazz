@@ -2,6 +2,8 @@ import {
   formatChoiceAnswerSummary,
   isChoiceQuestion,
 } from "@razzia/common/utils/questions"
+import { TEAM_PRESETS } from "@razzia/common/utils/teams"
+import clsx from "clsx"
 import {
   isPlayerAnswerCorrect,
   isPlayerAnswerPresent,
@@ -105,6 +107,10 @@ const ResultModalTable = () => {
             typeof pa.points === "number"
               ? pa.points
               : getPlayerPoints(pa.playerName)
+          const playerTeamId = result.players.find(
+            (p) => p.username === pa.playerName,
+          )?.teamId
+          const teamPreset = playerTeamId ? TEAM_PRESETS[playerTeamId] : null
 
           let statusCell = <span className="text-xs text-gray-400">—</span>
 
@@ -125,7 +131,20 @@ const ResultModalTable = () => {
 
           return (
             <tr key={`${pa.playerName}-${i}`} className="hover:bg-gray-50">
-              <td className="px-5 py-2.5 font-medium">{pa.playerName}</td>
+              <td className="px-5 py-2.5 font-medium">
+                <span className="inline-flex items-center gap-2">
+                  {teamPreset && (
+                    <span
+                      className={clsx(
+                        "size-2.5 shrink-0 rounded-full",
+                        teamPreset.dotClass,
+                      )}
+                      title={t(teamPreset.labelKey, teamPreset.defaultLabel)}
+                    />
+                  )}
+                  <span>{pa.playerName}</span>
+                </span>
+              </td>
               <td className="px-4 py-2.5">
                 {isAnswered && displayAnswer ? (
                   <span

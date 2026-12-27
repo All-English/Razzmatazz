@@ -1,4 +1,5 @@
 import type { CommonStatusDataMap } from "@razzia/common/types/game/status"
+import { TEAM_PRESETS } from "@razzia/common/utils/teams"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
 import { useTranslation } from "react-i18next"
 import AwardBadgeIcon from "@razzia/web/components/AwardBadgeIcon"
@@ -24,6 +25,9 @@ const PlayerFinished = ({
     practiceSessionEnded,
     quizStats,
     awards,
+    teamId,
+    teamRank,
+    teamPoints,
   },
 }: Props) => {
   const { socket, clientId } = useSocket()
@@ -190,6 +194,34 @@ const PlayerFinished = ({
       <p className="text-center text-3xl font-black text-white drop-shadow-lg md:text-5xl">
         {subject}
       </p>
+
+      {teamId && teamRank !== undefined && teamPoints !== undefined && (
+        <div
+          className={clsx(
+            "inline-flex items-center gap-2 rounded-full border-2 px-5 py-1.5 text-base font-black text-white shadow-xl backdrop-blur-md",
+            TEAM_PRESETS[teamId].bgClass,
+            TEAM_PRESETS[teamId].borderClass,
+          )}
+        >
+          <span
+            className={clsx(
+              "size-3 rounded-full",
+              TEAM_PRESETS[teamId].dotClass,
+            )}
+          />
+          <span>
+            {t("game:teams.teamRankSummary", {
+              defaultValue: "{{team}} · {{rank}} · {{points}} pts",
+              team: t(
+                TEAM_PRESETS[teamId].labelKey,
+                TEAM_PRESETS[teamId].defaultLabel,
+              ),
+              rank: t("game:rank", { count: teamRank, ordinal: true }),
+              points: teamPoints,
+            })}
+          </span>
+        </div>
+      )}
 
       {isPracticeMode ? (
         <div className="flex w-full max-w-2xl flex-col items-center gap-6">

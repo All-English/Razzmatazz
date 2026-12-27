@@ -4,6 +4,21 @@ import type {
   SCORING_MODES,
 } from "@razzia/common/constants"
 
+export type TeamId = "red" | "blue" | "green" | "gold"
+
+export type TeamCount = 2 | 3 | 4
+
+export type TeamAssignmentMode = "auto" | "self"
+
+export type TeamScoringMode = "average" | "total"
+
+export interface TeamConfig {
+  enabled: boolean
+  teamCount: TeamCount
+  assignment: TeamAssignmentMode
+  scoring: TeamScoringMode
+}
+
 export interface Player {
   id: string
   clientId: string
@@ -15,6 +30,17 @@ export interface Player {
   avatar?: string
   accessory?: string
   ready?: boolean
+  teamId?: TeamId
+}
+
+export interface TeamStanding {
+  teamId: TeamId
+  points: number
+  totalPoints: number
+  memberCount: number
+  members: Array<
+    Pick<Player, "id" | "username" | "avatar" | "accessory" | "points">
+  >
 }
 
 export type QuestionType = (typeof QUESTION_TYPES)[keyof typeof QUESTION_TYPES]
@@ -124,6 +150,7 @@ export interface GameResultPlayer {
   username: string
   points: number
   rank: number
+  teamId?: TeamId
 }
 
 export interface PracticePlayerRoundResult {
@@ -147,6 +174,8 @@ export interface GameResult {
   rounds?: PracticeRoundResult[]
   quizStats?: QuizPlayerStat[]
   awards?: SessionAward[]
+  teams?: TeamStanding[]
+  teamScoring?: TeamScoringMode
 }
 
 export interface GameResultMeta {

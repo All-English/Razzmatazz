@@ -3261,3 +3261,240 @@ describe("Versus hands-free auto-advance", () => {
     game.destroy()
   })
 })
+
+describe("Versus Team Mode", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    Registry.getInstance().cleanup()
+    vi.clearAllMocks()
+    vi.useRealTimers()
+  })
+
+  it("auto-assigns players, re-buckets when shrinking teamCount, balances, supports self-pick, and clears on disable", () => {
+    const server = createMockServer()
+    const host = createMockSocket("team-h1", "team-h1-c")
+    const p1 = createMockSocket("team-p1", "team-p1-c")
+    const p2 = createMockSocket("team-p2", "team-p2-c")
+    const p3 = createMockSocket("team-p3", "team-p3-c")
+    const p4 = createMockSocket("team-p4", "team-p4-c")
+    const game = new Game(server.io, host.socket, twoQuestionQuiz)
+
+    game.join(p1.socket, "P1")
+    game.join(p2.socket, "P2")
+    game.join(p3.socket, "P3")
+    game.join(p4.socket, "P4")
+
+    game.setTeamConfig(host.socket, { enabled: true, teamCount: 4 })
+    expect(game.players.map((p) => p.teamId)).toEqual([
+      "red",
+      "blue",
+      "green",
+      "gold",
+    ])
+
+    // Shrink 4 -> 2 teams: green & gold re-bucket into red & blue
+    game.setTeamConfig(host.socket, { teamCount: 2 })
+    expect(
+      game.players.every((p) => p.teamId === "red" || p.teamId === "blue"),
+    ).toBe(true)
+
+    // Self-pick rejected while assignment is "auto"
+    game.assignPlayerTeam(host.socket, p1.socket.id, "red")
+    game.selectTeam(p1.socket, "blue")
+    expect(game.playerManager.findById(p1.socket.id)?.teamId).toBe("red")
+
+    // Switch to "self" -> student can pick
+    game.setTeamConfig(host.socket, { assignment: "self" })
+    game.selectTeam(p1.socket, "blue")
+    expect(game.playerManager.findById(p1.socket.id)?.teamId).toBe("blue")
+
+    // Non-host cannot balance or assign
+    game.balanceTeams(p1.socket)
+    game.assignPlayerTeam(p1.socket, p1.socket.id, "red")
+    expect(game.playerManager.findById(p1.socket.id)?.teamId).toBe("blue")
+
+    // Balance distributes evenly across 2 teams
+    game.balanceTeams(host.socket)
+    const redCount = game.players.filter((p) => p.teamId === "red").length
+    const blueCount = game.players.filter((p) => p.teamId === "blue").length
+    expect(redCount).toBe(2)
+    expect(blueCount).toBe(2)
+
+    // Disabling clears all teamIds
+    game.setTeamConfig(host.socket, { enabled: false })
+    expect(game.players.every((p) => p.teamId === undefined)).toBe(true)
+
+    game.destroy()
+  })
+
+  it("scores team leaderboard and podium in average/total modes, persists GameResult.teams, and syncs reconnects", async () => {
+    const server = createMockServer()
+    const host = createMockSocket("team-h2", "team-h2-c")
+    const alice = createMockSocket("team-a", "team-a-c")
+    const bob = createMockSocket("team-b", "team-b-c")
+    const cara = createMockSocket("team-c", "team-c-c")
+    const game = new Game(server.io, host.socket, twoQuestionQuiz)
+
+    game.join(alice.socket, "Alice")
+    game.join(bob.socket, "Bob")
+    game.join(cara.socket, "Cara")
+
+    game.setTeamConfig(host.socket, {
+      enabled: true,
+      teamCount: 2,
+      scoring: "average",
+    })
+    game.assignPlayerTeam(host.socket, alice.socket.id, "red")
+    game.assignPlayerTeam(host.socket, bob.socket.id, "red")
+    game.assignPlayerTeam(host.socket, cara.socket.id, "blue")
+
+    const startPromise = game.start(host.socket, "versus")
+    await advanceToBuildSentence()
+    await startPromise
+
+    // Alice (red) and Cara (blue) answer right, Bob (red) answers wrong -> red avg = half of blue
+    game.submitAnswer(alice.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    game.submitAnswer(cara.socket, {
+      submittedSentence: "Hello world",
+      submittedChunks: ["Hello", "world"],
+    })
+    game.submitAnswer(bob.socket, {
+      submittedSentence: "world Hello",
+      submittedChunks: ["world", "Hello"],
+    })
+    await vi.advanceTimersByTimeAsync(0)
+
+    const aliceResult = server.emitted
+      .filter(
+        (e) =>
+          e.target === alice.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.SHOW_RESULT,
+      )
+      .at(-1)
+    expect(aliceResult?.args[0]).toMatchObject({
+      data: { teamId: "red", teamRank: 2 },
+    })
+
+    // Check SHOW_LEADERBOARD includes team standings
+    game.showLeaderboard(host.socket)
+    const lb = server.emitted
+      .filter(
+        (e) =>
+          e.target === host.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.SHOW_LEADERBOARD,
+      )
+      .at(-1)
+
+    if (!lb) {
+      throw new Error("Expected SHOW_LEADERBOARD event")
+    }
+
+    const lbData = (
+      lb.args[0] as {
+        data: { teamLeaderboard: Array<{ teamId: string; points: number }> }
+      }
+    ).data
+    expect(lbData.teamLeaderboard[0]?.teamId).toBe("blue")
+    expect(lbData.teamLeaderboard[1]?.teamId).toBe("red")
+
+    // Reconnect preserves teamConfig and player.teamId
+    game.reconnectManager(host.socket)
+    expect(
+      host.emitted
+        .filter((e) => e.event === EVENTS.MANAGER.SUCCESS_RECONNECT)
+        .at(-1)?.args[0],
+    ).toMatchObject({
+      teamConfig: { enabled: true, teamCount: 2, scoring: "average" },
+    })
+
+    game.reconnectPlayer(
+      alice.socket,
+      game.getPlayerReconnectToken("team-a-c"),
+    )
+    expect(
+      alice.emitted
+        .filter((e) => e.event === EVENTS.PLAYER.SUCCESS_RECONNECT)
+        .at(-1)?.args[0],
+    ).toMatchObject({
+      player: { teamId: "red" },
+      teamConfig: { enabled: true, teamCount: 2, scoring: "average" },
+    })
+
+    // End early -> FINISHED includes teamTop and GameResult persists teams
+    game.endGameEarly(host.socket)
+    const finished = server.emitted
+      .filter(
+        (e) =>
+          e.target === host.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.FINISHED,
+      )
+      .at(-1)
+    expect(finished?.args[0]).toMatchObject({
+      data: {
+        teamTop: [
+          expect.objectContaining({ teamId: "blue" }),
+          expect.objectContaining({ teamId: "red" }),
+        ],
+      },
+    })
+
+    const savedResult = vi.mocked(configService.saveResult).mock.calls.at(-1)?.[0]
+    expect(savedResult?.teamScoring).toBe("average")
+    expect(savedResult?.teams?.map((t) => t.teamId)).toEqual(["blue", "red"])
+    expect(
+      savedResult?.players.find((p) => p.username === "Alice")?.teamId,
+    ).toBe("red")
+
+    game.destroy()
+  })
+
+  it("forwards teamId into MinigamePlayer on round launch", async () => {
+    const server = createMockServer()
+    const host = createMockSocket("team-h3", "team-h3-c")
+    const alice = createMockSocket("team-mg-a", "team-mg-a-c")
+    const game = new Game(server.io, host.socket, twoQuestionQuiz)
+
+    game.join(alice.socket, "Alice")
+    game.setTeamConfig(host.socket, { enabled: true, teamCount: 2 })
+    game.assignPlayerTeam(host.socket, alice.socket.id, "blue")
+
+    const startSpy = vi.spyOn(MinigameManager.prototype, "startRound")
+    const startPromise = game.start(host.socket, "versus")
+    await advanceToBuildSentence()
+    await startPromise
+
+    game.launchMinigameNow(host.socket, "floor-is-lava")
+    await vi.advanceTimersByTimeAsync(3_000)
+
+    const mgActive = server.emitted
+      .filter(
+        (e) =>
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.MINIGAME_ACTIVE,
+      )
+      .at(-1)
+
+    if (!mgActive) {
+      throw new Error("Expected MINIGAME_ACTIVE event")
+    }
+
+    const mgPlayers = (
+      mgActive.args[0] as {
+        data: { players: Array<{ username: string; teamId?: string }> }
+      }
+    ).data.players
+    expect(mgPlayers.find((p) => p.username === "Alice")?.teamId).toBe("blue")
+
+    startSpy.mockRestore()
+    game.destroy()
+  })
+})

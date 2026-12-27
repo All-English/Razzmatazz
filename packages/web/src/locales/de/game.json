@@ -259,5 +259,26 @@
   "resultRank": "Du hast den {{rank}} erreicht",
   "resultRankBehind": "Du hast den {{rank}} erreicht, hinter {{player}}",
   "retryConnection": "Erneut verbinden",
-  "selectLanguage": "Sprache auswählen"
+  "selectLanguage": "Sprache auswählen",
+  "teams": {
+    "red": "Team Rot",
+    "blue": "Team Blau",
+    "green": "Team Grün",
+    "gold": "Team Gold",
+    "teamMode": "Teammodus",
+    "teamCount": "Teams",
+    "assignmentLabel": "Zuteilung",
+    "assignmentAuto": "Auto",
+    "assignmentSelf": "Selbst wählen",
+    "scoringLabel": "Wertung",
+    "scoringAverage": "Schnitt",
+    "scoringTotal": "Gesamt",
+    "balanceTeams": "Teams mischen",
+    "moveTeam": "Team wechseln",
+    "pickYourTeam": "Wähle dein Team",
+    "teamLeaderboard": "Teamwertung",
+    "topPlayers": "Beste Spieler",
+    "continueToAwards": "Weiter zur Preisverleihung",
+    "teamRankSummary": "{{team}} · {{rank}} · {{points}} Pkt."
+  }
 }

@@ -425,6 +425,24 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
     withManagerGame(gameId, (game) => game.setAutoAdvance(enabled)),
   )
 
+  socket.on(EVENTS.MANAGER.SET_TEAM_CONFIG, ({ gameId, config }) =>
+    withManagerGame(gameId, (game) => game.setTeamConfig(socket, config)),
+  )
+
+  socket.on(EVENTS.MANAGER.BALANCE_TEAMS, ({ gameId }) =>
+    withManagerGame(gameId, (game) => game.balanceTeams(socket)),
+  )
+
+  socket.on(EVENTS.MANAGER.ASSIGN_PLAYER_TEAM, ({ gameId, playerId, teamId }) =>
+    withManagerGame(gameId, (game) =>
+      game.assignPlayerTeam(socket, playerId, teamId),
+    ),
+  )
+
+  socket.on(EVENTS.PLAYER.SELECT_TEAM, ({ gameId, teamId }) =>
+    withGame(gameId, socket, (game) => game.selectTeam(socket, teamId)),
+  )
+
   socket.on(EVENTS.MANAGER.START_GAME, ({ gameId, mode, options }) =>
     withManagerGame(gameId, (game) =>
       game.start(socket, mode ?? "versus", options),

@@ -3,7 +3,9 @@ import type {
   LobbyPollState,
   Player,
   SessionTimerState,
+  TeamConfig,
 } from "@razzia/common/types/game"
+import { DEFAULT_TEAM_CONFIG } from "@razzia/common/utils/teams"
 import type { StatusDataMap } from "@razzia/common/types/game/status"
 import type { ManagerConfig } from "@razzia/common/types/manager"
 import {
@@ -24,6 +26,7 @@ interface ManagerStore<T> {
   lobbyPoll: LobbyPollState | null
   locked: boolean
   autoAdvance: AutoAdvanceState
+  teamConfig: TeamConfig
 
   setConfig: (_config: ManagerConfig) => void
   setActiveQuizzId: (_id: string | null) => void
@@ -36,6 +39,7 @@ interface ManagerStore<T> {
   setLobbyPoll: (_poll: LobbyPollState | null) => void
   setLocked: (_locked: boolean) => void
   setAutoAdvance: (_state: AutoAdvanceState) => void
+  setTeamConfig: (_config: TeamConfig) => void
 
   resetGame: () => void
   reset: () => void
@@ -51,6 +55,7 @@ const initialGameState = {
   lobbyPoll: null,
   locked: false,
   autoAdvance: { enabled: false, remainingMs: null },
+  teamConfig: { ...DEFAULT_TEAM_CONFIG },
 }
 
 const initialState = {
@@ -75,6 +80,7 @@ export const useManagerStore = create<ManagerStore<StatusDataMap>>((set) => ({
   setLobbyPoll: (lobbyPoll) => set({ lobbyPoll }),
   setLocked: (locked) => set({ locked }),
   setAutoAdvance: (autoAdvance) => set({ autoAdvance }),
+  setTeamConfig: (teamConfig) => set({ teamConfig }),
 
   resetGame: () => set(initialGameState),
   reset: () => set(initialState),

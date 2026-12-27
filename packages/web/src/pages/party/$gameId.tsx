@@ -1,5 +1,6 @@
 import { EVENTS } from "@razzia/common/constants"
 import type { MinigamePlayer } from "@razzia/common/types/game"
+import { DEFAULT_TEAM_CONFIG } from "@razzia/common/utils/teams"
 import { STATUS } from "@razzia/common/types/game/status"
 import { getClientMinigame } from "@razzia/minigames/client-registry"
 import Loader from "@razzia/web/components/Loader"
@@ -64,6 +65,7 @@ const PracticePlayerOverlay = ({
   const username = player?.username ?? ""
   const avatar = player?.avatar
   const accessory = player?.accessory
+  const teamId = player?.teamId
 
   const me = useMemo<MinigamePlayer>(
     () => ({
@@ -73,8 +75,9 @@ const PracticePlayerOverlay = ({
       connected: true,
       ...(avatar ? { avatar } : {}),
       ...(accessory ? { accessory } : {}),
+      ...(teamId ? { teamId } : {}),
     }),
-    [socket.id, clientId, username, avatar, accessory],
+    [socket.id, clientId, username, avatar, accessory, teamId],
   )
 
   if (!plugin?.PracticePlayerView) {
@@ -112,6 +115,7 @@ const PlayerGamePage = () => {
     setInviteCode,
     setStatus,
     setLobbyPoll,
+    setTeamConfig,
     setPracticeMinigameId,
     reset,
     resetPracticeStats,
@@ -144,6 +148,7 @@ const PlayerGamePage = () => {
       player,
       currentQuestion,
       lobbyPoll,
+      teamConfig,
       practiceMinigameId: reconnectPracticeMinigameId,
       practiceRound,
       reconnectToken,
@@ -161,12 +166,17 @@ const PlayerGamePage = () => {
       })
       setQuestionStates(currentQuestion)
       setLobbyPoll(lobbyPoll ?? null)
+      setTeamConfig(teamConfig ?? { ...DEFAULT_TEAM_CONFIG })
       setPracticeMinigameId(reconnectPracticeMinigameId ?? null)
     },
   )
 
   useEvent(EVENTS.GAME.LOBBY_POLL, (poll) => {
     setLobbyPoll(poll)
+  })
+
+  useEvent(EVENTS.GAME.TEAM_CONFIG, (teamConfig) => {
+    setTeamConfig(teamConfig)
   })
 
   useEvent(EVENTS.PLAYER.UPDATE, (updatedPlayer) => {

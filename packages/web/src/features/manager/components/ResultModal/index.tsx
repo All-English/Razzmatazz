@@ -1,4 +1,5 @@
 import type { GameResult } from "@razzia/common/types/game"
+import { TEAM_PRESETS } from "@razzia/common/utils/teams"
 import ResultModalAnswers from "@razzia/web/features/manager/components/ResultModal/ResultModalAnswers"
 import ResultModalAwards from "@razzia/web/features/manager/components/ResultModal/ResultModalAwards"
 import ResultModalHeader from "@razzia/web/features/manager/components/ResultModal/ResultModalHeader"
@@ -57,6 +58,28 @@ const ResultModal = ({ result, onClose }: Props) => {
 
   let content = (
     <>
+      {result.teams && result.teams.length > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-200 bg-gray-50 px-5 py-2.5">
+          {result.teams.map((team, idx) => {
+            const preset = TEAM_PRESETS[team.teamId]
+
+            return (
+              <span
+                key={team.teamId}
+                className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-bold text-gray-800 shadow-xs"
+              >
+                <span className={clsx("size-2.5 rounded-full", preset.dotClass)} />
+                <span>
+                  #{idx + 1} {t(preset.labelKey, preset.defaultLabel)}
+                </span>
+                <span className="font-black text-gray-900 tabular-nums">
+                  {team.points}
+                </span>
+              </span>
+            )
+          })}
+        </div>
+      )}
       <ResultModalAnswers />
       <ResultModalStats />
       <div className="min-h-0 flex-1 overflow-x-auto overflow-y-auto">

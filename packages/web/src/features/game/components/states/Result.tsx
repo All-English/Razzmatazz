@@ -1,5 +1,6 @@
 import { QUESTION_TYPES } from "@razzia/common/constants"
 import type { CommonStatusDataMap } from "@razzia/common/types/game/status"
+import { TEAM_PRESETS } from "@razzia/common/utils/teams"
 import CircleCheck from "@razzia/web/features/game/components/icons/CircleCheck"
 import CircleXmark from "@razzia/web/features/game/components/icons/CircleXmark"
 import { useAudioStore } from "@razzia/web/features/game/stores/audio"
@@ -36,6 +37,9 @@ const Result = ({
     answers = [],
     submittedAnswerIds = [],
     correctAnswerIds = [],
+    teamId,
+    teamRank,
+    teamPoints,
   },
 }: Props) => {
   const updatePoints = usePlayerStore((state) => state.updatePoints)
@@ -274,7 +278,38 @@ const Result = ({
               })}
         </p>
       )}
-      {correct && (
+      {!isPracticeMode &&
+        teamId &&
+        teamRank !== undefined &&
+        teamPoints !== undefined && (
+          <div
+            className={clsx(
+              "mt-2 inline-flex items-center gap-2 rounded-full border px-4 py-1 text-sm font-black shadow-lg backdrop-blur-md",
+              TEAM_PRESETS[teamId].bgClass,
+              TEAM_PRESETS[teamId].borderClass,
+              "text-white",
+            )}
+          >
+            <span
+              className={clsx(
+                "size-2.5 rounded-full",
+                TEAM_PRESETS[teamId].dotClass,
+              )}
+            />
+            <span>
+              {t("game:teams.teamRankSummary", {
+                defaultValue: "{{team}} · {{rank}} · {{points}} pts",
+                team: t(
+                  TEAM_PRESETS[teamId].labelKey,
+                  TEAM_PRESETS[teamId].defaultLabel,
+                ),
+                rank: t("game:rank", { count: teamRank, ordinal: true }),
+                points: teamPoints,
+              })}
+            </span>
+          </div>
+        )}
+      {correct && points > 0 && (
         <span className="mt-2 animate-bounce rounded-lg bg-black/40 px-4 py-2 text-2xl font-bold text-white drop-shadow-lg">
           +{points}
         </span>

@@ -258,5 +258,26 @@
   "resultRank": "あなたの順位は{{rank}}です",
   "resultRankBehind": "{{player}}の後ろ、{{rank}}です",
   "retryConnection": "再接続を試す",
-  "selectLanguage": "言語を選択"
+  "selectLanguage": "言語を選択",
+  "teams": {
+    "red": "赤チーム",
+    "blue": "青チーム",
+    "green": "緑チーム",
+    "gold": "ゴールドチーム",
+    "teamMode": "チームモード",
+    "teamCount": "チーム数",
+    "assignmentLabel": "振り分け",
+    "assignmentAuto": "自動",
+    "assignmentSelf": "自分で選ぶ",
+    "scoringLabel": "採点",
+    "scoringAverage": "平均",
+    "scoringTotal": "合計",
+    "balanceTeams": "チームを均等化",
+    "moveTeam": "チームを移動",
+    "pickYourTeam": "チームを選ぶ",
+    "teamLeaderboard": "チーム順位",
+    "topPlayers": "上位プレイヤー",
+    "continueToAwards": "表彰式へ進む",
+    "teamRankSummary": "{{team}} · {{rank}} · {{points}} pt"
+  }
 }

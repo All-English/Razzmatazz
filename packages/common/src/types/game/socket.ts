@@ -18,6 +18,8 @@ import type {
   QuizzWithId,
   SessionAward,
   SessionTimerState,
+  TeamConfig,
+  TeamId,
 } from "@razzia/common/types/game"
 import type { Status, StatusDataMap } from "@razzia/common/types/game/status"
 import type { ManagerConfig } from "@razzia/common/types/manager"
@@ -107,6 +109,7 @@ export interface ServerToClientEvents {
   [EVENTS.GAME.LOBBY_POLL]: (_poll: LobbyPollState | null) => void
   [EVENTS.GAME.ROOM_LOCK_CHANGED]: (_locked: boolean) => void
   [EVENTS.GAME.AUTO_ADVANCE]: (_state: AutoAdvanceState) => void
+  [EVENTS.GAME.TEAM_CONFIG]: (_config: TeamConfig) => void
 
   // Player events
   [EVENTS.PLAYER.CHECK_PIN_RESULT]: (_data: { valid: boolean }) => void
@@ -120,9 +123,11 @@ export interface ServerToClientEvents {
       avatar?: string
       accessory?: string
       ready?: boolean
+      teamId?: TeamId
     }
     currentQuestion: GameUpdateQuestion
     lobbyPoll?: LobbyPollState | null
+    teamConfig?: TeamConfig
     practiceMinigameId?: string | null
     practiceRound?: number
     reconnectToken?: string
@@ -144,6 +149,7 @@ export interface ServerToClientEvents {
     minigameOptions?: MinigameSessionOptions | null
     locked?: boolean
     autoAdvance?: AutoAdvanceState
+    teamConfig?: TeamConfig
   }) => void
   [EVENTS.MANAGER.CONFIG]: (_config: ManagerConfig) => void
   [EVENTS.QUIZZ.DATA]: (_quizz: QuizzWithId) => void
@@ -293,6 +299,13 @@ export interface ClientToServerEvents {
   [EVENTS.MANAGER.SET_AUTO_ADVANCE]: (
     _message: MessageGameId & { enabled: boolean },
   ) => void
+  [EVENTS.MANAGER.SET_TEAM_CONFIG]: (
+    _message: MessageGameId & { config: Partial<TeamConfig> },
+  ) => void
+  [EVENTS.MANAGER.BALANCE_TEAMS]: (_message: MessageGameId) => void
+  [EVENTS.MANAGER.ASSIGN_PLAYER_TEAM]: (
+    _message: MessageGameId & { playerId: string; teamId: TeamId },
+  ) => void
 
   // Player actions
   [EVENTS.PLAYER.CHECK_PIN]: (_inviteCode: string) => void
@@ -328,6 +341,9 @@ export interface ClientToServerEvents {
   ) => void
   [EVENTS.PLAYER.VOTE_POLL]: (
     _message: MessageWithoutStatus<{ pollId: string; optionId: string }>,
+  ) => void
+  [EVENTS.PLAYER.SELECT_TEAM]: (
+    _message: MessageGameId & { teamId: TeamId },
   ) => void
 
   // Results actions

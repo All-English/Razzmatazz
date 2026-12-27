@@ -22,6 +22,8 @@ import type {
   Quizz,
   SessionAward,
   SessionTimerState,
+  TeamConfig,
+  TeamStanding,
 } from "@razzia/common/types/game"
 import type {
   Server,
@@ -40,6 +42,10 @@ import {
   getQuestionType,
   isSentenceQuestion,
 } from "@razzia/common/utils/questions"
+import {
+  computeTeamStandings,
+  getActiveTeamIds,
+} from "@razzia/common/utils/teams"
 import type { MinigameAction } from "@razzia/minigames/sdk"
 import type { CooldownTimer } from "@razzia/socket/services/game/cooldown-timer"
 import {
@@ -118,6 +124,7 @@ const toMinigamePlayer = (player: Player): MinigamePlayer => ({
   connected: player.connected,
   ...(player.avatar ? { avatar: player.avatar } : {}),
   ...(player.accessory ? { accessory: player.accessory } : {}),
+  ...(player.teamId ? { teamId: player.teamId } : {}),
 })
 
 export interface RoundStartOptions {
@@ -127,6 +134,7 @@ export interface RoundStartOptions {
   easyMode?: boolean
   timeLimitSec?: number
   autoAdvance?: boolean
+  teamConfig?: TeamConfig
   minigame?: MinigameSessionOptions
 }
 
@@ -201,6 +209,10 @@ export class RoundManager {
   private autoAdvanceEndsAt: number | null = null
   private autoAdvanceTimeout: ReturnType<typeof setTimeout> | null = null
   private autoAdvanceSeq = 0
+
+  // Team mode state (Versus mode only)
+  private activeTeamConfig: TeamConfig | null = null
+  private tempOldTeamLeaderboard: TeamStanding[] | null = null
 
   private originalQuizz: Quizz
 
@@ -595,6 +607,8 @@ export class RoundManager {
     this.clearSessionTimer()
     this.autoAdvanceEnabled = false
     this.clearAutoAdvanceTimer()
+    this.activeTeamConfig = null
+    this.tempOldTeamLeaderboard = null
     this.phaseSeq += 1
     this.sprintManager.reset()
     this.minigameManager.resetSession()
@@ -701,6 +715,11 @@ export class RoundManager {
     this.autoAdvanceEnabled =
       mode === "versus" && Boolean(options?.autoAdvance)
     this.clearAutoAdvanceTimer()
+    this.activeTeamConfig =
+      mode === "versus" && options?.teamConfig?.enabled
+        ? { ...options.teamConfig }
+        : null
+    this.tempOldTeamLeaderboard = null
     this.minigameOptions = options?.minigame ?? null
 
     if (
@@ -913,9 +932,35 @@ export class RoundManager {
 
     this.opts.players.replace(sortedPlayers)
 
+    const activeTeamIds = this.activeTeamConfig
+      ? getActiveTeamIds(this.activeTeamConfig.teamCount)
+      : null
+    const oldTeamStandings =
+      this.activeTeamConfig && activeTeamIds
+        ? computeTeamStandings(
+            oldLeaderboard,
+            activeTeamIds,
+            this.activeTeamConfig.scoring,
+          )
+        : null
+    const newTeamStandings =
+      this.activeTeamConfig && activeTeamIds
+        ? computeTeamStandings(
+            sortedPlayers,
+            activeTeamIds,
+            this.activeTeamConfig.scoring,
+          )
+        : null
+
     sortedResults.forEach((entry, index) => {
       const rank = index + 1
       const aheadPlayer = index > 0 ? sortedResults[index - 1].player : null
+      const teamIdx =
+        newTeamStandings && entry.player.teamId
+          ? newTeamStandings.findIndex((t) => t.teamId === entry.player.teamId)
+          : -1
+      const teamStanding =
+        teamIdx >= 0 && newTeamStandings ? newTeamStandings[teamIdx] : null
 
       this.opts.send(entry.player.id, STATUS.SHOW_RESULT, {
         questionType,
@@ -935,6 +980,13 @@ export class RoundManager {
               submittedAnswerIds: entry.lastAnswerIds,
               correctAnswerIds: question.solutions,
             }),
+        ...(teamStanding
+          ? {
+              teamId: teamStanding.teamId,
+              teamRank: teamIdx + 1,
+              teamPoints: teamStanding.points,
+            }
+          : {}),
       })
     })
 
@@ -971,6 +1023,7 @@ export class RoundManager {
 
     this.leaderboard = sortedPlayers
     this.tempOldLeaderboard = oldLeaderboard
+    this.tempOldTeamLeaderboard = oldTeamStandings
     this.playersAnswers = []
     this.answeredIds.clear()
     this.questionsSinceLastMinigame += 1
@@ -1175,13 +1228,27 @@ export class RoundManager {
     this.questionPhase = "leaderboard"
 
     const oldLeaderboard = this.tempOldLeaderboard ?? this.leaderboard
+    const teamLeaderboard = this.activeTeamConfig
+      ? computeTeamStandings(
+          this.leaderboard,
+          getActiveTeamIds(this.activeTeamConfig.teamCount),
+          this.activeTeamConfig.scoring,
+        )
+      : undefined
+    const oldTeamLeaderboard = teamLeaderboard
+      ? (this.tempOldTeamLeaderboard ?? teamLeaderboard)
+      : undefined
 
     this.opts.send(this.opts.getManagerId(), STATUS.SHOW_LEADERBOARD, {
       oldLeaderboard: oldLeaderboard.slice(0, 5),
       leaderboard: this.leaderboard.slice(0, 5),
+      ...(teamLeaderboard && oldTeamLeaderboard
+        ? { oldTeamLeaderboard, teamLeaderboard }
+        : {}),
     })
 
     this.tempOldLeaderboard = null
+    this.tempOldTeamLeaderboard = null
     this.scheduleAutoAdvanceForCurrentPhase()
   }
 
@@ -1952,6 +2019,34 @@ export class RoundManager {
       }))
     const includeSessionAwards =
       this.usedMinigameMode || this.minigameManager.hasPlayedAny()
+    const teamTop = this.activeTeamConfig
+      ? computeTeamStandings(
+          finalLeaderboard,
+          getActiveTeamIds(this.activeTeamConfig.teamCount),
+          this.activeTeamConfig.scoring,
+        )
+      : undefined
+    const teamFieldsForResult =
+      this.activeTeamConfig && teamTop
+        ? { teams: teamTop, teamScoring: this.activeTeamConfig.scoring }
+        : {}
+    const buildPlayerTeamFinish = (player: Player) => {
+      if (!teamTop || !player.teamId) {
+        return {}
+      }
+
+      const teamIdx = teamTop.findIndex((t) => t.teamId === player.teamId)
+
+      if (teamIdx === -1) {
+        return {}
+      }
+
+      return {
+        teamId: teamTop[teamIdx].teamId,
+        teamRank: teamIdx + 1,
+        teamPoints: teamTop[teamIdx].points,
+      }
+    }
 
     if (!includeSessionAwards) {
       this.opts.onGameFinished({
@@ -1962,13 +2057,16 @@ export class RoundManager {
           username: player.username,
           points: player.points,
           rank: index + 1,
+          ...(player.teamId ? { teamId: player.teamId } : {}),
         })),
         questions: this.questionsHistory,
+        ...teamFieldsForResult,
       })
 
       this.opts.send(this.opts.getManagerId(), STATUS.FINISHED, {
         subject: this.opts.quizz.subject,
         top,
+        ...(teamTop ? { teamTop } : {}),
       })
 
       finalLeaderboard.forEach((player, index) => {
@@ -1976,6 +2074,8 @@ export class RoundManager {
           subject: this.opts.quizz.subject,
           top,
           rank: index + 1,
+          ...(teamTop ? { teamTop } : {}),
+          ...buildPlayerTeamFinish(player),
         })
       })
 
@@ -1997,10 +2097,12 @@ export class RoundManager {
         username: player.username,
         points: player.points,
         rank: index + 1,
+        ...(player.teamId ? { teamId: player.teamId } : {}),
       })),
       questions: this.questionsHistory,
       quizStats,
       awards,
+      ...teamFieldsForResult,
     })
 
     this.opts.send(this.opts.getManagerId(), STATUS.FINISHED, {
@@ -2009,6 +2111,7 @@ export class RoundManager {
       quizStats,
       awards,
       playerStats: finalized.playerStats,
+      ...(teamTop ? { teamTop } : {}),
     })
 
     finalLeaderboard.forEach((player, index) => {
@@ -2019,6 +2122,8 @@ export class RoundManager {
         quizStats,
         awards,
         playerStats: finalized.playerStats,
+        ...(teamTop ? { teamTop } : {}),
+        ...buildPlayerTeamFinish(player),
       })
     })
   }

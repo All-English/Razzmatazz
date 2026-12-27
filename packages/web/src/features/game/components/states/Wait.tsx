@@ -1,5 +1,7 @@
 import { EVENTS } from "@razzia/common/constants"
+import type { TeamId } from "@razzia/common/types/game"
 import type { PlayerStatusDataMap } from "@razzia/common/types/game/status"
+import { getActiveTeamIds, TEAM_PRESETS } from "@razzia/common/utils/teams"
 import Loader from "@razzia/web/components/Loader"
 import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import AvatarPickerModal from "@razzia/web/features/game/components/AvatarPickerModal"
@@ -17,7 +19,7 @@ interface Props {
 const Wait = ({ data: { text, correctSentences } }: Props) => {
   const { t } = useTranslation()
   const { socket } = useSocket()
-  const { gameId, player, setPlayer, lobbyPoll, setMyPollVote } =
+  const { gameId, player, setPlayer, lobbyPoll, setMyPollVote, teamConfig } =
     usePlayerStore()
   const [currentSentenceIndex, setCurrentSentenceIndex] = useState(0)
   const [fadeState, setFadeState] = useState<"in" | "out">("in")
@@ -59,6 +61,21 @@ const Wait = ({ data: { text, correctSentences } }: Props) => {
       data: { pollId: lobbyPoll.id, optionId },
     })
   }
+
+  const handleSelectTeam = (teamId: TeamId) => {
+    if (!gameId || !teamConfig.enabled || teamConfig.assignment !== "self") {
+      return
+    }
+
+    setPlayer({ ...player, teamId })
+    socket.emit(EVENTS.PLAYER.SELECT_TEAM, { gameId, teamId })
+  }
+
+  const activeTeamIds = teamConfig.enabled
+    ? getActiveTeamIds(teamConfig.teamCount)
+    : []
+  const myTeamPreset =
+    teamConfig.enabled && player?.teamId ? TEAM_PRESETS[player.teamId] : null
 
   useEffect(() => {
     if (!correctSentences || correctSentences.length <= 1) {
@@ -115,6 +132,16 @@ const Wait = ({ data: { text, correctSentences } }: Props) => {
                   <p className="truncate text-lg font-black text-white">
                     {player?.username}
                   </p>
+                  {myTeamPreset && (
+                    <span
+                      className={clsx(
+                        "mt-1 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-black shadow-sm",
+                        myTeamPreset.badgeClass,
+                      )}
+                    >
+                      <span>{t(myTeamPreset.labelKey, myTeamPreset.defaultLabel)}</span>
+                    </span>
+                  )}
                 </div>
               </div>
               {isReady && (
@@ -160,6 +187,45 @@ const Wait = ({ data: { text, correctSentences } }: Props) => {
               </button>
             </div>
           </div>
+
+          {teamConfig.enabled && teamConfig.assignment === "self" && (
+            <div className="flex w-full flex-col gap-2.5 rounded-2xl border border-white/15 bg-slate-900/85 p-4 shadow-xl backdrop-blur-xl">
+              <p className="text-center text-xs font-black tracking-widest text-white/70 uppercase">
+                {t("game:teams.pickYourTeam", "Pick Your Team")}
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {activeTeamIds.map((teamId) => {
+                  const preset = TEAM_PRESETS[teamId]
+                  const selected = player?.teamId === teamId
+
+                  return (
+                    <button
+                      key={teamId}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => handleSelectTeam(teamId)}
+                      className={clsx(
+                        "flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 px-3 py-2 text-sm font-black transition-all active:scale-95",
+                        selected
+                          ? `${preset.badgeClass} border-white shadow-md`
+                          : `${preset.bgClass} ${preset.borderClass} text-white hover:brightness-125`,
+                      )}
+                    >
+                      <span
+                        className={clsx(
+                          "size-2.5 shrink-0 rounded-full",
+                          selected ? "bg-white" : preset.dotClass,
+                        )}
+                      />
+                      <span className="truncate">
+                        {t(preset.labelKey, preset.defaultLabel)}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
 
           {lobbyPoll && (
             <div className="flex w-full flex-col gap-3 rounded-2xl border border-amber-300/35 bg-slate-900/85 p-4 shadow-xl backdrop-blur-xl">

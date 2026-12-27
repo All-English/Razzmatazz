@@ -595,6 +595,17 @@ describe("clientEventValidators", () => {
 
     expect(setAutoResult.success).toBe(true)
 
+    const validTeamPayloads: Array<[keyof typeof clientEventValidators, unknown]> = [
+      [EVENTS.MANAGER.SET_TEAM_CONFIG, { gameId: "g1", config: { enabled: true, teamCount: 3, assignment: "self", scoring: "total" } }],
+      [EVENTS.MANAGER.BALANCE_TEAMS, { gameId: "g1" }],
+      [EVENTS.MANAGER.ASSIGN_PLAYER_TEAM, { gameId: "g1", playerId: "p1", teamId: "green" }],
+      [EVENTS.PLAYER.SELECT_TEAM, { gameId: "g1", teamId: "gold" }],
+    ]
+
+    for (const [event, payload] of validTeamPayloads) {
+      expect(clientEventValidators[event].safeParse(payload).success).toBe(true)
+    }
+
     const sandboxResult = clientEventValidators[
       EVENTS.SANDBOX.CREATE
     ].safeParse({
@@ -804,6 +815,9 @@ describe("clientEventValidators", () => {
         [EVENTS.SANDBOX.UPDATE_SETTINGS, null],
         [EVENTS.SANDBOX.UPDATE_SETTINGS, { sandboxId: "", gameSettings: {} }],
         [EVENTS.MANAGER.SET_AUTO_ADVANCE, { gameId: "g1", enabled: "yes" }],
+        [EVENTS.MANAGER.SET_TEAM_CONFIG, { gameId: "g1", config: { teamCount: 5 } }],
+        [EVENTS.MANAGER.ASSIGN_PLAYER_TEAM, { gameId: "g1", playerId: "", teamId: "red" }],
+        [EVENTS.PLAYER.SELECT_TEAM, { gameId: "g1", teamId: "purple" }],
         [
           EVENTS.SANDBOX.UPDATE_SETTINGS,
           { sandboxId: "sb-1", gameSettings: { bad: null } },

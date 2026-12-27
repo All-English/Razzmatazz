@@ -1,4 +1,5 @@
 import { EVENTS } from "@razzia/common/constants"
+import { DEFAULT_TEAM_CONFIG } from "@razzia/common/utils/teams"
 import { STATUS } from "@razzia/common/types/game/status"
 import AlertDialog from "@razzia/web/components/AlertDialog"
 import Loader from "@razzia/web/components/Loader"
@@ -45,6 +46,7 @@ const ManagerGamePage = () => {
     setLobbyPoll,
     setLocked,
     setAutoAdvance,
+    setTeamConfig,
   } = useManagerStore()
   const { setQuestionStates } = useQuestionStore()
   const { setMode, setMinigameOptions } = useGameModeStore()
@@ -98,6 +100,10 @@ const ManagerGamePage = () => {
     setAutoAdvance(state)
   })
 
+  useEvent(EVENTS.GAME.TEAM_CONFIG, (teamConfig) => {
+    setTeamConfig(teamConfig)
+  })
+
   useEffect(() => {
     if (
       isConnected &&
@@ -129,6 +135,7 @@ const ManagerGamePage = () => {
       lobbyPoll,
       locked,
       autoAdvance,
+      teamConfig,
       minigameOptions,
     }) => {
       setGameId(reconnectGameId)
@@ -140,6 +147,7 @@ const ManagerGamePage = () => {
       setSessionTimer(sessionTimer ?? null)
       setLobbyPoll(lobbyPoll ?? null)
       setAutoAdvance(autoAdvance ?? { enabled: false, remainingMs: null })
+      setTeamConfig(teamConfig ?? { ...DEFAULT_TEAM_CONFIG })
 
       let reconnectLocked = false
 

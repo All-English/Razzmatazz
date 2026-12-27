@@ -8,7 +8,11 @@ import type {
   MinigameSessionOptions,
   MinigameTriggerMode,
   Player,
+  TeamConfig,
+  TeamCount,
+  TeamId,
 } from "@razzia/common/types/game"
+import { getActiveTeamIds, TEAM_PRESETS } from "@razzia/common/utils/teams"
 import type { ManagerStatusDataMap } from "@razzia/common/types/game/status"
 import {
   isPartyMixEligible,
@@ -29,6 +33,7 @@ import {
   type FolderNode,
 } from "@razzia/web/features/manager/components/configurations/FolderSidebar"
 import {
+  ArrowRightLeft,
   BarChart3,
   Check,
   CheckCircle2,
@@ -40,6 +45,8 @@ import {
   LockOpen,
   Maximize2,
   Search,
+  Shuffle,
+  Users,
   Volume1,
   Volume2,
   VolumeX,
@@ -108,6 +115,7 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
     lobbyPoll,
     locked,
     setLocked,
+    teamConfig,
   } = useManagerStore()
   const { socket } = useSocket()
   const webUrl = window.location.origin
@@ -552,6 +560,46 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
     })
   }
 
+  const updateTeamConfig = (patch: Partial<TeamConfig>) => {
+    if (!gameId) {
+      return
+    }
+
+    socket.emit(EVENTS.MANAGER.SET_TEAM_CONFIG, {
+      gameId,
+      config: patch,
+    })
+  }
+
+  const handleBalanceTeams = () => {
+    if (!gameId || !teamConfig.enabled) {
+      return
+    }
+
+    socket.emit(EVENTS.MANAGER.BALANCE_TEAMS, { gameId })
+  }
+
+  const handleMovePlayerTeam = (player: Player) => {
+    if (!gameId || !teamConfig.enabled) {
+      return
+    }
+
+    const activeIds = getActiveTeamIds(teamConfig.teamCount)
+    const currentIdx = player.teamId ? activeIds.indexOf(player.teamId) : -1
+    const nextTeamId: TeamId = activeIds[(currentIdx + 1) % activeIds.length]
+
+    socket.emit(EVENTS.MANAGER.ASSIGN_PLAYER_TEAM, {
+      gameId,
+      playerId: player.id,
+      teamId: nextTeamId,
+    })
+  }
+
+  const isTeamModeView = gameMode === "versus" && teamConfig.enabled
+  const activeTeamIds = isTeamModeView
+    ? getActiveTeamIds(teamConfig.teamCount)
+    : []
+
   const handleQuizChange = (quizId: string) => {
     if (!gameId) {
       return
@@ -887,6 +935,18 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                   </>
                 )}
               </button>
+
+              {isTeamModeView && (
+                <button
+                  type="button"
+                  onClick={handleBalanceTeams}
+                  disabled={playerList.length < 2}
+                  className="flex cursor-pointer items-center gap-2 rounded-xl border border-sky-300/40 bg-sky-500/20 px-4 py-2.5 text-base font-bold text-sky-100 shadow-inner transition-all hover:bg-sky-500/30 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 md:text-lg"
+                >
+                  <Shuffle className="size-5 shrink-0 text-sky-300" />
+                  <span>{t("game:teams.balanceTeams", "Balance Teams")}</span>
+                </button>
+              )}
             </div>
 
             {lobbyPoll && (
@@ -897,60 +957,179 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
               />
             )}
 
-            {/* Players Grid with Scrollbar */}
-            <div className="flex max-h-[540px] min-h-[280px] w-full flex-1 flex-wrap content-start items-start justify-center gap-3.5 overflow-y-auto rounded-xl border border-white/10 bg-black/15 p-5 lg:max-h-[58vh]">
-              {playerList.map((player) => {
-                const isAway = !player.connected
+            {/* Players Grid or Grouped Team Columns */}
+            {isTeamModeView ? (
+              <div
+                className={clsx(
+                  "grid max-h-[540px] min-h-[280px] w-full flex-1 gap-3.5 overflow-y-auto rounded-xl border border-white/10 bg-black/15 p-4 lg:max-h-[58vh]",
+                  activeTeamIds.length === 3
+                    ? "grid-cols-1 md:grid-cols-3"
+                    : "grid-cols-1 sm:grid-cols-2",
+                )}
+              >
+                {activeTeamIds.map((teamId) => {
+                  const preset = TEAM_PRESETS[teamId]
+                  const teamMembers = playerList.filter(
+                    (p) => p.teamId === teamId,
+                  )
 
-                return (
-                  <button
-                    key={player.id}
-                    type="button"
-                    className={clsx(
-                      "group relative flex max-w-full cursor-pointer items-center gap-3 rounded-2xl py-2.5 pr-6 pl-3.5 font-bold shadow-lg transition-all hover:scale-95 hover:bg-rose-600 hover:text-white",
-                      isAway
-                        ? "border-2 border-dashed border-white/45 bg-slate-700/75 text-white opacity-65 saturate-50"
-                        : "bg-primary text-slate-950",
-                      player.ready && !isAway && "ring-2 ring-emerald-400/90",
-                    )}
-                    onClick={handleRemoveClick(player)}
-                    title={t("game:clickToRemove", "Click to remove player")}
-                  >
-                    {player.ready && !isAway && (
-                      <span
-                        className="absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full bg-emerald-500 text-white shadow-md ring-2 ring-slate-950/60"
-                        title={t("game:lobby.readyBadge", "Ready")}
-                      >
-                        <Check className="size-3.5 stroke-[3]" />
+                  return (
+                    <div
+                      key={teamId}
+                      className={clsx(
+                        "flex flex-col gap-2.5 rounded-2xl border-2 p-3.5 shadow-lg",
+                        preset.bgClass,
+                        preset.borderClass,
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2 border-b border-white/15 pb-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className={clsx(
+                              "size-3 shrink-0 rounded-full ring-2 ring-white/50",
+                              preset.dotClass,
+                            )}
+                          />
+                          <h4 className="truncate text-lg font-black text-white drop-shadow-sm">
+                            {t(preset.labelKey, preset.defaultLabel)}
+                          </h4>
+                        </div>
+                        <span
+                          className={clsx(
+                            "rounded-full px-2.5 py-0.5 text-xs font-black tabular-nums",
+                            preset.badgeClass,
+                          )}
+                        >
+                          {teamMembers.length}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap content-start gap-2">
+                        {teamMembers.map((player) => {
+                          const isAway = !player.connected
+
+                          return (
+                            <div
+                              key={player.id}
+                              className={clsx(
+                                "relative flex max-w-full items-center gap-2 rounded-xl bg-slate-950/65 py-1.5 pr-2 pl-2.5 font-bold text-white shadow-md",
+                                isAway &&
+                                  "border border-dashed border-white/40 opacity-65 saturate-50",
+                                player.ready &&
+                                  !isAway &&
+                                  "ring-2 ring-emerald-400/90",
+                              )}
+                            >
+                              <AvatarCharacter
+                                avatar={player.avatar}
+                                accessory={player.accessory}
+                                size={36}
+                                pose="idle"
+                              />
+                              <span className="max-w-[9rem] truncate text-base font-extrabold">
+                                {player.username}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  handleMovePlayerTeam(player)
+                                }}
+                                title={t("game:teams.moveTeam", "Move team")}
+                                aria-label={t(
+                                  "game:teams.moveTeam",
+                                  "Move team",
+                                )}
+                                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-white/10 text-white/80 transition-colors hover:bg-white/25 hover:text-white"
+                              >
+                                <ArrowRightLeft className="size-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  handleRemoveClick(player)()
+                                }}
+                                title={t(
+                                  "game:clickToRemove",
+                                  "Click to remove player",
+                                )}
+                                aria-label={t(
+                                  "game:clickToRemove",
+                                  "Click to remove player",
+                                )}
+                                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-white/10 text-white/70 transition-colors hover:bg-rose-600 hover:text-white"
+                              >
+                                <X className="size-3.5" />
+                              </button>
+                            </div>
+                          )
+                        })}
+                        {teamMembers.length === 0 && (
+                          <p className="py-2 text-xs font-semibold text-white/55">
+                            —
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <div className="flex max-h-[540px] min-h-[280px] w-full flex-1 flex-wrap content-start items-start justify-center gap-3.5 overflow-y-auto rounded-xl border border-white/10 bg-black/15 p-5 lg:max-h-[58vh]">
+                {playerList.map((player) => {
+                  const isAway = !player.connected
+
+                  return (
+                    <button
+                      key={player.id}
+                      type="button"
+                      className={clsx(
+                        "group relative flex max-w-full cursor-pointer items-center gap-3 rounded-2xl py-2.5 pr-6 pl-3.5 font-bold shadow-lg transition-all hover:scale-95 hover:bg-rose-600 hover:text-white",
+                        isAway
+                          ? "border-2 border-dashed border-white/45 bg-slate-700/75 text-white opacity-65 saturate-50"
+                          : "bg-primary text-slate-950",
+                        player.ready && !isAway && "ring-2 ring-emerald-400/90",
+                      )}
+                      onClick={handleRemoveClick(player)}
+                      title={t("game:clickToRemove", "Click to remove player")}
+                    >
+                      {player.ready && !isAway && (
+                        <span
+                          className="absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full bg-emerald-500 text-white shadow-md ring-2 ring-slate-950/60"
+                          title={t("game:lobby.readyBadge", "Ready")}
+                        >
+                          <Check className="size-3.5 stroke-[3]" />
+                        </span>
+                      )}
+                      {isAway && (
+                        <span className="absolute -top-2.5 -right-2 inline-flex items-center gap-1 rounded-full bg-slate-950/90 px-2 py-0.5 text-[11px] font-black tracking-wide text-amber-200 uppercase shadow-md ring-1 ring-amber-300/50">
+                          <span className="size-1.5 rounded-full bg-amber-300" />
+                          <span>{t("game:awayBadge", "Away")}</span>
+                        </span>
+                      )}
+                      <AvatarCharacter
+                        avatar={player.avatar}
+                        accessory={player.accessory}
+                        size={56}
+                        pose="idle"
+                      />
+                      <span className="text-2xl font-extrabold tracking-tight break-words group-hover:line-through group-hover:decoration-2 sm:text-3xl md:text-4xl">
+                        {player.username}
                       </span>
+                    </button>
+                  )
+                })}
+                {playerList.length === 0 && (
+                  <p className="m-auto animate-pulse py-8 text-base font-medium text-white/50 md:text-lg">
+                    {t(
+                      "game:waitingForPlayersToJoin",
+                      "Waiting for players to connect...",
                     )}
-                    {isAway && (
-                      <span className="absolute -top-2.5 -right-2 inline-flex items-center gap-1 rounded-full bg-slate-950/90 px-2 py-0.5 text-[11px] font-black tracking-wide text-amber-200 uppercase shadow-md ring-1 ring-amber-300/50">
-                        <span className="size-1.5 rounded-full bg-amber-300" />
-                        <span>{t("game:awayBadge", "Away")}</span>
-                      </span>
-                    )}
-                    <AvatarCharacter
-                      avatar={player.avatar}
-                      accessory={player.accessory}
-                      size={56}
-                      pose="idle"
-                    />
-                    <span className="text-2xl font-extrabold tracking-tight break-words group-hover:line-through group-hover:decoration-2 sm:text-3xl md:text-4xl">
-                      {player.username}
-                    </span>
-                  </button>
-                )
-              })}
-              {playerList.length === 0 && (
-                <p className="m-auto animate-pulse py-8 text-base font-medium text-white/50 md:text-lg">
-                  {t(
-                    "game:waitingForPlayersToJoin",
-                    "Waiting for players to connect...",
-                  )}
-                </p>
-              )}
-            </div>
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -1122,6 +1301,114 @@ const Room = ({ data: { text, inviteCode, locked: initialLocked } }: Props) => {
                       {t("game:lobby.autoAdvance", "Auto-Advance Rounds")}
                     </span>
                   </label>
+
+                  <div className="mt-2.5 flex flex-col gap-2.5 rounded-xl border border-white/10 bg-black/20 p-3">
+                    <label className="flex cursor-pointer items-center gap-3 text-sm font-semibold text-white select-none hover:text-white/90">
+                      <div className="relative shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={teamConfig.enabled}
+                          onChange={(e) =>
+                            updateTeamConfig({ enabled: e.target.checked })
+                          }
+                          className="peer sr-only"
+                        />
+                        <div className="peer-checked:bg-primary peer-checked:border-primary h-5 w-9 rounded-full border border-white/20 bg-white/10 transition-all duration-200" />
+                        <div className="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-200 peer-checked:translate-x-4" />
+                      </div>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users className="size-4 text-sky-300" />
+                        <span>{t("game:teams.teamMode", "Team Mode")}</span>
+                      </span>
+                    </label>
+
+                    {teamConfig.enabled && (
+                      <div className="flex flex-col gap-2 pt-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-white/75">
+                            {t("game:teams.teamCount", "Teams")}
+                          </span>
+                          <div className="flex gap-1">
+                            {([2, 3, 4] as TeamCount[]).map((count) => (
+                              <button
+                                key={count}
+                                type="button"
+                                aria-pressed={teamConfig.teamCount === count}
+                                onClick={() =>
+                                  updateTeamConfig({ teamCount: count })
+                                }
+                                className={clsx(
+                                  "min-w-9 cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-black transition-all",
+                                  teamConfig.teamCount === count
+                                    ? "border-primary bg-primary text-slate-950 shadow-sm"
+                                    : "border-white/15 bg-white/10 text-white/85 hover:bg-white/20",
+                                )}
+                              >
+                                {count}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-white/75">
+                            {t("game:teams.assignmentLabel", "Assign")}
+                          </span>
+                          <div className="flex gap-1">
+                            {(["auto", "self"] as const).map((mode) => (
+                              <button
+                                key={mode}
+                                type="button"
+                                aria-pressed={teamConfig.assignment === mode}
+                                onClick={() =>
+                                  updateTeamConfig({ assignment: mode })
+                                }
+                                className={clsx(
+                                  "cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-bold transition-all",
+                                  teamConfig.assignment === mode
+                                    ? "border-primary bg-primary text-slate-950 shadow-sm"
+                                    : "border-white/15 bg-white/10 text-white/85 hover:bg-white/20",
+                                )}
+                              >
+                                {mode === "auto"
+                                  ? t("game:teams.assignmentAuto", "Auto")
+                                  : t(
+                                      "game:teams.assignmentSelf",
+                                      "Students Pick",
+                                    )}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-white/75">
+                            {t("game:teams.scoringLabel", "Scoring")}
+                          </span>
+                          <div className="flex gap-1">
+                            {(["average", "total"] as const).map((scoring) => (
+                              <button
+                                key={scoring}
+                                type="button"
+                                aria-pressed={teamConfig.scoring === scoring}
+                                onClick={() => updateTeamConfig({ scoring })}
+                                className={clsx(
+                                  "cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-bold transition-all",
+                                  teamConfig.scoring === scoring
+                                    ? "border-primary bg-primary text-slate-950 shadow-sm"
+                                    : "border-white/15 bg-white/10 text-white/85 hover:bg-white/20",
+                                )}
+                              >
+                                {scoring === "average"
+                                  ? t("game:teams.scoringAverage", "Average")
+                                  : t("game:teams.scoringTotal", "Total")}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 

@@ -5,7 +5,7 @@ import {
   pickRandomAvatarId,
 } from "@razzia/common/avatars"
 import { EVENTS } from "@razzia/common/constants"
-import type { Player } from "@razzia/common/types/game"
+import type { Player, TeamId } from "@razzia/common/types/game"
 import type { Server, Socket } from "@razzia/common/types/game/socket"
 import { usernameValidator } from "@razzia/common/validators/auth"
 import { throttle } from "@razzia/socket/utils/throttle"
@@ -194,6 +194,46 @@ export class PlayerManager {
     this.io.to(this.getManagerId()).emit(EVENTS.MANAGER.UPDATE_PLAYER, player)
 
     return player
+  }
+
+  setTeam(playerId: string, teamId?: TeamId): Player | undefined {
+    const player = this.findById(playerId)
+
+    if (!player) {
+      return undefined
+    }
+
+    if (teamId) {
+      player.teamId = teamId
+    } else {
+      delete player.teamId
+    }
+
+    this.io.to(player.id).emit(EVENTS.PLAYER.UPDATE, player)
+    this.io.to(this.getManagerId()).emit(EVENTS.MANAGER.UPDATE_PLAYER, player)
+
+    return player
+  }
+
+  applyTeamAssignments(
+    assignments: ReadonlyMap<string, TeamId | undefined>,
+  ): void {
+    for (const [playerId, teamId] of assignments.entries()) {
+      const player = this.findById(playerId)
+
+      if (!player || player.teamId === teamId) {
+        continue
+      }
+
+      if (teamId) {
+        player.teamId = teamId
+      } else {
+        delete player.teamId
+      }
+
+      this.io.to(player.id).emit(EVENTS.PLAYER.UPDATE, player)
+      this.io.to(this.getManagerId()).emit(EVENTS.MANAGER.UPDATE_PLAYER, player)
+    }
   }
 
   kick(socket: Socket, playerId: string): boolean {

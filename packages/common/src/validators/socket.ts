@@ -9,6 +9,10 @@ const optionalGameIdObject = z.object({ gameId: z.string().optional() })
 const sandboxIdObject = z.object({ sandboxId: nonEmptyString })
 const noPayload = z.undefined()
 const gameModeSchema = z.enum(["versus", "practice"])
+const teamIdSchema = z.enum(["red", "blue", "green", "gold"])
+const teamCountSchema = z.union([z.literal(2), z.literal(3), z.literal(4)])
+const teamAssignmentSchema = z.enum(["auto", "self"])
+const teamScoringSchema = z.enum(["average", "total"])
 const minigameSettingsValuesSchema = z.record(
   z.string(),
   z.union([z.string(), z.number(), z.boolean()]),
@@ -175,6 +179,21 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
     gameId: z.string().optional(),
     enabled: z.boolean(),
   }),
+  [EVENTS.MANAGER.SET_TEAM_CONFIG]: z.object({
+    gameId: z.string().optional(),
+    config: z.object({
+      enabled: z.boolean().optional(),
+      teamCount: teamCountSchema.optional(),
+      assignment: teamAssignmentSchema.optional(),
+      scoring: teamScoringSchema.optional(),
+    }),
+  }),
+  [EVENTS.MANAGER.BALANCE_TEAMS]: optionalGameIdObject,
+  [EVENTS.MANAGER.ASSIGN_PLAYER_TEAM]: z.object({
+    gameId: z.string().optional(),
+    playerId: nonEmptyString,
+    teamId: teamIdSchema,
+  }),
 
   // Quizz actions
   [EVENTS.QUIZZ.GET]: nonEmptyString,
@@ -247,6 +266,10 @@ export const clientEventValidators: Record<ValidatedClientEvent, z.ZodType> = {
       pollId: nonEmptyString,
       optionId: nonEmptyString,
     }),
+  }),
+  [EVENTS.PLAYER.SELECT_TEAM]: z.object({
+    gameId: z.string().optional(),
+    teamId: teamIdSchema,
   }),
 
   // Minigame actions

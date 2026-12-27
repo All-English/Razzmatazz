@@ -1,10 +1,13 @@
+import type { TeamStanding } from "@razzia/common/types/game"
 import type { ManagerStatusDataMap } from "@razzia/common/types/game/status"
+import { TEAM_PRESETS } from "@razzia/common/utils/teams"
 import AvatarCharacter from "@razzia/web/components/AvatarCharacter"
 import AwardCeremony from "@razzia/web/features/game/components/states/AwardCeremony"
 import { useAudioStore } from "@razzia/web/features/game/stores/audio"
 import { SFX } from "@razzia/web/features/game/utils/constants"
 import useScreenSize from "@razzia/web/hooks/useScreenSize"
 import clsx from "clsx"
+import { ArrowRight } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import ReactConfetti from "react-confetti"
 import { useTranslation } from "react-i18next"
@@ -317,7 +320,220 @@ const ClassicPodium = ({
   )
 }
 
-const Podium = ({ data: { subject, top, awards, quizStats } }: Props) => {
+const TeamPodium = ({
+  subject,
+  teamTop,
+  onContinueToAwards,
+}: {
+  subject: string
+  teamTop: TeamStanding[]
+  onContinueToAwards?: () => void
+}) => {
+  const { t } = useTranslation()
+  const podiumTeams = teamTop.slice(0, 3)
+  const apparition = usePodiumAnimation(podiumTeams.length)
+  const { width, height } = useScreenSize()
+
+  useEffect(() => {
+    if (!onContinueToAwards || apparition < 4) {
+      return undefined
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.code === "Space" || event.code === "ArrowRight") {
+        event.preventDefault()
+        onContinueToAwards()
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown)
+
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [onContinueToAwards, apparition])
+
+  const slots: Array<{
+    team: TeamStanding
+    rank: 1 | 2 | 3
+    heightClass: string
+    revealAt: number
+    zClass: string
+  }> = [
+    ...(podiumTeams[1]
+      ? [
+          {
+            team: podiumTeams[1],
+            rank: 2 as const,
+            heightClass: "h-[50%]",
+            revealAt: 2,
+            zClass: "z-20",
+          },
+        ]
+      : []),
+    ...(podiumTeams[0]
+      ? [
+          {
+            team: podiumTeams[0],
+            rank: 1 as const,
+            heightClass: "h-[60%]",
+            revealAt: 3,
+            zClass: "z-30",
+          },
+        ]
+      : []),
+    ...(podiumTeams[2]
+      ? [
+          {
+            team: podiumTeams[2],
+            rank: 3 as const,
+            heightClass: "h-[40%]",
+            revealAt: 1,
+            zClass: "z-10",
+          },
+        ]
+      : []),
+  ]
+
+  return (
+    <>
+      {apparition >= 4 && (
+        <ReactConfetti
+          width={width}
+          height={height}
+          className="h-full w-full"
+        />
+      )}
+
+      {apparition >= 3 && podiumTeams.length >= 3 && (
+        <div className="pointer-events-none absolute min-h-dvh w-full overflow-hidden">
+          <div className="spotlight"></div>
+        </div>
+      )}
+
+      <section className="relative mx-auto flex w-full max-w-7xl flex-1 flex-col items-center justify-between px-4">
+        <div className="flex flex-col items-center gap-2 text-center">
+          <h2 className="anim-show text-3xl font-bold text-white drop-shadow-lg md:text-4xl lg:text-5xl">
+            {subject}
+          </h2>
+          {teamTop[3] && (
+            <div className="flex items-center gap-2 rounded-full border border-white/20 bg-black/45 px-4 py-1 text-sm font-bold text-white backdrop-blur-md">
+              <span
+                className={clsx(
+                  "size-2.5 rounded-full",
+                  TEAM_PRESETS[teamTop[3].teamId].dotClass,
+                )}
+              />
+              <span>
+                #4{" "}
+                {t(
+                  TEAM_PRESETS[teamTop[3].teamId].labelKey,
+                  TEAM_PRESETS[teamTop[3].teamId].defaultLabel,
+                )}
+              </span>
+              <span className="tabular-nums">{teamTop[3].points} pts</span>
+            </div>
+          )}
+        </div>
+
+        <div
+          style={{ gridTemplateColumns: `repeat(${slots.length}, 1fr)` }}
+          className="grid w-full max-w-220 flex-1 items-end justify-center gap-2 overflow-x-visible overflow-y-hidden"
+        >
+          {slots.map(({ team, rank, heightClass, revealAt, zClass }) => {
+            const preset = TEAM_PRESETS[team.teamId]
+            const isVisible = apparition >= revealAt
+            const isCelebrating = apparition >= 4
+
+            return (
+              <div
+                key={team.teamId}
+                className={clsx(
+                  "flex w-full translate-y-full flex-col items-center gap-3 opacity-0 transition-all",
+                  heightClass,
+                  zClass,
+                  isVisible && "translate-y-0! opacity-100",
+                )}
+              >
+                <div
+                  className={clsx(
+                    "flex flex-col items-center gap-1.5",
+                    rank === 1 && "opacity-0",
+                    isCelebrating && "anim-balanced opacity-100",
+                  )}
+                >
+                  <div className="flex -space-x-3">
+                    {team.members.slice(0, 4).map((member) => (
+                      <AvatarCharacter
+                        key={member.id}
+                        avatar={member.avatar}
+                        accessory={member.accessory}
+                        size={rank === 1 ? 66 : 54}
+                        pose={isCelebrating ? "celebrate" : "idle"}
+                      />
+                    ))}
+                  </div>
+                  <p className="overflow-visible text-center text-2xl font-black whitespace-nowrap text-white drop-shadow-lg md:text-4xl">
+                    {t(preset.labelKey, preset.defaultLabel)}
+                  </p>
+                </div>
+
+                <div
+                  style={{ backgroundColor: preset.colorHex }}
+                  className="flex h-full w-full flex-col items-center gap-3 rounded-t-2xl border-x-2 border-t-2 border-white/40 pt-6 text-center shadow-2xl"
+                >
+                  <Medal rank={rank} />
+                  <p className="text-3xl font-black text-white tabular-nums drop-shadow-sm md:text-4xl">
+                    {team.points}
+                  </p>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+
+        {onContinueToAwards && (
+          <div className="absolute right-4 bottom-6 z-40">
+            <button
+              type="button"
+              onClick={onContinueToAwards}
+              className="flex cursor-pointer items-center gap-2 rounded-2xl border-2 border-amber-300/70 bg-slate-950/85 px-5 py-3 text-base font-black text-amber-100 shadow-2xl backdrop-blur-md transition-all hover:bg-amber-500 hover:text-slate-950 active:scale-95"
+            >
+              <span>
+                {t(
+                  "game:teams.continueToAwards",
+                  "Continue to Award Ceremony",
+                )}
+              </span>
+              <ArrowRight className="size-5 shrink-0" />
+            </button>
+          </div>
+        )}
+      </section>
+    </>
+  )
+}
+
+const Podium = ({
+  data: { subject, top, awards, quizStats, teamTop },
+}: Props) => {
+  const [awardsViewFor, setAwardsViewFor] = useState<TeamStanding[] | null>(
+    null,
+  )
+  const hasAwards = Boolean(awards && awards.length > 0)
+  const hasTeams = Boolean(teamTop && teamTop.length > 0)
+  const showAwards = awardsViewFor === teamTop
+
+  if (hasTeams && teamTop && (!hasAwards || !showAwards)) {
+    return (
+      <TeamPodium
+        subject={subject}
+        teamTop={teamTop}
+        onContinueToAwards={
+          hasAwards ? () => setAwardsViewFor(teamTop) : undefined
+        }
+      />
+    )
+  }
+
   if (awards && awards.length > 0) {
     return (
       <AwardCeremony subject={subject} awards={awards} quizStats={quizStats} />

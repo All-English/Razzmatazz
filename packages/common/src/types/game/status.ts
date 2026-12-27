@@ -8,6 +8,8 @@ import type {
   QuestionType,
   QuizPlayerStat,
   SessionAward,
+  TeamId,
+  TeamStanding,
 } from "@razzia/common/types/game"
 
 export const STATUS = {
@@ -66,6 +68,9 @@ export interface CommonStatusDataMap {
     answers?: string[]
     submittedAnswerIds?: number[]
     correctAnswerIds?: number[]
+    teamId?: TeamId
+    teamRank?: number
+    teamPoints?: number
   }
   WAIT: { text: string; correctSentences?: string[] }
   FINISHED: {
@@ -78,6 +83,10 @@ export interface CommonStatusDataMap {
     quizStats?: QuizPlayerStat[]
     awards?: SessionAward[]
     playerStats?: Record<string, Record<string, string | number>>
+    teamTop?: TeamStanding[]
+    teamId?: TeamId
+    teamRank?: number
+    teamPoints?: number
   }
   MINIGAME_INTRO: {
     minigameId: string
@@ -116,7 +125,12 @@ interface ManagerExtraStatus {
     solutions?: number[]
     responses?: Record<number, number>
   }
-  SHOW_LEADERBOARD: { oldLeaderboard: Player[]; leaderboard: Player[] }
+  SHOW_LEADERBOARD: {
+    oldLeaderboard: Player[]
+    leaderboard: Player[]
+    oldTeamLeaderboard?: TeamStanding[]
+    teamLeaderboard?: TeamStanding[]
+  }
   PRACTICE_PROGRESS: {
     students: PracticeProgress[]
     subject: string
