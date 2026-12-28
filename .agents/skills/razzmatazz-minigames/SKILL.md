@@ -187,6 +187,25 @@ Before writing any code:
   as untrusted `unknown`. Check field types with `typeof` and clamp numbers.
 - **Reconnect safety:** Implement `onPlayerReconnect` (send snapshot to
   `player.id`) and `onHostReconnect` (send snapshot via `ctx.emitToHost`).
+- **Performance guardrails (20 Hz server & 60 fps Canvas):**
+  - Never call `emitFrame(ctx)` inside `onPlayerAction` when the game runs a
+    `ctx.startLoop(...)` frame loop; send tiny targeted feedback (`hitResult`,
+    `sliceFx`, `player-state`) and let the loop coalesce full room frames.
+  - Snapshot `const { players } = ctx` once per tick (never inside inner loops)
+    and use an advancing cursor index for chronological arrays (notes,
+    obstacles, waves).
+  - Never call React `setFrame(payload)` on every 20 Hz frame; use
+    `useThrottledFrame` from `../../sdk/client-types` (immediate `onFrame` ref
+    update for 60 fps Canvas, 250 ms throttled React HUD state).
+  - Cache static Canvas backgrounds (floors, tile walls, vignettes, tank
+    frames) onto offscreen `<canvas>` elements, batch grid/tile lines into one
+    `beginPath()` + `stroke()`, avoid per-entity `ctx.shadowBlur` in 60 fps
+    loops, and hoist `Intl.Collator` / cache derived layouts per
+    `(snapshot, players)`.
+  - Pass padded camera `cullBounds` when zooming `PlayerView` on maps, and cap
+    crowded `HostView` avatar draws with a `+{N}` overflow badge.
+  - Never hand-roll dual `onPointerMove` + `window` drag listeners (always use
+    `useVirtualThumbstick`).
 - **Strict TypeScript & `.oxlintrc.json` rules:**
   - `verbatimModuleSyntax` (`import type` for type-only imports)
   - `erasableSyntaxOnly` (no `enum` or constructor parameter properties)
@@ -223,6 +242,7 @@ Before writing any code:
    - **Preview Awards** layout and tie handling
    - Real tablet/phone join via the Sandbox PIN/QR code (and check the landscape tablet preview in Sandbox)
    - Visual screenshot check: when browser/screenshot tools are available, capture and visually inspect actual `HostView` and landscape-tablet `PlayerView` frames in `/manager/sandbox` (with optional blind A/B critique on major polish passes)
+   - Performance guardrails check: confirm the Event Log does not spam full `"frame"` packets on every player tap, Canvas/HUD stays smooth with bots (`useThrottledFrame` throttling React state, static backdrops cached, zoomed cameras culled)
    Once verified, flip `devOnly: true` to `false` (or remove it) and rebuild.
 4. **Repo hygiene:** Never stage or commit the pre-existing untracked
    `skills.md` file at repo root. Only run `./deploy.sh` (HTPC deploy) or

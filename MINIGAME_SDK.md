@@ -92,7 +92,7 @@ That's it! Keep `manifest.id` identical across `manifest.ts`, `server.ts`, and `
 | --- | --- |
 | `manifest.ts` | `import type { MinigameManifest } from "@razzia/common/types/game"` |
 | `server.ts` | `import type { ... } from "../../sdk"` (and `assignTeams` value import from `"../../sdk"` if calling standalone) |
-| `client.tsx` | `import type { ... } from "../../sdk/client-types"` |
+| `client.tsx` | `import { ... } from "../../sdk/client-types"` (types, `drawAvatar`, `useVirtualThumbstick`, `useThrottledFrame`) |
 
 Registry exports (used by the host app and sandbox):
 
@@ -258,6 +258,7 @@ export interface MinigameClientPlugin {
 ```
 
 - Always return the unsubscribe functions returned by `onEvent(...)` from your `useEffect` cleanup.
+- For 20 Hz real-time games, import `useThrottledFrame` from `../../sdk/client-types` to update Canvas refs on every packet (`onFrame`) while throttling React HUD state (`setFrame`) to ~250 ms (`4 Hz`) or phase transitions (see Section 5, Rule 11).
 - `HostView` is designed for the classroom projector (wide layout, readable from the back row). `MinigameHost` wraps `HostView` in `min-h-0 w-full max-w-[1680px] flex-1` (`px-3 pt-0 pb-3 sm:px-5`), so arena/canvas `HostView`s should fill that full stage (`flex h-full min-h-0 w-full flex-1 flex-col`) without cramped `max-w-5xl` / `max-w-6xl` wrapper caps or vertical scrolling (keep inner max-widths only on pure text/card panels if stretching hurts readability).
 - `PlayerView` is designed primarily for **tablets in landscape orientation** (wide 4:3 touch layout, minimal scrolling, scaling gracefully on phones). Follow the four rules in **Section 4.8**:
   - **Full-screen edge-to-edge:** Fill 100% of the viewport (`flex h-full min-h-0 w-full flex-1`) with an opaque background or canvas — never wrap `PlayerView` in a centered card (`mx-auto`, `max-w-*`, outer `rounded-*`, outer `border`, or outer margin) that lets the Razzmatazz background show through.
@@ -1771,6 +1772,24 @@ Keep these rules front and center whenever you or an AI writes a mini-game:
    Default props/icons next to avatars to Razzmatazz's chunky `#1E293B`-outlined cartoon style, while allowing each game its own cohesive world theme as long as avatars stand out cleanly with no photorealistic/noisy clutter behind them (Section 4.7). Generate with the `image-generator` subagent and store clean PNGs under `packages/web/public/images/<game-id>/`.
 10. **Full-screen `PlayerView` & touch-anywhere controls.**
     Make `PlayerView` fill the viewport edge-to-edge (`h-full min-h-0 w-full flex-1`, no outer `max-w-*`, `rounded-*`, `border`, or gap showing the background). For directional/joystick games, use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` (translucent circular joystick with frosted ring and purple knob; sits at bottom-center when idle, moves to the first touch point while dragging at the same translucency, and returns to bottom-center on release). For single-action tap/hold games, make the whole screen the tap target instead of drawing a redundant click button. For map/arena games where players run around a map, show the entire map on screen whenever the viewport allows a readable scale (Section 4.8).
+11. **Performance guardrails (20 Hz server & 60 fps Canvas).**
+    Avoid repeating the server broadcast and client rendering bottlenecks found in early prototypes:
+    - **No `emitFrame` inside `onPlayerAction`:** When a game runs a `ctx.startLoop(...)` frame loop, mutate state on input (optionally emit a tiny targeted feedback event like `hitResult`, `sliceFx`, or `player-state`) and let the loop coalesce full room `"frame"` broadcasts.
+    - **Snapshot `ctx.players` & use cursors:** `ctx.players` clones the roster on each read. Hoist `const { players } = ctx` once at the top of each tick instead of calling it inside inner loops, and advance a cursor index for chronological arrays (notes, obstacles, waves) instead of re-scanning from index `0`.
+    - **Throttle React HUD state with `useThrottledFrame`:** Never call `setFrame(payload)` on every 20 Hz packet. Keep Canvas state updated immediately via `onFrame` ref mutation and let `useThrottledFrame` commit React HUD state at ~250 ms (or immediately on phase transitions):
+      ```tsx
+      const hudFrame = useThrottledFrame({
+        onEvent,
+        isFrame: isMyGameFrame,
+        getPhase: (f) => f.phase,
+        onFrame: (f) => {
+          applyFrameToWorld(worldRef.current, f)
+        },
+      })
+      ```
+    - **Cache static Canvas art & batch strokes:** Pre-render static floors, tile walls, vignettes, and tank frames onto an offscreen `<canvas>` rebuilt only on resize or theme/phase change. Batch grid/tile lines into a single `beginPath()` + `stroke()`, avoid per-entity `ctx.shadowBlur` inside 60 fps loops (use layered translucent strokes/fills instead), hoist `new Intl.Collator()`, and cache derived layouts per `(snapshot, players)` instead of sorting every `requestAnimationFrame`.
+    - **Cull zoomed cameras & cap crowded `HostView` renders:** Pass padded `cullBounds` into world renderers when `PlayerView` zooms in on a map, and cap simultaneous full-avatar draws on `HostView` with a `+{N}` overflow badge.
+    - **No hand-rolled dual drag listeners:** Always use `useVirtualThumbstick` instead of attaching both React `onPointerMove` and `window` `pointermove` listeners (which double-fires without `event.stopPropagation()`).
 
 ---
 
@@ -1794,15 +1813,19 @@ Build with `devOnly: true` first, then run through this checklist in `/manager/s
    - **Random bot**: sends valid/noisy random actions to catch crashes, `NaN` values, and dead ends.
    - **Greedy bot**: spams or optimizes the strongest obvious action to expose dominant exploits or runaway scores.
    - **Careful bot**: plays cleanly/defensively to prove the round is winnable and terminates cleanly via `ctx.endRound(...)`.
-2. Run verification from the repo root:
+2. Check the **Performance Guardrails** (Section 5, Rule 11):
+   - Sandbox Event Log does not spam full `"frame"` broadcasts on every player tap/input.
+   - `ctx.players` is snapshotted once per tick and chronological arrays use advancing cursors.
+   - Client views use `useThrottledFrame` instead of raw 20 Hz `setFrame`, cache static Canvas backdrops offscreen, batch tile/grid strokes, avoid per-entity `ctx.shadowBlur`, cull zoomed `PlayerView` cameras, and cap crowded `HostView` avatar draws.
+3. Run verification from the repo root:
    ```bash
    pnpm lint
    pnpm test
    pnpm build
    ```
    (`pnpm build` verifies **both** the Vite web bundle and the esbuild `@razzia/socket/dist/index.cjs` server bundle.)
-2. Flip `devOnly: true` to `devOnly: false` (or delete the field) in `manifest.ts`.
-3. Re-run `pnpm build` and deploy as usual. Your game will now appear in live classroom lobbies (and Party Mix if `supportsVersus: true`).
+4. Flip `devOnly: true` to `devOnly: false` (or delete the field) in `manifest.ts`.
+5. Re-run `pnpm build` and deploy as usual. Your game will now appear in live classroom lobbies (and Party Mix if `supportsVersus: true`).
 
 ---
 
@@ -1839,4 +1862,5 @@ Rules & Constraints:
 9. Follow strict TS flags (verbatimModuleSyntax, erasableSyntaxOnly, noUnusedLocals, noUnusedParameters) and .oxlintrc.json (max-params: 3, no semicolons, double quotes, no any, no !, no ++, capitalized comments on lines above).
 10. Fill the widened `HostView` projector wrapper (`min-h-0 w-full max-w-[1680px] flex-1`, `px-3 pt-0 pb-3 sm:px-5`) using `flex h-full min-h-0 w-full flex-1 flex-col` without cramped `max-w-5xl`/`max-w-6xl` caps on arena/canvas views or vertical scrolling. Make PlayerView full-screen edge-to-edge (h-full min-h-0 w-full flex-1 with opaque bg/canvas, NO outer max-w-*, rounded-*, border, or background peek-through). If movement uses a joystick/thumbstick/drag, import and use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` so every game shares the exact same translucent circular joystick (frosted white outer ring, 4 directional triangles, dark socket, purple knob; sits at bottom-center when idle, moves to the first touch point while dragging at the same translucency, and returns to bottom-center on release). If input is a single tap/click/hold action, bind it to the entire screen instead of adding a redundant single-purpose button (only use buttons when they serve distinct purposes like choices, lanes, or secondary actions). If it is a map/arena game where players run around a map, fit the entire map on screen whenever the viewport allows a readable scale (especially on landscape tablets), only zooming in to follow the player on smaller screens. Consider swipe/flick/drag-target/one-tap before defaulting to a thumbstick, include ~100–150 ms input buffering / coyote time / generous hitboxes, and scale Canvas backing stores by `Math.min(window.devicePixelRatio || 1, 2)` with `ctx.setTransform(dpr, 0, 0, dpr, 0, 0)`.
 11. Define `manifest.tutorial` with as many slides as needed (typically 2–4, max 4), each with a one-sentence `text` explanation and a real 16:9 in-game screenshot captured from Sandbox (960×540 compressed .webp or .jpg, ≤ 150 KB each; optional clean callout arrows/rings; do not use AI-generated illustrations for gameplay mechanics) under `packages/web/public/images/<id>/`. Include a fast headless 3-bot simulation in `server.test.ts` (random bot for crashes/dead ends, greedy bot for exploits, careful bot for winnability), then run: pnpm lint && pnpm test && pnpm build — and report any errors fixed.
+12. Follow the Performance Guardrails (Section 5, Rule 11): never call `emitFrame` inside `onPlayerAction` when a `startLoop` runs, snapshot `const { players } = ctx` once per tick, use advancing cursors for chronological arrays, use `useThrottledFrame` from `../../sdk/client-types` (immediate `onFrame` ref update + 250 ms throttled React HUD state), cache static Canvas backdrops offscreen, batch grid/tile strokes, avoid per-entity `ctx.shadowBlur`, hoist `Intl.Collator`, pass padded `cullBounds` on zoomed `PlayerView` cameras, cap crowded `HostView` avatar draws with a `+{N}` badge, and never hand-roll dual `onPointerMove` + `window` drag listeners.
 ````

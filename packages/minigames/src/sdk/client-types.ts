@@ -53,6 +53,15 @@ export {
 } from "./outfits"
 
 export {
+  createThrottledFrameScheduler,
+  DEFAULT_HUD_FRAME_INTERVAL_MS,
+  useThrottledFrame,
+  type ThrottledFrameScheduler,
+  type ThrottledFrameSchedulerOptions,
+  type UseThrottledFrameOptions,
+} from "./throttled-frame"
+
+export {
   useVirtualThumbstick,
   VirtualThumbstickOverlay,
   type DpadArmHighlights,
