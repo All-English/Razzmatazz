@@ -2683,6 +2683,93 @@ describe("critical bug fixes and live classroom controls", () => {
 
     game.destroy()
   })
+
+  it("pauses Round 1 on projector tutorial when manifest.tutorial is defined and skips it on Round 2", async () => {
+    const server = createMockServer()
+    const host = createMockSocket("mg-tut-host", "mg-tut-host-client")
+    const alice = createMockSocket("mg-tut-alice", "mg-tut-alice-client")
+    const tutorialSteps = [
+      { text: "Run away from the lava.", image: "/images/test/step-1.png" },
+      { text: "Stay on the safe stones.", image: "/images/test/step-2.png" },
+    ]
+    const mockPlugin = {
+      manifest: {
+        id: "tutorial-demo",
+        name: "Tutorial Demo",
+        description: "Demo game with a projector tutorial",
+        icon: "",
+        kind: "intermission" as const,
+        supportsVersus: true,
+        supportsPractice: false,
+        tutorial: tutorialSteps,
+      },
+      createSessionState: () => ({}),
+      onRoundStart: vi.fn(),
+      onPlayerAction: vi.fn(),
+      onRoundEnd: vi.fn(),
+    }
+    const resolveSpy = vi
+      .spyOn(MinigameManager.prototype, "resolvePlugin")
+      .mockReturnValue(mockPlugin as never)
+
+    try {
+      const game = new Game(server.io, host.socket, twoQuestionQuiz)
+      game.join(alice.socket, "Alice")
+
+      const startPromise = game.start(host.socket, "versus")
+      await advanceToBuildSentence()
+      await startPromise
+
+      server.emitted.length = 0
+      game.launchMinigameNow(host.socket, "tutorial-demo")
+
+      const round1Intro = server.emitted.find(
+        (e) =>
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.MINIGAME_INTRO,
+      )
+
+      expect(round1Intro).toBeDefined()
+      const introPayload1 = (
+        round1Intro?.args[0] as { data: StatusDataMap[typeof STATUS.MINIGAME_INTRO] }
+      ).data
+
+      expect(introPayload1.countdownSec).toBe(0)
+      expect(introPayload1.tutorial).toEqual(tutorialSteps)
+
+      // Wait longer than the normal 3s countdown and ensure round stays paused
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(mockPlugin.onRoundStart).not.toHaveBeenCalled()
+
+      // Manager clicks Start Game / Skip tutorial -> emits minigame:continue
+      game.continueAfterMinigame(host.socket)
+      expect(mockPlugin.onRoundStart).toHaveBeenCalledTimes(1)
+
+      // End round 1 cleanly via skip, then launch round 2 in the same session
+      game.skipMinigame(host.socket)
+      server.emitted.length = 0
+      game.launchMinigameNow(host.socket, "tutorial-demo")
+
+      const round2Intro = server.emitted.find(
+        (e) =>
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.MINIGAME_INTRO,
+      )
+      const introPayload2 = (
+        round2Intro?.args[0] as { data: StatusDataMap[typeof STATUS.MINIGAME_INTRO] }
+      ).data
+
+      expect(introPayload2.countdownSec).toBe(3)
+      expect(introPayload2.tutorial).toBeUndefined()
+
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(mockPlugin.onRoundStart).toHaveBeenCalledTimes(2)
+
+      game.destroy()
+    } finally {
+      resolveSpy.mockRestore()
+    }
+  })
 })
 
 describe("Wave 2 security, rate limits, engine guards, and local acks", () => {

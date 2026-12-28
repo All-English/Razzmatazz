@@ -18,6 +18,15 @@ export interface ThumbstickVisual {
   active: boolean
   dx: number
   dy: number
+  originX?: number | null
+  originY?: number | null
+}
+
+export interface DpadArmHighlights {
+  up: boolean
+  down: boolean
+  left: boolean
+  right: boolean
 }
 
 export interface UseVirtualThumbstickOptions {
@@ -37,11 +46,49 @@ export const THUMBSTICK_DRAG_RADIUS = 42
 
 export const THUMBSTICK_LEASH_MULTIPLIER = 1.35
 
-export const THUMBSTICK_NUB_OFFSET = 26
+export const THUMBSTICK_NUB_OFFSET = 24
 
 export const THUMBSTICK_DEADZONE = 0.08
 
 export const THUMBSTICK_THROTTLE_MS = 67
+
+export const DPAD_ARM_THRESHOLD = 0.25
+
+export const DPAD_EDGE_MARGIN = 56
+
+const ARROW_NEUTRAL_FILL = "#475569"
+
+const ARROW_ACTIVE_FILL = "#6d4aff"
+
+export const getDpadArmHighlights = (
+  dx: number,
+  dy: number,
+): DpadArmHighlights => ({
+  up: dy <= -DPAD_ARM_THRESHOLD,
+  down: dy >= DPAD_ARM_THRESHOLD,
+  left: dx <= -DPAD_ARM_THRESHOLD,
+  right: dx >= DPAD_ARM_THRESHOLD,
+})
+
+export const clampDpadOrigin = (point: {
+  x: number
+  y: number
+  width: number
+  height: number
+}): { x: number; y: number } => {
+  const { x, y, width, height } = point
+
+  const clampedX =
+    width <= DPAD_EDGE_MARGIN * 2
+      ? width / 2
+      : Math.min(width - DPAD_EDGE_MARGIN, Math.max(DPAD_EDGE_MARGIN, x))
+  const clampedY =
+    height <= DPAD_EDGE_MARGIN * 2
+      ? height / 2
+      : Math.min(height - DPAD_EDGE_MARGIN, Math.max(DPAD_EDGE_MARGIN, y))
+
+  return { x: clampedX, y: clampedY }
+}
 
 export const applyThumbstickAxis = (
   vec: ThumbstickVector,
@@ -195,6 +242,10 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
   const onMoveRef = useRef(onMove)
   const pointerIdRef = useRef<number | null>(null)
   const dragOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
+  const touchOriginRef = useRef<{ x: number | null; y: number | null }>({
+    x: null,
+    y: null,
+  })
   const keysRef = useRef<Set<string>>(new Set())
   const hasMovedRef = useRef(false)
   const lastSentRef = useRef<{ dx: number; dy: number; timeMs: number }>({
@@ -206,6 +257,8 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
     active: false,
     dx: 0,
     dy: 0,
+    originX: null,
+    originY: null,
   })
   const [hasMoved, setHasMoved] = useState(false)
 
@@ -220,6 +273,27 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
     }
   }, [])
 
+  const resolveContainerOrigin = useCallback(
+    (
+      clientX: number,
+      clientY: number,
+    ): { x: number | null; y: number | null } => {
+      const rect = containerRef.current?.getBoundingClientRect()
+
+      if (!rect || rect.width <= 0 || rect.height <= 0) {
+        return { x: null, y: null }
+      }
+
+      return clampDpadOrigin({
+        x: clientX - rect.left,
+        y: clientY - rect.top,
+        width: rect.width,
+        height: rect.height,
+      })
+    },
+    [containerRef],
+  )
+
   const emitVector = useCallback((next: ThumbstickVector, force = false) => {
     const now = performance.now()
 
@@ -231,22 +305,9 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
 
   const applyDragPoint = useCallback(
     (clientX: number, clientY: number) => {
-      let deltaX = clientX - dragOriginRef.current.x
-      let deltaY = clientY - dragOriginRef.current.y
-      const dist = Math.hypot(deltaX, deltaY)
-      const leash = THUMBSTICK_DRAG_RADIUS * THUMBSTICK_LEASH_MULTIPLIER
-
-      if (dist > leash) {
-        const pull = leash / dist
-
-        dragOriginRef.current = {
-          x: clientX - deltaX * pull,
-          y: clientY - deltaY * pull,
-        }
-        deltaX *= pull
-        deltaY *= pull
-      }
-
+      // Keep the joystick base anchored where the player first touched until release.
+      const deltaX = clientX - dragOriginRef.current.x
+      const deltaY = clientY - dragOriginRef.current.y
       const vec = applyThumbstickDeadzone(
         deltaX / THUMBSTICK_DRAG_RADIUS,
         deltaY / THUMBSTICK_DRAG_RADIUS,
@@ -257,7 +318,13 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
         markMoved()
       }
 
-      setVisual({ active: true, dx: vec.dx, dy: vec.dy })
+      setVisual({
+        active: true,
+        dx: vec.dx,
+        dy: vec.dy,
+        originX: touchOriginRef.current.x,
+        originY: touchOriginRef.current.y,
+      })
       emitVector(vec)
     },
     [axis, emitVector, markMoved],
@@ -265,8 +332,9 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
 
   const reset = useCallback(() => {
     pointerIdRef.current = null
+    touchOriginRef.current = { x: null, y: null }
     keysRef.current.clear()
-    setVisual({ active: false, dx: 0, dy: 0 })
+    setVisual({ active: false, dx: 0, dy: 0, originX: null, originY: null })
 
     if (lastSentRef.current.dx !== 0 || lastSentRef.current.dy !== 0) {
       emitVector({ dx: 0, dy: 0 }, true)
@@ -351,6 +419,8 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
         active: vec.dx !== 0 || vec.dy !== 0,
         dx: vec.dx,
         dy: vec.dy,
+        originX: null,
+        originY: null,
       })
       emitVector(vec)
     }
@@ -406,7 +476,8 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
       }
 
       pointerIdRef.current = null
-      setVisual({ active: false, dx: 0, dy: 0 })
+      touchOriginRef.current = { x: null, y: null }
+      setVisual({ active: false, dx: 0, dy: 0, originX: null, originY: null })
       emitVector({ dx: 0, dy: 0 }, true)
     }
 
@@ -446,7 +517,16 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
 
     pointerIdRef.current = event.pointerId
     dragOriginRef.current = { x: event.clientX, y: event.clientY }
-    setVisual({ active: true, dx: 0, dy: 0 })
+    const origin = resolveContainerOrigin(event.clientX, event.clientY)
+
+    touchOriginRef.current = origin
+    setVisual({
+      active: true,
+      dx: 0,
+      dy: 0,
+      originX: origin.x,
+      originY: origin.y,
+    })
   }
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
@@ -464,7 +544,8 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
     }
 
     pointerIdRef.current = null
-    setVisual({ active: false, dx: 0, dy: 0 })
+    touchOriginRef.current = { x: null, y: null }
+    setVisual({ active: false, dx: 0, dy: 0, originX: null, originY: null })
     emitVector({ dx: 0, dy: 0 }, true)
   }
 
@@ -486,49 +567,100 @@ export const VirtualThumbstickOverlay = ({
   hasMoved = false,
   hint = "Drag anywhere to move",
 }: VirtualThumbstickOverlayProps) => {
-  const mag = Math.hypot(visual.dx, visual.dy)
-  const isMoving = mag > THUMBSTICK_DEADZONE
-  const angleDeg = isMoving
-    ? (Math.atan2(visual.dy, visual.dx) * 180) / Math.PI
-    : 0
-  const scaleX = isMoving ? 1 + mag * 0.16 : 1
-  const scaleY = isMoving ? 1 - mag * 0.08 : 1
+  const isFloating =
+    visual.active &&
+    typeof visual.originX === "number" &&
+    typeof visual.originY === "number"
+  const arms = getDpadArmHighlights(visual.dx, visual.dy)
+  const positionClass = isFloating ? "" : "bottom-4 left-1/2 -translate-x-1/2"
+  const showHint = Boolean(hint) && !hasMoved && !isFloating
+  const knobX = visual.dx * THUMBSTICK_NUB_OFFSET
+  const knobY = visual.dy * THUMBSTICK_NUB_OFFSET
 
   return (
-    <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-1.5">
-      <div className="relative flex h-24 w-24 items-center justify-center">
-        <span className="absolute top-1.5 h-1.5 w-0.5 rounded-full bg-white/35" />
-        <span className="absolute bottom-1.5 h-1.5 w-0.5 rounded-full bg-white/35" />
-        <span className="absolute left-1.5 h-0.5 w-1.5 rounded-full bg-white/35" />
-        <span className="absolute right-1.5 h-0.5 w-1.5 rounded-full bg-white/35" />
-        <div
-          className={`absolute inset-0 rounded-full border-2 bg-slate-950/25 backdrop-blur-[2px] transition-transform duration-75 ${
-            isMoving
-              ? "border-r-[3px] border-cyan-200/35 border-r-cyan-300 shadow-[8px_0_16px_-4px_rgba(34,211,238,0.8)]"
-              : "border-white/30"
-          }`}
-          style={{
-            transform: `rotate(${angleDeg}deg) scaleX(${scaleX}) scaleY(${scaleY})`,
-          }}
-        />
-        <div
-          className={`h-11 w-11 rounded-full border-2 transition-colors ${
-            visual.active
-              ? "border-cyan-200 bg-cyan-400/90 shadow-[0_0_20px_rgba(34,211,238,0.75)]"
-              : "border-amber-200/70 bg-white/30 shadow-md backdrop-blur-[2px]"
-          }`}
-          style={{
-            transform: `translate(${visual.dx * THUMBSTICK_NUB_OFFSET}px, ${visual.dy * THUMBSTICK_NUB_OFFSET}px)`,
-          }}
-        />
-      </div>
+    <div
+      style={
+        isFloating
+          ? {
+              left: visual.originX ?? 0,
+              top: visual.originY ?? 0,
+              transform: "translate(-50%, -50%)",
+            }
+          : undefined
+      }
+      className={`pointer-events-none absolute z-20 flex flex-col items-center gap-1.5 opacity-40 ${positionClass}`}
+    >
+      <svg
+        viewBox="0 0 112 112"
+        aria-hidden="true"
+        className="h-28 w-28 overflow-visible drop-shadow-[0_6px_14px_rgba(0,0,0,0.3)]"
+      >
+        {/* Recessed translucent dark socket */}
+        <circle cx="56" cy="56" r="31" fill="rgba(71, 85, 105, 0.72)" />
+        <circle cx="56" cy="56" r="24" fill="rgba(51, 65, 85, 0.82)" />
 
-      {hint && (
-        <span
-          className={`rounded-full bg-slate-950/55 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-white/85 backdrop-blur-[2px] transition-opacity duration-300 ${
-            hasMoved ? "opacity-0" : "opacity-100"
-          }`}
-        >
+        {/* Frosted translucent white outer ring */}
+        <circle
+          cx="56"
+          cy="56"
+          r="42"
+          fill="none"
+          stroke="rgba(255, 255, 255, 0.95)"
+          strokeWidth="22"
+        />
+
+        {/* Cardinal directional triangles inside the outer ring */}
+        <polygon
+          points="56,9 50,18 62,18"
+          strokeLinejoin="round"
+          fill={arms.up ? ARROW_ACTIVE_FILL : ARROW_NEUTRAL_FILL}
+        />
+        <polygon
+          points="56,103 50,94 62,94"
+          strokeLinejoin="round"
+          fill={arms.down ? ARROW_ACTIVE_FILL : ARROW_NEUTRAL_FILL}
+        />
+        <polygon
+          points="9,56 18,50 18,62"
+          strokeLinejoin="round"
+          fill={arms.left ? ARROW_ACTIVE_FILL : ARROW_NEUTRAL_FILL}
+        />
+        <polygon
+          points="103,56 94,50 94,62"
+          strokeLinejoin="round"
+          fill={arms.right ? ARROW_ACTIVE_FILL : ARROW_NEUTRAL_FILL}
+        />
+
+        {/* Translucent purple joystick knob */}
+        <g style={{ transform: `translate(${knobX}px, ${knobY}px)` }}>
+          <circle
+            cx="56"
+            cy="56"
+            r="23"
+            fill="rgba(116, 86, 245, 0.96)"
+            stroke="rgba(233, 226, 255, 0.98)"
+            strokeWidth="2.5"
+          />
+          <circle
+            cx="56"
+            cy="56"
+            r="15.5"
+            fill="rgba(99, 66, 238, 0.92)"
+            stroke="rgba(255, 255, 255, 0.7)"
+            strokeWidth="1.75"
+          />
+          <path
+            d="M 45 48 A 13 13 0 0 1 60 43"
+            fill="none"
+            stroke="rgba(255, 255, 255, 0.75)"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </g>
+      </svg>
+
+      {showHint && (
+        <span className="rounded-full bg-slate-950/55 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-white/85 backdrop-blur-[2px]">
           {hint}
         </span>
       )}

@@ -410,7 +410,9 @@ const GameWrapper = ({
 
   useEffect(() => {
     const isShortcutDisabled =
-      statusName === STATUS.MINIGAME_ACTIVE || statusName === STATUS.FINISHED
+      statusName === STATUS.MINIGAME_INTRO ||
+      statusName === STATUS.MINIGAME_ACTIVE ||
+      statusName === STATUS.FINISHED
 
     if (
       !manager ||

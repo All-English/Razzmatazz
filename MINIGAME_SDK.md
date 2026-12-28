@@ -118,6 +118,7 @@ Defined in `packages/common/src/types/game/index.ts`.
 | `defaultDurationSec` | `number` | No | Optional default round duration hint in seconds. |
 | `partyMixEligible` | `boolean` | No | Optional override for **Party Mix (Random)**. Defaults to `true` for `"intermission"` and `false` for `"persistent"`. |
 | `settings` | `readonly MinigameSettingDefinition[]` | No | Optional per-game lobby controls (`select`, `boolean`, or `number`). Shown automatically when the game is selected directly; Party Mix uses each field's `defaultValue`. |
+| `tutorial` | `readonly MinigameTutorialStep[]` | No | Optional Kahoot-style projector tutorial (`Array<{ text: string; image: string }>`, max 4 slides). Shown once per session before Round 1 with Previous / Next / Start Game / Skip tutorial controls. |
 | `devOnly` | `boolean` | No | When `true`, hidden from live classroom lobbies and only visible in `/manager/sandbox`. |
 
 ---
@@ -260,7 +261,7 @@ export interface MinigameClientPlugin {
 - `HostView` is designed for the classroom projector (wide layout, readable from the back row).
 - `PlayerView` is designed primarily for **tablets in landscape orientation** (wide 4:3 touch layout, minimal scrolling, scaling gracefully on phones). Follow the four rules in **Section 4.8**:
   - **Full-screen edge-to-edge:** Fill 100% of the viewport (`flex h-full min-h-0 w-full flex-1`) with an opaque background or canvas — never wrap `PlayerView` in a centered card (`mx-auto`, `max-w-*`, outer `rounded-*`, outer `border`, or outer margin) that lets the Razzmatazz background show through.
-  - **Canonical touch-anywhere thumbstick:** Any game needing directional drag/steering **must** use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` so every game looks and feels identical (touch & drag work anywhere on screen, while the visual thumbstick stays parked at the bottom-center and never jumps to where the player touches).
+  - **Canonical touch-anywhere joystick:** Any game needing directional drag/steering **must** use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` so every game looks and feels identical (translucent circular joystick with frosted white outer ring, 4 directional triangles, recessed dark socket, and purple knob; sits at bottom-center when idle, moves to where the player first touches while dragging with the same translucency, and returns to bottom-center on release).
   - **Tap-anywhere action surface:** Any single-action tap/click/hold game must bind input across the entire screen rather than drawing a dedicated single-purpose click button (only use buttons when they serve distinct purposes like multiple choices, lanes, or secondary actions).
   - **Full-map camera zoom (arena/map games):** When players run around a map, fit the entire map cleanly on screen whenever the viewport allows a readable scale (especially on landscape tablets); only zoom in and follow the player on smaller screens or intentionally huge worlds where fitting the whole map would make avatars too tiny to read.
 - `PracticeHostView` is optional — omit it if `supportsPractice: false`, or provide it for live Practice Mode widgets.
@@ -1589,8 +1590,10 @@ Mini-games can optionally include background music and arcade SFX following thes
 - **Zero-dependency audio pool & volume sync:**
   - Use native `HTMLAudioElement` (no new npm packages; keep audio code strictly client-side, never imported from `server.ts`).
   - Read initial `{ volume, muted }` from `window.localStorage.getItem("razzia_audio_settings")` and expose a quick mute/unmute toggle in the `HostView` HUD.
-  - Apply a short anti-spam cooldown (~80–150 ms) on rapid SFX triggers, catch autoplay rejections (`audio.play().catch(() => {})`), and pause/clean up all audio elements on unmount.
-- **PWA size budget & loudness normalization:** `packages/web/vite.config.ts` precaches `**/*.mp3` via Workbox, so always loudness-normalize and compress audio assets with `ffmpeg` (~96–128 kbps MP3; keep looping `bgm.mp3` around 30–60s / ≤ 1 MB and each SFX trimmed / ≤ 60 KB).
+  - Apply a short anti-spam cooldown (~80–150 ms) on rapid SFX triggers, cap simultaneous copies of the same SFX, and use a simple priority order so minor ticks never drown out warnings or victory fanfares.
+  - Briefly duck `bgm.mp3` volume (roughly 8–10 dB / ~35–40% volume for ~0.2 s) on major hits, warnings, or victory fanfares so key cues cut through cleanly.
+  - Catch autoplay rejections (`audio.play().catch(() => {})`), and pause/clean up all audio elements on unmount.
+- **PWA size budget, loudness normalization & seamless loops:** `packages/web/vite.config.ts` precaches `**/*.mp3` via Workbox, so always loudness-normalize and compress audio assets with `ffmpeg` (~96–128 kbps MP3; keep looping `bgm.mp3` around 30–60s / ≤ 1 MB and each SFX trimmed / ≤ 60 KB). Use `ffmpeg`'s `acrossfade` filter on Suno/Gemini tracks so `bgm.mp3` loops seamlessly without an audible seam or jump.
 - **Generation tools:**
   - Looping instrumental BGM: Suno (`audio-create` + `audio-download`) or Gemini API music generation (`gemini-api music`, via the `gemini-api-cli` skill).
   - Cartoon/arcade SFX: ElevenLabs (`sound-effects` skill, `mp3_44100_128`).
@@ -1620,7 +1623,7 @@ Do **not** use Unicode emojis anywhere in Razzmatazz mini-games. Aim for **visua
 
 ## 4.8 Player Screen Layout & Touch Controls
 
-`GameWrapper` and `MinigamePlayer` already hand `PlayerView` the entire `h-dvh w-full` viewport with no top or bottom chrome, and the Sandbox tablet preview frames `PlayerView` edge-to-edge in a `4:3` landscape screen. Follow these four rules on every `PlayerView`:
+`GameWrapper` and `MinigamePlayer` already hand `PlayerView` the entire `h-dvh w-full` viewport with no top or bottom chrome, and the Sandbox tablet preview frames `PlayerView` edge-to-edge in a `4:3` landscape screen. Follow these rules on every `PlayerView` (and Canvas view):
 
 1. **Full-Screen Edge-to-Edge `PlayerView` (No Boxed Cards):**
    - Root container MUST fill 100% of the available screen with an opaque background or canvas:
@@ -1630,10 +1633,10 @@ Do **not** use Unicode emojis anywhere in Razzmatazz mini-games. Aim for **visua
    - **Never** wrap the root of `PlayerView` in a centered card (`mx-auto`, `max-w-*`, outer `rounded-*`, outer `border`, outer `shadow-*`, or outer margin) that leaves a gap or lets the Razzmatazz background peek through around the edges or corners.
    - Internal HUD pills, counters, and inner choice grids can still use rounded/bordered styling inside the full-bleed root.
 
-2. **Canonical Touch-Anywhere Thumbstick (Shared SDK Component):**
-   - Whenever a game uses a virtual thumbstick or directional drag control (movement, steering, aiming), **always** import `useVirtualThumbstick` and `VirtualThumbstickOverlay` from `../../sdk/client-types` (never from `server.ts`). This guarantees every game shares the exact same visual style and feel (matching Floor Is Lava).
-   - **Touch & drag anywhere, parked at bottom-center:** Pressing anywhere on the play surface anchors an invisible drag origin (with leash pull for quick reversals) and steers smoothly in any direction (`axis: "both" | "horizontal" | "vertical"`), while the visual thumbstick stays **fixed at the bottom-center** and tilts/morphs to show direction — it **never** jumps or appears where the player touches.
-   - **Never** hand-roll a custom thumbstick graphic or lock movement to a small corner joystick box. Secondary overlay buttons automatically avoid hijacking drags when inside `<button>` elements (and calling `event.stopPropagation()` on `onPointerDown` keeps them isolated).
+2. **Canonical Touch-Anywhere Joystick (Shared SDK Component):**
+   - Whenever a game uses a virtual joystick, thumbstick, or directional drag control (movement, steering, aiming), **always** import `useVirtualThumbstick` and `VirtualThumbstickOverlay` from `../../sdk/client-types` (never from `server.ts`). This guarantees every game shares the exact same look and feel.
+   - **Translucent circular joystick with fixed first-touch anchor:** Renders a frosted white outer ring with 4 cardinal triangles, a darker translucent recessed socket, and a purple thumb knob (`axis: "both" | "horizontal" | "vertical"`). While idle it sits at the bottom-center; when the player touches anywhere on the play surface, the bottom-center joystick disappears and anchors right at the first touch point (clamped inside screen edges, staying put until finger release), then reappears at the bottom-center when lifted — with consistent translucency in both locations.
+   - **Never** hand-roll a custom joystick/D-pad graphic or lock movement to a small corner box. Secondary overlay buttons automatically avoid hijacking drags when inside `<button>` elements (and calling `event.stopPropagation()` on `onPointerDown` keeps them isolated).
    ```tsx
    const arenaRef = useRef<HTMLDivElement | null>(null)
    const { visual, hasMoved, handlers } = useVirtualThumbstick({
@@ -1664,6 +1667,23 @@ Do **not** use Unicode emojis anywhere in Razzmatazz mini-games. Aim for **visua
    - For arena/map games where players run around a map (like `floor-is-lava` or `crown-chase`), compute `fitMapZoom = Math.min((width - padX) / mapWidth, (height - padY) / mapHeight)` and **show the entire map centered in the viewport** whenever the screen allows it at a readable scale (which is usually true on landscape tablets).
    - Only zoom in closer and smoothly follow the player's avatar (clamped to map bounds) on compact screens (like narrow phones) or intentionally large scrolling worlds where fitting the whole map would shrink avatars below a comfortable readable size (~28–32 px on screen).
    - Showing the full map lets students read hazards, goals, and other players without blind spots.
+
+5. **Projector Mini-Tutorial & Touch-First Variety:**
+   - Define `tutorial` in `manifest.ts` with as many instructions as needed — **typically 2–4 slides, max 4**. Each slide has a **one-sentence explanation** (`text`) and a **16:9 screenshot or illustration** (`image: "/images/<game-id>/tutorial-1.png"`).
+   - Razzmatazz automatically shows this Kahoot-style **How to play** slideshow (`1/N`, Previous / Next / Start Game / Skip tutorial) on the projector before the game's first round in a session while student tablets show a `"Get Ready!"` loading screen. Repeat rounds skip straight to the 3-second countdown.
+   - Before defaulting to a joystick, consider whether swipe, flick, drag-target, or whole-screen one-tap fits the mechanic better — varying input styles keeps Party Mix fresh and feels native on tablets.
+
+6. **Classroom Forgiveness Mechanics:**
+   - Elementary students play on tablets over classroom Wi-Fi, so tune timing and collisions slightly in the player's favor: add ~100–150 ms input buffering on taps/jumps, brief coyote time on edges/platforms, and slightly generous hitboxes for pickups and near-misses so losses always feel fair.
+
+7. **Sharp Retina Canvas Rendering (`devicePixelRatio`):**
+   - Size every HTML5 Canvas backing store to the display's DPR (capped at `2` to keep older classroom tablets smooth at 60 fps) and draw in CSS pixels so lines and avatars stay crisp on iPads and projectors:
+   ```ts
+   const dpr = Math.min(window.devicePixelRatio > 0 ? window.devicePixelRatio : 1, 2)
+   canvas.width = Math.round(cssWidth * dpr)
+   canvas.height = Math.round(cssHeight * dpr)
+   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+   ```
 
 ---
 
@@ -1699,7 +1719,7 @@ Keep these rules front and center whenever you or an AI writes a mini-game:
 9. **No emojis — use Nano Banana artwork (or `lucide-react` for UI chrome).**
    Default props/icons next to avatars to Razzmatazz's chunky `#1E293B`-outlined cartoon style, while allowing each game its own cohesive world theme as long as avatars stand out cleanly with no photorealistic/noisy clutter behind them (Section 4.7). Generate with the `image-generator` subagent and store clean PNGs under `packages/web/public/images/<game-id>/`.
 10. **Full-screen `PlayerView` & touch-anywhere controls.**
-    Make `PlayerView` fill the viewport edge-to-edge (`h-full min-h-0 w-full flex-1`, no outer `max-w-*`, `rounded-*`, `border`, or gap showing the background). For directional/thumbstick games, use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` (touch & drag anywhere on screen; visual thumbstick stays parked at the bottom-center and never jumps to where the player touches). For single-action tap/hold games, make the whole screen the tap target instead of drawing a redundant click button. For map/arena games where players run around a map, show the entire map on screen whenever the viewport allows a readable scale (Section 4.8).
+    Make `PlayerView` fill the viewport edge-to-edge (`h-full min-h-0 w-full flex-1`, no outer `max-w-*`, `rounded-*`, `border`, or gap showing the background). For directional/joystick games, use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` (translucent circular joystick with frosted ring and purple knob; sits at bottom-center when idle, moves to the first touch point while dragging at the same translucency, and returns to bottom-center on release). For single-action tap/hold games, make the whole screen the tap target instead of drawing a redundant click button. For map/arena games where players run around a map, show the entire map on screen whenever the viewport allows a readable scale (Section 4.8).
 
 ---
 
@@ -1715,10 +1735,15 @@ Build with `devOnly: true` first, then run through this checklist in `/manager/s
 6. **Preview the Award Ceremony**: Trigger **Preview Awards** to check your `MinigameAward` titles, icons, multi-winner tie layouts, and `valueLabel` formatting.
 7. **Test on a real tablet (landscape)**: Join the Sandbox session using the shown PIN/QR code from a real tablet in landscape orientation (and optionally a phone) to check wide touch layout, thumb tap targets, and scroll lock.
 8. **Watch the Event Log**: Inspect `c2s` / `s2c` events if anything looks stuck or spams too often.
+9. **Visual Screenshot Inspection**: When browser/screenshot tools are available, capture and visually inspect actual frames of `HostView` and landscape-tablet `PlayerView` in `/manager/sandbox` (never assume code looks right without seeing the rendered screen). For major visual polish passes, an optional blind A/B critique (comparing before/after captures side by side) can help catch subtle layout or contrast issues.
 
 ### Before graduating from `devOnly: true`
 
-1. Run verification from the repo root:
+1. Run a fast **headless 3-bot simulation** inside `packages/minigames/src/games/<id>/server.test.ts` (since `server.ts` is pure Node, hundreds of ticks run in milliseconds):
+   - **Random bot**: sends valid/noisy random actions to catch crashes, `NaN` values, and dead ends.
+   - **Greedy bot**: spams or optimizes the strongest obvious action to expose dominant exploits or runaway scores.
+   - **Careful bot**: plays cleanly/defensively to prove the round is winnable and terminates cleanly via `ctx.endRound(...)`.
+2. Run verification from the repo root:
    ```bash
    pnpm lint
    pnpm test
@@ -1761,6 +1786,6 @@ Rules & Constraints:
 7. Enforce equal footing: quiz scores/streaks must NEVER affect gameplay stats or boosts.
 8. Key persistent state by player.clientId, validate/clamp unknown action.payload values on the server, always end the round via timer or win condition, and implement onPlayerReconnect + onHostReconnect.
 9. Follow strict TS flags (verbatimModuleSyntax, erasableSyntaxOnly, noUnusedLocals, noUnusedParameters) and .oxlintrc.json (max-params: 3, no semicolons, double quotes, no any, no !, no ++, capitalized comments on lines above).
-10. Make PlayerView full-screen edge-to-edge (h-full min-h-0 w-full flex-1 with opaque bg/canvas, NO outer max-w-*, rounded-*, border, or background peek-through). If movement uses a thumbstick/drag, import and use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` so every game looks and feels identical (touch & drag anywhere on screen, visual thumbstick stays parked at the bottom-center and never jumps to where the player touches). If input is a single tap/click/hold action, bind it to the entire screen instead of adding a redundant single-purpose button (only use buttons when they serve distinct purposes like choices, lanes, or secondary actions). If it is a map/arena game where players run around a map, fit the entire map on screen whenever the viewport allows a readable scale (especially on landscape tablets), only zooming in to follow the player on smaller screens.
-11. When finished, run: pnpm lint && pnpm test && pnpm build — and report any errors fixed.
+10. Make PlayerView full-screen edge-to-edge (h-full min-h-0 w-full flex-1 with opaque bg/canvas, NO outer max-w-*, rounded-*, border, or background peek-through). If movement uses a joystick/thumbstick/drag, import and use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` so every game shares the exact same translucent circular joystick (frosted white outer ring, 4 directional triangles, dark socket, purple knob; sits at bottom-center when idle, moves to the first touch point while dragging at the same translucency, and returns to bottom-center on release). If input is a single tap/click/hold action, bind it to the entire screen instead of adding a redundant single-purpose button (only use buttons when they serve distinct purposes like choices, lanes, or secondary actions). If it is a map/arena game where players run around a map, fit the entire map on screen whenever the viewport allows a readable scale (especially on landscape tablets), only zooming in to follow the player on smaller screens. Consider swipe/flick/drag-target/one-tap before defaulting to a thumbstick, include ~100–150 ms input buffering / coyote time / generous hitboxes, and scale Canvas backing stores by `Math.min(window.devicePixelRatio || 1, 2)` with `ctx.setTransform(dpr, 0, 0, dpr, 0, 0)`. Consider swipe/flick/drag-target/one-tap before defaulting to a thumbstick, include ~100–150 ms input buffering / coyote time / generous hitboxes, and scale Canvas backing stores by `Math.min(window.devicePixelRatio || 1, 2)` with `ctx.setTransform(dpr, 0, 0, dpr, 0, 0)`.
+11. Define `manifest.tutorial` with as many slides as needed (typically 2–4, max 4), each with a one-sentence `text` explanation and a 16:9 screenshot/illustration under `packages/web/public/images/<id>/`. Include a fast headless 3-bot simulation in `server.test.ts` (random bot for crashes/dead ends, greedy bot for exploits, careful bot for winnability), then run: pnpm lint && pnpm test && pnpm build — and report any errors fixed.
 ````

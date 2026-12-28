@@ -213,6 +213,9 @@ export class RoundManager {
   private usedMinigameMode = false
   private phaseSeq = 0
   private minigameIntroTimeout: ReturnType<typeof setTimeout> | null = null
+  private readonly shownTutorialIds = new Set<string>()
+  private pendingIntroRound: { minigameId: string; roundNumber: number } | null =
+    null
   private lastMinigameIntro:
     StatusDataMap[typeof STATUS.MINIGAME_INTRO] | null = null
   private lastMinigameSummary:
@@ -639,6 +642,7 @@ export class RoundManager {
 
     if (this.minigamePhase === "intro") {
       this.clearMinigameIntroTimeout()
+      this.pendingIntroRound = null
       this.phaseSeq += 1
       this.advanceAfterMinigame()
 
@@ -659,6 +663,15 @@ export class RoundManager {
 
   continueAfterMinigame(socket: Socket): void {
     if (socket.id !== this.opts.getManagerId()) {
+      return
+    }
+
+    if (this.minigamePhase === "intro" && this.pendingIntroRound) {
+      const { minigameId, roundNumber } = this.pendingIntroRound
+      this.pendingIntroRound = null
+      this.clearMinigameIntroTimeout()
+      this.beginMinigameActiveRound(minigameId, roundNumber)
+
       return
     }
 
@@ -842,6 +855,8 @@ export class RoundManager {
     this.lastRaceSummary = null
     this.lastRaceCanStartNext = false
     this.minigameManager.resetSession()
+    this.shownTutorialIds.clear()
+    this.pendingIntroRound = null
     this.minigameOptions = null
     this.activePracticeMinigameId = null
     this.questionsSinceLastMinigame = 0
@@ -2426,6 +2441,7 @@ export class RoundManager {
     }
 
     this.minigamePhase = "none"
+    this.pendingIntroRound = null
     this.lastMinigameIntro = null
     this.lastMinigameSummary = null
     this.minigameActiveInfo = null
@@ -2599,13 +2615,17 @@ export class RoundManager {
 
     const seq = this.phaseSeq
     const roundNumber = this.minigameManager.getNextRoundNumber()
+    const tutorialSteps = (plugin.manifest.tutorial ?? []).slice(0, 4)
+    const showTutorial =
+      tutorialSteps.length > 0 && !this.shownTutorialIds.has(plugin.manifest.id)
     const introData: StatusDataMap[typeof STATUS.MINIGAME_INTRO] = {
       minigameId: plugin.manifest.id,
       name: plugin.manifest.name,
       icon: plugin.manifest.icon,
       description: plugin.manifest.description,
       roundNumber,
-      countdownSec: MINIGAME_INTRO_SEC,
+      countdownSec: showTutorial ? 0 : MINIGAME_INTRO_SEC,
+      ...(showTutorial ? { tutorial: tutorialSteps } : {}),
     }
 
     this.minigamePhase = "intro"
@@ -2614,6 +2634,15 @@ export class RoundManager {
     this.minigameActiveInfo = null
     this.usedMinigameMode = true
 
+    if (showTutorial) {
+      this.shownTutorialIds.add(plugin.manifest.id)
+      this.pendingIntroRound = { minigameId: plugin.manifest.id, roundNumber }
+      this.opts.broadcast(STATUS.MINIGAME_INTRO, introData)
+
+      return
+    }
+
+    this.pendingIntroRound = null
     this.opts.broadcast(STATUS.MINIGAME_INTRO, introData)
 
     this.minigameIntroTimeout = setTimeout(() => {
@@ -2627,31 +2656,39 @@ export class RoundManager {
         return
       }
 
-      const started = this.minigameManager.startRound(
-        plugin.manifest.id,
-        roundNumber,
-        (info) => {
-          this.minigamePhase = "active"
-          this.lastMinigameIntro = null
-          this.minigameActiveInfo = {
-            minigameId: info.minigameId,
-            name: info.name,
-            roundNumber: info.roundNumber,
-          }
-
-          this.opts.broadcast(STATUS.MINIGAME_ACTIVE, {
-            minigameId: info.minigameId,
-            name: info.name,
-            roundNumber: info.roundNumber,
-            players: info.players,
-          })
-        },
-      )
-
-      if (!started) {
-        this.advanceAfterMinigame()
-      }
+      this.beginMinigameActiveRound(plugin.manifest.id, roundNumber)
     }, MINIGAME_INTRO_SEC * 1000)
+  }
+
+  private beginMinigameActiveRound(
+    minigameId: string,
+    roundNumber: number,
+  ): void {
+    const started = this.minigameManager.startRound(
+      minigameId,
+      roundNumber,
+      (info) => {
+        this.minigamePhase = "active"
+        this.lastMinigameIntro = null
+        this.pendingIntroRound = null
+        this.minigameActiveInfo = {
+          minigameId: info.minigameId,
+          name: info.name,
+          roundNumber: info.roundNumber,
+        }
+
+        this.opts.broadcast(STATUS.MINIGAME_ACTIVE, {
+          minigameId: info.minigameId,
+          name: info.name,
+          roundNumber: info.roundNumber,
+          players: info.players,
+        })
+      },
+    )
+
+    if (!started) {
+      this.advanceAfterMinigame()
+    }
   }
 
   private handleMinigameRoundComplete(info: MinigameRoundCompleteInfo): void {
@@ -2679,6 +2716,7 @@ export class RoundManager {
     this.clearMinigameIntroTimeout()
     this.phaseSeq += 1
     this.minigamePhase = "none"
+    this.pendingIntroRound = null
     this.lastMinigameIntro = null
     this.lastMinigameSummary = null
     this.minigameActiveInfo = null

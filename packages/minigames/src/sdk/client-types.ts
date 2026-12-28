@@ -40,6 +40,7 @@ export {
 export {
   useVirtualThumbstick,
   VirtualThumbstickOverlay,
+  type DpadArmHighlights,
   type ThumbstickAxis,
   type ThumbstickVector,
   type ThumbstickVisual,

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import {
   applyThumbstickDeadzone,
+  clampDpadOrigin,
+  DPAD_ARM_THRESHOLD,
+  DPAD_EDGE_MARGIN,
+  getDpadArmHighlights,
   mapThumbstickKey,
   normalizeThumbstickVector,
   readThumbstickKeys,
@@ -96,6 +100,60 @@ describe("mapThumbstickKey and readThumbstickKeys", () => {
     expect(readThumbstickKeys(new Set(["arrowleft", "arrowup"]), "horizontal")).toEqual({
       dx: -1,
       dy: 0,
+    })
+  })
+})
+
+describe("getDpadArmHighlights", () => {
+  it("keeps all arms off when idle or below threshold", () => {
+    expect(getDpadArmHighlights(0, 0)).toEqual({
+      up: false,
+      down: false,
+      left: false,
+      right: false,
+    })
+    expect(
+      getDpadArmHighlights(DPAD_ARM_THRESHOLD * 0.5, -DPAD_ARM_THRESHOLD * 0.5),
+    ).toEqual({
+      up: false,
+      down: false,
+      left: false,
+      right: false,
+    })
+  })
+
+  it("highlights cardinal and diagonal arms symmetrically", () => {
+    expect(getDpadArmHighlights(0, -1)).toEqual({
+      up: true,
+      down: false,
+      left: false,
+      right: false,
+    })
+    expect(getDpadArmHighlights(0.7, 0.7)).toEqual({
+      up: false,
+      down: true,
+      left: false,
+      right: true,
+    })
+  })
+})
+
+describe("clampDpadOrigin", () => {
+  it("leaves interior points unchanged and clamps near edges", () => {
+    expect(clampDpadOrigin({ x: 200, y: 150, width: 800, height: 600 })).toEqual({
+      x: 200,
+      y: 150,
+    })
+    expect(clampDpadOrigin({ x: 5, y: 595, width: 800, height: 600 })).toEqual({
+      x: DPAD_EDGE_MARGIN,
+      y: 600 - DPAD_EDGE_MARGIN,
+    })
+  })
+
+  it("centers inside containers smaller than twice the edge margin", () => {
+    expect(clampDpadOrigin({ x: 10, y: 20, width: 80, height: 60 })).toEqual({
+      x: 40,
+      y: 30,
     })
   })
 })

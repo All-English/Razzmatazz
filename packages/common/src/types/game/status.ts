@@ -1,6 +1,7 @@
 import type {
   MinigamePlayer,
   MinigameRoundResult,
+  MinigameTutorialStep,
   Player,
   PracticeProgress,
   QuestionMedia,
@@ -126,6 +127,7 @@ export interface CommonStatusDataMap {
     description: string
     roundNumber: number
     countdownSec: number
+    tutorial?: readonly MinigameTutorialStep[]
   }
   MINIGAME_ACTIVE: {
     minigameId: string

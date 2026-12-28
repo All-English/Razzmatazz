@@ -297,6 +297,11 @@ export interface MinigameSandboxAction {
   payload?: unknown
 }
 
+export interface MinigameTutorialStep {
+  text: string
+  image: string
+}
+
 export interface MinigameManifest {
   id: string
   name: string
@@ -311,6 +316,7 @@ export interface MinigameManifest {
   partyMixEligible?: boolean
   settings?: readonly MinigameSettingDefinition[]
   sandboxActions?: readonly MinigameSandboxAction[]
+  tutorial?: readonly MinigameTutorialStep[]
   devOnly?: boolean
 }
 

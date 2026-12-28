@@ -66,20 +66,22 @@ Before writing any code:
     readable from the back of the room).
   - `PlayerView`: designed primarily for **tablets in landscape orientation**
     (4:3 / wide touch layout, minimal text, scroll-safe / `touch-action`
-    friendly, while remaining responsive on phones). Enforce all four rules
-    from Section 4.8 of `MINIGAME_SDK.md`:
+    friendly, while remaining responsive on phones). Enforce the rules from
+    Section 4.8 of `MINIGAME_SDK.md`:
     - **Full-screen edge-to-edge:** fill `h-full min-h-0 w-full flex-1` with
       an opaque background/canvas — NEVER wrap the root in a centered
       `max-w-*` card, outer `rounded-*`, outer `border`, or margin that lets
       the Razzmatazz background peek through.
-    - **Canonical touch-anywhere thumbstick:** if a game needs a virtual
-      thumbstick / directional drag, **always** import `useVirtualThumbstick`
-      and `VirtualThumbstickOverlay` from `../../sdk/client-types` (never
-      hand-roll a custom stick). Touch & drag work anywhere on the play
-      surface, while the visual thumbstick stays **parked at the
-      bottom-center** and never jumps to where the player touches — identical
-      across all games. Keep `event.stopPropagation()` on secondary overlay
-      buttons so they do not hijack movement.
+    - **Canonical touch-anywhere joystick:** if a game needs a virtual
+      joystick, thumbstick, or directional drag, **always** import
+      `useVirtualThumbstick` and `VirtualThumbstickOverlay` from
+      `../../sdk/client-types` (never hand-roll a custom stick). It renders a
+      translucent circular joystick (frosted white outer ring with 4 triangles,
+      recessed dark socket, purple knob) that sits at bottom-center when idle,
+      disappears there and anchors at the first touch point while dragging
+      with the same translucency, and returns to bottom-center on release —
+      identical across all games. Keep `event.stopPropagation()` on secondary
+      overlay buttons so they do not hijack movement.
     - **Tap-anywhere instead of single-purpose buttons:** if a game only needs
       a single tap/click/hold action, bind `onPointerDown` across the entire
       play surface (with `Space`/`Enter` desktop fallback) rather than drawing
@@ -92,6 +94,19 @@ Before writing any code:
       landscape tablets); only zoom in and follow the player (clamped to map
       bounds) on smaller screens where showing the whole map would make avatars
       too small to read.
+    - **Projector mini-tutorial & touch-first variety:** define
+      `manifest.tutorial` with as many slides as needed (typically 2–4, max
+      4), each with a one-sentence `text` explanation and a 16:9 screenshot or
+      illustration under `packages/web/public/images/<game-id>/` (shown
+      automatically on the projector before Round 1 with Previous / Next /
+      Start Game / Skip tutorial). Consider swipe, flick, drag-target, or
+      whole-screen one-tap before defaulting to a joystick.
+    - **Classroom forgiveness & sharp Retina Canvas:** add ~100–150 ms input
+      buffering, brief coyote time, and generous player-favoring hitboxes for
+      tablets over classroom Wi-Fi. Size Canvas backing stores by
+      `Math.min(window.devicePixelRatio || 1, 2)` and call
+      `ctx.setTransform(dpr, 0, 0, dpr, 0, 0)` so visuals stay crisp on iPads
+      and projectors without bogging down older tablets.
 - **Host-owned soft session timer:** The lobby handles overall session time
   limits (`Unlimited / 3m / 5m / 7m / 10m`) for both Versus and Practice modes
   and wraps up after the active round ends. Only manage your game's per-round
@@ -103,12 +118,15 @@ Before writing any code:
   uses defaults). Read sanitized values via `ctx.settings` on the server.
 - **Projector-only music & SFX (optional):** Put assets in
   `packages/web/public/sounds/<game-id>/` (`bgm.mp3` + short SFX,
-  loudness-normalized & compact with `ffmpeg` since VitePWA precaches
-  `**/*.mp3`). Play audio **only** in `HostView` via native `HTMLAudioElement`
-  synced with `localStorage["razzia_audio_settings"]` + a HUD mute toggle (keep
+  loudness-normalized & compact with `ffmpeg`, using `acrossfade` for seamless
+  BGM loops since VitePWA precaches `**/*.mp3`). Play audio **only** in
+  `HostView` via native `HTMLAudioElement` synced with
+  `localStorage["razzia_audio_settings"]` + a HUD mute toggle (keep
   `PlayerView` silent; in `PracticeHostView`, avoid looping BGM since
-  `PracticeDashboard` already plays music). Generate BGM via Suno or Gemini
-  API music generation (`gemini-api-cli` skill) and SFX via ElevenLabs
+  `PracticeDashboard` already plays music). Briefly duck BGM (~8–10 dB for
+  ~0.2 s) on major alerts/wins, cap simultaneous copies of the same SFX, and
+  prioritize warnings/fanfares over minor ticks. Generate BGM via Suno or
+  Gemini API music generation (`gemini-api-cli` skill) and SFX via ElevenLabs
   (`sound-effects` skill), confirming with the user before spending paid
   credits if not already approved.
 - **Start in Sandbox mode:** Set `devOnly: true` and `minPlayers: 1` (unless
@@ -121,7 +139,7 @@ Before writing any code:
 ## Step 3: Create Plugin Folder & Register in Both Registries
 
 1. Create `packages/minigames/src/games/<kebab-id>/`:
-   - `manifest.ts` — metadata (`id`, `name`, `description`, `icon`, `kind`, `supportsVersus`, `supportsPractice`, `minPlayers`, `defaultDurationSec`, optional `partyMixEligible` defaulting to `kind === "intermission"`, `devOnly`)
+   - `manifest.ts` — metadata (`id`, `name`, `description`, `icon`, `kind`, `supportsVersus`, `supportsPractice`, `minPlayers`, `defaultDurationSec`, optional `partyMixEligible` defaulting to `kind === "intermission"`, optional `tutorial` up to 4 projector slides, `devOnly`)
    - `server.ts` — pure Node/TypeScript game logic (`MinigameServerPlugin`)
    - `client.tsx` — React views (`HostView`, `PlayerView`, optional `PracticeHostView`)
    - Optional pure-TS helper modules and `*.test.ts` server unit tests
@@ -166,7 +184,10 @@ Before writing any code:
 
 1. Add Vitest unit tests (`packages/minigames/src/games/<id>/server.test.ts`)
    covering state init, payload validation/clamping, scoring/win conditions,
-   and multi-round persistence (for `kind: "persistent"`).
+   multi-round persistence (for `kind: "persistent"`), and a fast headless
+   full-round simulation with 3 bot archetypes (`random` to catch crashes/dead
+   ends, `greedy` to expose exploits/runaway scores, `careful` to prove
+   winnability).
 2. Run verification from the repo root:
    ```bash
    pnpm exec oxlint packages/minigames/src/games/<id> packages/minigames/src/server-registry.ts packages/minigames/src/client-registry.ts
@@ -184,6 +205,7 @@ Before writing any code:
    - Practice answer simulation (if `supportsPractice: true`)
    - **Preview Awards** layout and tie handling
    - Real tablet/phone join via the Sandbox PIN/QR code (and check the landscape tablet preview in Sandbox)
+   - Visual screenshot check: when browser/screenshot tools are available, capture and visually inspect actual `HostView` and landscape-tablet `PlayerView` frames in `/manager/sandbox` (with optional blind A/B critique on major polish passes)
    Once verified, flip `devOnly: true` to `false` (or remove it) and rebuild.
 4. **Repo hygiene:** Never stage or commit the pre-existing untracked
    `skills.md` file at repo root. Only run `./deploy.sh` (HTPC deploy) or
