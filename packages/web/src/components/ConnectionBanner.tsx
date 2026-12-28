@@ -3,7 +3,7 @@ import { WifiOff } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
-const RECONNECT_BANNER_DELAY_MS = 1000
+const RECONNECT_BANNER_DELAY_MS = 2500
 
 const ConnectionBanner = () => {
   const { isConnected, hasConnected } = useSocket()

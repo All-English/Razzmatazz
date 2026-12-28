@@ -769,8 +769,6 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   })
 
   socket.on("disconnect", () => {
-    console.log(`A user disconnected : ${socket.id}`)
-
     for (const managerGame of registry.getGamesByManagerSocketId(socket.id)) {
       console.log(`Manager disconnected from game ${managerGame.inviteCode}`)
       handleManagerLeave(managerGame)

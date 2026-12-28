@@ -48,12 +48,14 @@ const clientId = getClientId()
 
 export const socketClient: TypedSocket = io(SOCKET_URL, {
   path: "/ws",
+  transports: ["websocket", "polling"],
   autoConnect: false,
   closeOnBeforeunload: true,
   reconnection: true,
   reconnectionAttempts: Infinity,
-  reconnectionDelay: 1000,
-  reconnectionDelayMax: 5000,
+  reconnectionDelay: 300,
+  reconnectionDelayMax: 3000,
+  randomizationFactor: 0.3,
   auth: { clientId },
 })
 
@@ -73,27 +75,74 @@ const SocketContext = createContext<SocketContextValue>({
   },
 })
 
+const getSocketEngine = ():
+  { readyState?: string; transport?: { name?: string } } | undefined =>
+  (
+    socketClient.io as unknown as {
+      engine?: { readyState?: string; transport?: { name?: string } }
+    }
+  ).engine
+
 export const SocketProvider = ({ children }: { children: React.ReactNode }) => {
   const [isConnected, setIsConnected] = useState(socketClient.connected)
   const [hasConnected, setHasConnected] = useState(socketClient.connected)
+  const shouldStayConnectedRef = useRef(false)
 
   useEffect(() => {
     const handleConnect = () => {
+      shouldStayConnectedRef.current = true
       setIsConnected(true)
       setHasConnected(true)
     }
 
-    const handleDisconnect = () => {
+    const handleDisconnect = (reason: Socket.DisconnectReason) => {
+      const transport = getSocketEngine()?.transport?.name ?? "unknown"
+      console.warn(
+        `Socket disconnected (reason: ${reason}, transport: ${transport})`,
+      )
       setIsConnected(false)
     }
 
     const handleConnectError = (err: Error) => {
-      console.error("Connection error:", err.message)
+      const transport = getSocketEngine()?.transport?.name ?? "unknown"
+      console.error(
+        `Connection error (transport: ${transport}): ${err.message}`,
+      )
+    }
+
+    const reconnectIfNeeded = () => {
+      if (!shouldStayConnectedRef.current || socketClient.connected) {
+        return
+      }
+
+      if (!socketClient.active) {
+        socketClient.connect()
+
+        return
+      }
+
+      const readyState = getSocketEngine()?.readyState
+
+      if (readyState !== "open" && readyState !== "opening") {
+        socketClient.io.open()
+      }
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        reconnectIfNeeded()
+      }
+    }
+
+    const handleOnline = () => {
+      reconnectIfNeeded()
     }
 
     socketClient.on("connect", handleConnect)
     socketClient.on("disconnect", handleDisconnect)
     socketClient.on("connect_error", handleConnectError)
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+    window.addEventListener("online", handleOnline)
 
     if (socketClient.connected) {
       handleConnect()
@@ -103,23 +152,29 @@ export const SocketProvider = ({ children }: { children: React.ReactNode }) => {
       socketClient.off("connect", handleConnect)
       socketClient.off("disconnect", handleDisconnect)
       socketClient.off("connect_error", handleConnectError)
-      socketClient.disconnect()
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
+      window.removeEventListener("online", handleOnline)
     }
   }, [])
 
   const connect = useCallback(() => {
+    shouldStayConnectedRef.current = true
+
     if (!socketClient.connected) {
       socketClient.connect()
     }
   }, [])
 
   const disconnect = useCallback(() => {
+    shouldStayConnectedRef.current = false
+
     if (socketClient.connected) {
       socketClient.disconnect()
     }
   }, [])
 
   const reconnect = useCallback(() => {
+    shouldStayConnectedRef.current = true
     socketClient.disconnect()
     socketClient.connect()
   }, [])

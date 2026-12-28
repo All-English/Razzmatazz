@@ -73,10 +73,16 @@ const httpServer = http.createServer((req, res) => {
   res.end()
 })
 
+// Keep HTTP keep-alive above typical reverse-proxy idle timeouts to avoid
+// premature connection resets on Socket.IO HTTP long-polling requests.
+httpServer.keepAliveTimeout = 65_000
+httpServer.headersTimeout = 66_000
+
 const io: Server = new ServerIO(httpServer, {
   path: "/ws",
-  pingInterval: 25_000,
-  pingTimeout: 60_000,
+  transports: ["websocket", "polling"],
+  pingInterval: 15_000,
+  pingTimeout: 30_000,
   cors: {
     origin: (origin, callback) => {
       callback(null, isOriginAllowed(origin, allowedOrigins))
@@ -119,9 +125,22 @@ io.use((socket, next) => {
 })
 
 io.on("connection", (socket) => {
+  const clientId = String(socket.handshake.auth.clientId)
   console.log(
-    `A user connected: socketId: ${socket.id}, clientId: ${String(socket.handshake.auth.clientId)}`,
+    `A user connected: socketId: ${socket.id}, clientId: ${clientId}, transport: ${socket.conn.transport.name}`,
   )
+
+  socket.conn.once("upgrade", (transport: { name: string }) => {
+    console.log(
+      `Socket transport upgraded: socketId: ${socket.id}, clientId: ${clientId}, transport: ${transport.name}`,
+    )
+  })
+
+  socket.on("disconnect", (reason) => {
+    console.log(
+      `A user disconnected: socketId: ${socket.id}, clientId: ${clientId}, reason: ${reason}, transport: ${socket.conn.transport.name}`,
+    )
+  })
 
   socket.use((packet, next) => {
     const [eventName] = packet
