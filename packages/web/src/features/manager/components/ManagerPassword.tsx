@@ -50,7 +50,7 @@ const ManagerPassword = ({ onSubmit }: Props) => {
   return (
     <div className="flex w-full max-w-80 flex-col items-center">
       <Card>
-        <form onSubmit={handleSubmit}>
+        <form className="flex w-full flex-col" onSubmit={handleSubmit}>
           <Input
             type="password"
             autoComplete="current-password"
