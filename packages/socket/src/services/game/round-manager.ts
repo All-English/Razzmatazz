@@ -293,6 +293,11 @@ export class RoundManager {
         this.opts.io.to(playerId).emit(EVENTS.MINIGAME.EVENT, packet)
       },
       getPlayers: () => this.opts.players.getAll().map(toMinigamePlayer),
+      getPlayerByClientId: (clientId) => {
+        const player = this.opts.players.findByClientId(clientId)
+
+        return player ? toMinigamePlayer(player) : undefined
+      },
       onRoundComplete: (info) => this.handleMinigameRoundComplete(info),
       onError: (message) => {
         this.opts.io

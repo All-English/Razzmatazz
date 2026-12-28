@@ -382,12 +382,37 @@ function timingSafeEqualHex(a: string, b: string): boolean {
   return diff === 0
 }
 
+const VERIFIED_PIN_CACHE_MAX = 128
+const VERIFIED_PIN_CACHE_TTL_MS = 5 * 60 * 1000
+const verifiedPinCache = new Map<string, number>()
+
+async function getVerifiedPinCacheKey(
+  normalizedCode: string,
+  pin: string,
+  storedHash: string,
+): Promise<string> {
+  // Store only a SHA-256 digest of the PIN in the cache key (never plaintext).
+  const digest = await hashWorkspacePinLegacySha256(normalizedCode, pin)
+  return `${normalizedCode}\0${storedHash}\0${digest}`
+}
+
 async function verifyWorkspacePin(
   normalizedCode: string,
   pin: string,
   storedHash: string,
 ): Promise<boolean> {
   if (storedHash.startsWith(PBKDF2_PREFIX)) {
+    const cacheKey = await getVerifiedPinCacheKey(
+      normalizedCode,
+      pin,
+      storedHash,
+    )
+    const now = Date.now()
+    const cachedExpiry = verifiedPinCache.get(cacheKey)
+    if (cachedExpiry !== undefined && now < cachedExpiry) {
+      return true
+    }
+
     const parts = storedHash.split("$")
     if (parts.length !== 3) {
       return false
@@ -403,7 +428,19 @@ async function verifyWorkspacePin(
       return false
     }
     const candidateHex = await derivePbkdf2Hex(normalizedCode, pin, salt)
-    return timingSafeEqualHex(candidateHex, expectedHex.toLowerCase())
+    const valid = timingSafeEqualHex(candidateHex, expectedHex.toLowerCase())
+
+    if (valid) {
+      if (verifiedPinCache.size >= VERIFIED_PIN_CACHE_MAX) {
+        const oldestKey = verifiedPinCache.keys().next().value
+        if (oldestKey !== undefined) {
+          verifiedPinCache.delete(oldestKey)
+        }
+      }
+      verifiedPinCache.set(cacheKey, now + VERIFIED_PIN_CACHE_TTL_MS)
+    }
+
+    return valid
   }
 
   // Backward-compatible verification for legacy unsalted SHA-256 hashes.

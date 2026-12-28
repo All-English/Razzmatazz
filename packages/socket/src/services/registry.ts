@@ -12,7 +12,9 @@ export const MAX_CONCURRENT_GAMES = 500
 class Registry {
   private static instance: Registry | null = null
   private games: Game[] = []
-  private emptyGames: EmptyGame[] = []
+  private readonly gamesById = new Map<string, Game>()
+  private readonly gamesByInviteCode = new Map<string, Game>()
+  private readonly emptyGamesById = new Map<string, EmptyGame>()
   private cleanupInterval: ReturnType<typeof setInterval> | null = null
   private readonly EMPTY_GAME_TIMEOUT_MINUTES = 5
   private readonly CLEANUP_INTERVAL_MS = 60_000
@@ -30,28 +32,29 @@ class Registry {
 
   addGame(game: Game): void {
     this.games.push(game)
+    this.gamesById.set(game.gameId, game)
+    this.gamesByInviteCode.set(game.inviteCode, game)
     console.log(`Game ${game.gameId} added. Total games: ${this.games.length}`)
   }
 
   getGameById(gameId: string): Game | undefined {
-    return this.games.find((g) => g.gameId === gameId)
+    return this.gamesById.get(gameId)
   }
 
   getGameByInviteCode(inviteCode: string): Game | undefined {
-    return this.games.find((g) => g.inviteCode === inviteCode)
+    return this.gamesByInviteCode.get(inviteCode)
   }
 
   getPlayerGame(gameId: string, clientId: string): Game | undefined {
-    return this.games.find(
-      (g) =>
-        g.gameId === gameId && g.players.some((p) => p.clientId === clientId),
-    )
+    const game = this.gamesById.get(gameId)
+
+    return game?.players.some((p) => p.clientId === clientId) ? game : undefined
   }
 
   getManagerGame(gameId: string, clientId: string): Game | undefined {
-    return this.games.find(
-      (g) => g.gameId === gameId && g.manager.clientId === clientId,
-    )
+    const game = this.gamesById.get(gameId)
+
+    return game?.manager.clientId === clientId ? game : undefined
   }
 
   getGamesByManagerClientId(clientId: string): Game[] {
@@ -75,50 +78,42 @@ class Registry {
   }
 
   markGameAsEmpty(game: Game): void {
-    const alreadyEmpty = this.emptyGames.find(
-      (g) => g.game.gameId === game.gameId,
-    )
-
-    if (!alreadyEmpty) {
-      this.emptyGames.push({
+    if (!this.emptyGamesById.has(game.gameId)) {
+      this.emptyGamesById.set(game.gameId, {
         since: dayjs().unix(),
         game,
       })
       console.log(
-        `Game ${game.gameId} marked as empty. Total empty games: ${this.emptyGames.length}`,
+        `Game ${game.gameId} marked as empty. Total empty games: ${this.emptyGamesById.size}`,
       )
     }
   }
 
   reactivateGame(gameId: string): void {
-    const initialLength = this.emptyGames.length
-    this.emptyGames = this.emptyGames.filter((g) => g.game.gameId !== gameId)
-
-    if (this.emptyGames.length < initialLength) {
+    if (this.emptyGamesById.delete(gameId)) {
       console.log(
-        `Game ${gameId} reactivated. Remaining empty games: ${this.emptyGames.length}`,
+        `Game ${gameId} reactivated. Remaining empty games: ${this.emptyGamesById.size}`,
       )
     }
   }
 
   removeGame(gameId: string): boolean {
-    const initialLength = this.games.length
-    const game = this.getGameById(gameId)
+    const game = this.gamesById.get(gameId)
 
-    if (game) {
-      game.destroy()
+    if (!game) {
+      this.emptyGamesById.delete(gameId)
+
+      return false
     }
 
+    game.destroy()
+    this.gamesById.delete(gameId)
+    this.gamesByInviteCode.delete(game.inviteCode)
+    this.emptyGamesById.delete(gameId)
     this.games = this.games.filter((g) => g.gameId !== gameId)
-    this.emptyGames = this.emptyGames.filter((g) => g.game.gameId !== gameId)
+    console.log(`Game ${gameId} removed. Total games: ${this.games.length}`)
 
-    const removed = this.games.length < initialLength
-
-    if (removed) {
-      console.log(`Game ${gameId} removed. Total games: ${this.games.length}`)
-    }
-
-    return removed
+    return true
   }
 
   getAllGames(): Game[] {
@@ -126,36 +121,42 @@ class Registry {
   }
 
   getGameCount(): number {
-    return this.games.length
+    return this.gamesById.size
   }
 
   getEmptyGameCount(): number {
-    return this.emptyGames.length
+    return this.emptyGamesById.size
   }
 
   cleanupEmptyGames(): void {
     const now = dayjs()
-    const stillEmpty = this.emptyGames.filter(
-      (g) =>
-        now.diff(dayjs.unix(g.since), "minute") <
-        this.EMPTY_GAME_TIMEOUT_MINUTES,
-    )
+    const removed: EmptyGame[] = []
 
-    if (stillEmpty.length === this.emptyGames.length) {
+    for (const [gameId, entry] of this.emptyGamesById.entries()) {
+      if (
+        now.diff(dayjs.unix(entry.since), "minute") >=
+        this.EMPTY_GAME_TIMEOUT_MINUTES
+      ) {
+        removed.push(entry)
+        this.emptyGamesById.delete(gameId)
+      }
+    }
+
+    if (removed.length === 0) {
       return
     }
 
-    const removed = this.emptyGames.filter((g) => !stillEmpty.includes(g))
+    const removedGameIds = new Set<string>()
 
     for (const item of removed) {
       item.game.resetAllAndLeave("errors:game.managerDisconnected")
       item.game.destroy()
+      removedGameIds.add(item.game.gameId)
+      this.gamesById.delete(item.game.gameId)
+      this.gamesByInviteCode.delete(item.game.inviteCode)
     }
 
-    const removedGameIds = removed.map((r) => r.game.gameId)
-
-    this.games = this.games.filter((g) => !removedGameIds.includes(g.gameId))
-    this.emptyGames = stillEmpty
+    this.games = this.games.filter((g) => !removedGameIds.has(g.gameId))
 
     console.log(
       `Removed ${removed.length} empty game(s). Remaining games: ${this.games.length}`,
@@ -187,7 +188,9 @@ class Registry {
     }
 
     this.games = []
-    this.emptyGames = []
+    this.gamesById.clear()
+    this.gamesByInviteCode.clear()
+    this.emptyGamesById.clear()
     console.log("Registry cleaned up")
   }
 }

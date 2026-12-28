@@ -775,6 +775,140 @@ export const getDashboard = query({
   },
 })
 
+export const listQuizzes = query({
+  args: workspaceAuthArgs,
+  returns: v.array(quizMetaValidator),
+  handler: async (ctx, args) => {
+    const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
+    const activeDocs = await ctx.db
+      .query("razzmatazzQuizzes")
+      .withIndex("by_syncCode_isDeleted", (q) =>
+        q.eq("syncCode", normalizedCode).eq("isDeleted", false),
+      )
+      .take(MAX_ACTIVE_QUIZZES)
+
+    return activeDocs
+      .map((doc) => ({
+        id: doc.quizId,
+        subject: doc.subject,
+        questionCount: doc.questionCount,
+        hasMismatch: doc.hasMismatch,
+        folder: doc.folder,
+        favorite: doc.favorite,
+        updatedAt: doc.updatedAt,
+        deletedAt: doc.deletedAt,
+      }))
+      .sort((a, b) => compareSubjects(a.subject, b.subject))
+  },
+})
+
+export const listTrash = query({
+  args: workspaceAuthArgs,
+  returns: v.array(quizMetaValidator),
+  handler: async (ctx, args) => {
+    const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
+    const trashDocs = await ctx.db
+      .query("razzmatazzQuizzes")
+      .withIndex("by_syncCode_isDeleted", (q) =>
+        q.eq("syncCode", normalizedCode).eq("isDeleted", true),
+      )
+      .take(MAX_TRASH_QUIZZES)
+
+    return trashDocs
+      .map((doc) => ({
+        id: doc.quizId,
+        subject: doc.subject,
+        questionCount: doc.questionCount,
+        hasMismatch: doc.hasMismatch,
+        folder: doc.folder,
+        favorite: doc.favorite,
+        updatedAt: doc.updatedAt,
+        deletedAt: doc.deletedAt,
+      }))
+      .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0))
+  },
+})
+
+export const listFolders = query({
+  args: workspaceAuthArgs,
+  returns: v.array(v.string()),
+  handler: async (ctx, args) => {
+    const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
+    const folderDocs = await ctx.db
+      .query("razzmatazzFolders")
+      .withIndex("by_syncCode", (q) => q.eq("syncCode", normalizedCode))
+      .take(MAX_FOLDERS)
+
+    return folderDocs
+      .map((doc) => doc.path)
+      .sort((a, b) => compareSubjects(a, b))
+  },
+})
+
+export const listResults = query({
+  args: workspaceAuthArgs,
+  returns: v.array(resultMetaValidator),
+  handler: async (ctx, args) => {
+    const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
+    const resultDocs = await ctx.db
+      .query("razzmatazzResults")
+      .withIndex("by_syncCode_playedAt", (q) =>
+        q.eq("syncCode", normalizedCode),
+      )
+      .order("desc")
+      .take(MAX_RESULTS)
+
+    return resultDocs.map((doc) => ({
+      id: doc.resultId,
+      ...(doc.quizId !== undefined ? { quizId: doc.quizId } : {}),
+      subject: doc.subject,
+      date: doc.date,
+      playedAt: doc.playedAt,
+      mode: doc.mode,
+      playerCount: doc.playerCount,
+    }))
+  },
+})
+
+export const getSettings = query({
+  args: workspaceAuthArgs,
+  returns: v.union(settingsValidator, v.null()),
+  handler: async (ctx, args) => {
+    const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
+    const settingsDoc = await ctx.db
+      .query("razzmatazzSettings")
+      .withIndex("by_syncCode", (q) => q.eq("syncCode", normalizedCode))
+      .unique()
+
+    return settingsDoc
+      ? {
+          ...(settingsDoc.theme !== undefined
+            ? { theme: settingsDoc.theme }
+            : {}),
+          ...(settingsDoc.language !== undefined
+            ? { language: settingsDoc.language }
+            : {}),
+          ...(settingsDoc.showPracticeProgress !== undefined
+            ? { showPracticeProgress: settingsDoc.showPracticeProgress }
+            : {}),
+          ...(settingsDoc.defaultGameMode !== undefined
+            ? { defaultGameMode: settingsDoc.defaultGameMode }
+            : {}),
+          ...(settingsDoc.aiProvider !== undefined
+            ? { aiProvider: settingsDoc.aiProvider }
+            : {}),
+          ...(settingsDoc.aiModelGemini !== undefined
+            ? { aiModelGemini: settingsDoc.aiModelGemini }
+            : {}),
+          ...(settingsDoc.aiModelOpenai !== undefined
+            ? { aiModelOpenai: settingsDoc.aiModelOpenai }
+            : {}),
+          updatedAt: settingsDoc.updatedAt,
+        }
+      : null
+  },
+})
+
 export const getQuiz = query({
   args: {
     ...workspaceAuthArgs,
@@ -961,23 +1095,25 @@ export const moveQuizzes = mutation({
     const ids = dedupeIds(args.ids)
     const folder = normalizeFolderPath(args.folder, true)
     const now = Date.now()
-    let updatedCount = 0
+    const docs = await Promise.all(
+      ids.map((quizId) =>
+        ctx.db
+          .query("razzmatazzQuizzes")
+          .withIndex("by_syncCode_quizId", (q) =>
+            q.eq("syncCode", normalizedCode).eq("quizId", quizId),
+          )
+          .unique(),
+      ),
+    )
+    const targets = docs.filter(
+      (doc): doc is NonNullable<typeof doc> => doc !== null && !doc.isDeleted,
+    )
 
-    for (const quizId of ids) {
-      const doc = await ctx.db
-        .query("razzmatazzQuizzes")
-        .withIndex("by_syncCode_quizId", (q) =>
-          q.eq("syncCode", normalizedCode).eq("quizId", quizId),
-        )
-        .unique()
-      if (!doc || doc.isDeleted) {
-        continue
-      }
-      await ctx.db.patch(doc._id, { folder, updatedAt: now })
-      updatedCount += 1
-    }
+    await Promise.all(
+      targets.map((doc) => ctx.db.patch(doc._id, { folder, updatedAt: now })),
+    )
 
-    return { updatedCount }
+    return { updatedCount: targets.length }
   },
 })
 
@@ -991,23 +1127,28 @@ export const toggleFavorite = mutation({
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
     const ids = dedupeIds(args.ids)
     const now = Date.now()
-    let updatedCount = 0
 
-    for (const quizId of ids) {
-      const doc = await ctx.db
-        .query("razzmatazzQuizzes")
-        .withIndex("by_syncCode_quizId", (q) =>
-          q.eq("syncCode", normalizedCode).eq("quizId", quizId),
-        )
-        .unique()
-      if (!doc || doc.isDeleted) {
-        continue
-      }
-      await ctx.db.patch(doc._id, { favorite: !doc.favorite, updatedAt: now })
-      updatedCount += 1
-    }
+    const docs = await Promise.all(
+      ids.map((quizId) =>
+        ctx.db
+          .query("razzmatazzQuizzes")
+          .withIndex("by_syncCode_quizId", (q) =>
+            q.eq("syncCode", normalizedCode).eq("quizId", quizId),
+          )
+          .unique(),
+      ),
+    )
+    const targets = docs.filter(
+      (doc): doc is NonNullable<typeof doc> => doc !== null && !doc.isDeleted,
+    )
 
-    return { updatedCount }
+    await Promise.all(
+      targets.map((doc) =>
+        ctx.db.patch(doc._id, { favorite: !doc.favorite, updatedAt: now }),
+      ),
+    )
+
+    return { updatedCount: targets.length }
   },
 })
 
@@ -1021,27 +1162,32 @@ export const softDeleteQuizzes = mutation({
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
     const ids = dedupeIds(args.ids)
     const now = Date.now()
-    let updatedCount = 0
 
-    for (const quizId of ids) {
-      const doc = await ctx.db
-        .query("razzmatazzQuizzes")
-        .withIndex("by_syncCode_quizId", (q) =>
-          q.eq("syncCode", normalizedCode).eq("quizId", quizId),
-        )
-        .unique()
-      if (!doc || doc.isDeleted) {
-        continue
-      }
-      await ctx.db.patch(doc._id, {
-        isDeleted: true,
-        deletedAt: now,
-        updatedAt: now,
-      })
-      updatedCount += 1
-    }
+    const docs = await Promise.all(
+      ids.map((quizId) =>
+        ctx.db
+          .query("razzmatazzQuizzes")
+          .withIndex("by_syncCode_quizId", (q) =>
+            q.eq("syncCode", normalizedCode).eq("quizId", quizId),
+          )
+          .unique(),
+      ),
+    )
+    const targets = docs.filter(
+      (doc): doc is NonNullable<typeof doc> => doc !== null && !doc.isDeleted,
+    )
 
-    return { updatedCount }
+    await Promise.all(
+      targets.map((doc) =>
+        ctx.db.patch(doc._id, {
+          isDeleted: true,
+          deletedAt: now,
+          updatedAt: now,
+        }),
+      ),
+    )
+
+    return { updatedCount: targets.length }
   },
 })
 
@@ -1055,29 +1201,39 @@ export const restoreQuizzes = mutation({
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
     const ids = dedupeIds(args.ids)
     const now = Date.now()
-    let updatedCount = 0
 
-    for (const quizId of ids) {
-      const doc = await ctx.db
+    const [activeDocs, docs] = await Promise.all([
+      ctx.db
         .query("razzmatazzQuizzes")
-        .withIndex("by_syncCode_quizId", (q) =>
-          q.eq("syncCode", normalizedCode).eq("quizId", quizId),
+        .withIndex("by_syncCode_isDeleted", (q) =>
+          q.eq("syncCode", normalizedCode).eq("isDeleted", false),
         )
-        .unique()
+        .take(MAX_ACTIVE_QUIZZES),
+      Promise.all(
+        ids.map((quizId) =>
+          ctx.db
+            .query("razzmatazzQuizzes")
+            .withIndex("by_syncCode_quizId", (q) =>
+              q.eq("syncCode", normalizedCode).eq("quizId", quizId),
+            )
+            .unique(),
+        ),
+      ),
+    ])
+
+    const activeTitles = new Set<string>(
+      activeDocs.map((doc) => doc.subjectLower),
+    )
+    const patches: Array<Promise<void>> = []
+
+    for (const doc of docs) {
       if (!doc || !doc.isDeleted) {
         continue
       }
 
       let restoredSubject = doc.subject
       let restoredSubjectLower = doc.subjectLower
-      if (
-        await hasActiveTitleConflict(
-          ctx,
-          normalizedCode,
-          restoredSubjectLower,
-          doc.quizId,
-        )
-      ) {
+      if (activeTitles.has(restoredSubjectLower)) {
         const baseSubject = doc.subject.trim() || "Untitled"
         let resolved: string | null = null
         for (
@@ -1087,14 +1243,7 @@ export const restoreQuizzes = mutation({
         ) {
           const suffix = attempt === 1 ? " (Restored)" : ` (Restored ${attempt})`
           const candidate = `${baseSubject.slice(0, MAX_SUBJECT_LEN - suffix.length)}${suffix}`
-          if (
-            !(await hasActiveTitleConflict(
-              ctx,
-              normalizedCode,
-              candidate.toLowerCase(),
-              doc.quizId,
-            ))
-          ) {
+          if (!activeTitles.has(candidate.toLowerCase())) {
             resolved = candidate
             break
           }
@@ -1107,17 +1256,21 @@ export const restoreQuizzes = mutation({
         restoredSubjectLower = resolved.toLowerCase()
       }
 
-      await ctx.db.patch(doc._id, {
-        isDeleted: false,
-        deletedAt: null,
-        subject: restoredSubject,
-        subjectLower: restoredSubjectLower,
-        updatedAt: now,
-      })
-      updatedCount += 1
+      activeTitles.add(restoredSubjectLower)
+      patches.push(
+        ctx.db.patch(doc._id, {
+          isDeleted: false,
+          deletedAt: null,
+          subject: restoredSubject,
+          subjectLower: restoredSubjectLower,
+          updatedAt: now,
+        }),
+      )
     }
 
-    return { updatedCount }
+    await Promise.all(patches)
+
+    return { updatedCount: patches.length }
   },
 })
 
@@ -1130,24 +1283,29 @@ export const permanentDeleteQuizzes = mutation({
   handler: async (ctx, args) => {
     const normalizedCode = await requireAuthorizedWorkspace(ctx, args)
     const ids = dedupeIds(args.ids)
-    let deletedCount = 0
 
-    for (const quizId of ids) {
-      const doc = await ctx.db
-        .query("razzmatazzQuizzes")
-        .withIndex("by_syncCode_quizId", (q) =>
-          q.eq("syncCode", normalizedCode).eq("quizId", quizId),
-        )
-        .unique()
-      if (!doc) {
-        continue
-      }
-      await deleteQuizBody(ctx, normalizedCode, doc.quizId)
-      await ctx.db.delete(doc._id)
-      deletedCount += 1
-    }
+    const docs = await Promise.all(
+      ids.map((quizId) =>
+        ctx.db
+          .query("razzmatazzQuizzes")
+          .withIndex("by_syncCode_quizId", (q) =>
+            q.eq("syncCode", normalizedCode).eq("quizId", quizId),
+          )
+          .unique(),
+      ),
+    )
+    const targets = docs.filter(
+      (doc): doc is NonNullable<typeof doc> => doc !== null,
+    )
 
-    return { deletedCount }
+    await Promise.all(
+      targets.map(async (doc) => {
+        await deleteQuizBody(ctx, normalizedCode, doc.quizId)
+        await ctx.db.delete(doc._id)
+      }),
+    )
+
+    return { deletedCount: targets.length }
   },
 })
 
@@ -1248,34 +1406,46 @@ export const combineQuizzes = mutation({
       })
     }
 
-    const combinedQuestions: unknown[] = []
-    const sourceFolders: string[] = []
+    const rawDocs = await Promise.all(
+      ids.map((quizId) =>
+        ctx.db
+          .query("razzmatazzQuizzes")
+          .withIndex("by_syncCode_quizId", (q) =>
+            q.eq("syncCode", normalizedCode).eq("quizId", quizId),
+          )
+          .unique(),
+      ),
+    )
+    const sourceDocs = rawDocs.filter(
+      (doc): doc is NonNullable<typeof doc> => doc !== null && !doc.isDeleted,
+    )
 
-    for (const quizId of ids) {
-      const doc = await ctx.db
-        .query("razzmatazzQuizzes")
-        .withIndex("by_syncCode_quizId", (q) =>
-          q.eq("syncCode", normalizedCode).eq("quizId", quizId),
-        )
-        .unique()
-      if (!doc || doc.isDeleted) {
-        continue
-      }
-      const rawQuestionsJson = await readQuizQuestionsJson(
-        ctx,
-        normalizedCode,
-        doc,
-      )
-      const parsed = parseQuestionsArray(rawQuestionsJson)
-      combinedQuestions.push(...parsed)
-      sourceFolders.push(doc.folder)
-    }
-
-    if (sourceFolders.length === 0) {
+    if (sourceDocs.length === 0) {
       throw new ConvexError({
         code: "NOT_FOUND",
         message: "No matching quizzes found to combine",
       })
+    }
+
+    const totalExpectedQuestions = sourceDocs.reduce(
+      (sum, doc) => sum + doc.questionCount,
+      0,
+    )
+    if (totalExpectedQuestions > MAX_QUESTIONS_PER_QUIZ) {
+      throw new ConvexError({
+        code: "TOO_MANY_QUESTIONS",
+        message: `Combined quiz cannot exceed ${MAX_QUESTIONS_PER_QUIZ} questions`,
+      })
+    }
+
+    const rawBodies = await Promise.all(
+      sourceDocs.map((doc) => readQuizQuestionsJson(ctx, normalizedCode, doc)),
+    )
+    const combinedQuestions: unknown[] = []
+    const sourceFolders = sourceDocs.map((doc) => doc.folder)
+
+    for (const rawQuestionsJson of rawBodies) {
+      combinedQuestions.push(...parseQuestionsArray(rawQuestionsJson))
     }
     if (combinedQuestions.length === 0) {
       throw new ConvexError({

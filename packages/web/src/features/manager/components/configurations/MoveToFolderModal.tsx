@@ -2,6 +2,7 @@ import * as RadixAlertDialog from "@radix-ui/react-alert-dialog"
 import Button from "@razzia/web/components/Button"
 import { useConfig } from "@razzia/web/features/manager/contexts/config-context"
 import { Folder, Home, X } from "lucide-react"
+import { useMemo } from "react"
 import { useTranslation } from "react-i18next"
 
 import { buildFolderTree, type FolderNode } from "./FolderSidebar"
@@ -15,6 +16,11 @@ interface Props {
 const MoveToFolderModal = ({ isOpen, onClose, onMove }: Props) => {
   const { folders } = useConfig()
   const { t } = useTranslation()
+
+  const folderTree = useMemo(
+    () => (isOpen ? buildFolderTree(folders) : []),
+    [isOpen, folders],
+  )
 
   const handleSelect = (folderName: string) => {
     onMove(folderName)
@@ -70,9 +76,7 @@ const MoveToFolderModal = ({ isOpen, onClose, onMove }: Props) => {
               <span>{t("manager:quizz.noFolder")}</span>
             </button>
 
-            {buildFolderTree(folders).map((node) =>
-              renderFolderOption(node, 0),
-            )}
+            {folderTree.map((node) => renderFolderOption(node, 0))}
 
             {folders.length === 0 && (
               <p className="py-6 text-center text-sm text-gray-400 italic dark:text-zinc-500">

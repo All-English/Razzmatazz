@@ -1534,10 +1534,11 @@ const nextEventId = (state: FloorIsLavaSession): number => {
 const moveAlivePlayers = (
   ctx: MinigameServerContext<FloorIsLavaSession>,
   dtSec: number,
+  players: readonly MinigamePlayer[],
 ): void => {
   const { sessionState } = ctx
 
-  for (const player of ctx.players) {
+  for (const player of players) {
     const avatar = ensureAvatar(sessionState, player.clientId)
 
     if (!avatar.alive) {
@@ -1572,6 +1573,7 @@ const moveAlivePlayers = (
 
 const collectWaveGems = (
   ctx: MinigameServerContext<FloorIsLavaSession>,
+  players: readonly MinigamePlayer[],
 ): void => {
   const { sessionState } = ctx
 
@@ -1591,7 +1593,7 @@ const collectWaveGems = (
     let winnerAvatar: FloorIsLavaAvatarState | null = null
     let closestDist = GEM_PICKUP_RADIUS
 
-    for (const player of ctx.players) {
+    for (const player of players) {
       const avatar = getAvatar(sessionState, player.clientId)
 
       if (avatar === undefined || !avatar.alive) {
@@ -2019,6 +2021,7 @@ const startHeatTimer = (
 
 const advanceActivePhase = (
   ctx: MinigameServerContext<FloorIsLavaSession>,
+  players: readonly MinigamePlayer[],
 ): void => {
   const { sessionState } = ctx
 
@@ -2047,7 +2050,7 @@ const advanceActivePhase = (
     const warningSet = new Set(warningTiles)
     const occupiedTiles = new Set<number>()
 
-    for (const player of ctx.players) {
+    for (const player of players) {
       const avatar = getAvatar(sessionState, player.clientId)
 
       if (avatar?.alive) {
@@ -2064,7 +2067,7 @@ const advanceActivePhase = (
       previousSafeTiles,
       occupiedTiles,
       existingGemTiles,
-      playerCount: ctx.players.length,
+      playerCount: players.length,
       nextGemId: sessionState.nextGemId,
     })
 
@@ -2076,7 +2079,7 @@ const advanceActivePhase = (
     sessionState.nextGemId = spawned.nextGemId
     resetWaveFlags(sessionState)
 
-    for (const player of ctx.players) {
+    for (const player of players) {
       const avatar = getAvatar(sessionState, player.clientId)
 
       if (avatar?.alive) {
@@ -2126,11 +2129,7 @@ const advanceActivePhase = (
 
     resetWaveFlags(sessionState)
 
-    if (
-      ctx.players.length > 0 &&
-      aliveCount === 0 &&
-      !sessionState.heatEnding
-    ) {
+    if (players.length > 0 && aliveCount === 0 && !sessionState.heatEnding) {
       sessionState.heatEnding = true
       stopHeatTimer(sessionState)
       sessionState.stopPhaseTimeout = ctx.setTimeout(
@@ -2147,11 +2146,7 @@ const advanceActivePhase = (
   if (sessionState.phase === "drop") {
     const aliveCount = checkLavaAndCloseCalls(ctx, false)
 
-    if (
-      ctx.players.length > 0 &&
-      aliveCount === 0 &&
-      !sessionState.heatEnding
-    ) {
+    if (players.length > 0 && aliveCount === 0 && !sessionState.heatEnding) {
       sessionState.heatEnding = true
       stopHeatTimer(sessionState)
       sessionState.stopPhaseTimeout = ctx.setTimeout(
@@ -2259,9 +2254,10 @@ const tickGame = (
       0,
       sessionState.phaseDuration - sessionState.phaseElapsedSec,
     )
-    moveAlivePlayers(ctx, dtSec)
-    collectWaveGems(ctx)
-    advanceActivePhase(ctx)
+    const { players } = ctx
+    moveAlivePlayers(ctx, dtSec, players)
+    collectWaveGems(ctx, players)
+    advanceActivePhase(ctx, players)
   }
 
   ctx.emitToAll("frame", buildFrame(sessionState))

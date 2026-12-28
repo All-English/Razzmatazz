@@ -30,7 +30,16 @@ import {
   Upload,
 } from "lucide-react"
 import type { TFunction } from "i18next"
-import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react"
+import {
+  type ChangeEvent,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+
+const QUIZ_PAGE_SIZE = 50
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 
@@ -174,8 +183,18 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
     toast.error(t(message))
   })
 
+  const deferredSearchQuery = useDeferredValue(searchQuery)
+  const filterKey = `${selectedFolder}\0${deferredSearchQuery}`
+  const [pagination, setPagination] = useState<{
+    key: string
+    limit: number
+  }>(() => ({ key: filterKey, limit: QUIZ_PAGE_SIZE }))
+  const visibleLimit =
+    pagination.key === filterKey ? pagination.limit : QUIZ_PAGE_SIZE
+
   // Filter quizzes based on selected folder and search query
   const filteredQuizzes = useMemo(() => {
+    const query = deferredSearchQuery.trim().toLowerCase()
     const filtered = quizz.filter((q) => {
       // 1. Folder filter
       if (selectedFolder === "favorites") {
@@ -189,8 +208,8 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
       }
 
       // 2. Search query filter
-      if (searchQuery.trim()) {
-        return q.subject.toLowerCase().includes(searchQuery.toLowerCase())
+      if (query) {
+        return q.subject.toLowerCase().includes(query)
       }
 
       return true
@@ -207,7 +226,15 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
     }
 
     return filtered
-  }, [quizz, selectedFolder, searchQuery])
+  }, [quizz, selectedFolder, deferredSearchQuery])
+
+  const displayedQuizzes = useMemo(
+    () =>
+      filteredQuizzes.length > visibleLimit
+        ? filteredQuizzes.slice(0, visibleLimit)
+        : filteredQuizzes,
+    [filteredQuizzes, visibleLimit],
+  )
 
   const visibleIds = useMemo(
     () => new Set(filteredQuizzes.map((q) => q.id)),
@@ -216,6 +243,10 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
   const visibleSelectedIds = useMemo(
     () => selectedIds.filter((id) => visibleIds.has(id)),
     [selectedIds, visibleIds],
+  )
+  const visibleSelectedIdSet = useMemo(
+    () => new Set(visibleSelectedIds),
+    [visibleSelectedIds],
   )
 
   // Multi-select helpers
@@ -479,162 +510,184 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
         ? selectedFolder
         : undefined
 
-    for (const file of fileList) {
-      try {
-        // oxlint-disable-next-line eslint/no-await-in-loop
-        const text = await file.text()
-        const parsed = JSON.parse(text) as {
-          questions?: unknown[]
-          subject?: string
-        }
+    // Read, parse, heal, and validate all files concurrently before submitting saves sequentially
+    const prepared = await Promise.all(
+      fileList.map(async (file) => {
+        try {
+          const text = await file.text()
+          const parsed = JSON.parse(text) as {
+            questions?: unknown[]
+            subject?: string
+          }
 
-        // Auto-heal correctChunks & scramble correct-order chunks for sentence questions
-        if (parsed.questions && Array.isArray(parsed.questions)) {
-          parsed.questions = parsed.questions.map((rawQ) => {
-            if (!rawQ || typeof rawQ !== "object") {
-              return rawQ
-            }
+          // Auto-heal correctChunks & scramble correct-order chunks for sentence questions
+          if (parsed.questions && Array.isArray(parsed.questions)) {
+            parsed.questions = parsed.questions.map((rawQ) => {
+              if (!rawQ || typeof rawQ !== "object") {
+                return rawQ
+              }
 
-            const candidate = rawQ as Partial<Question>
+              const candidate = rawQ as Partial<Question>
 
-            if (
-              (candidate.type ?? QUESTION_TYPES.SENTENCE) !==
-              QUESTION_TYPES.SENTENCE
-            ) {
-              return rawQ
-            }
+              if (
+                (candidate.type ?? QUESTION_TYPES.SENTENCE) !==
+                QUESTION_TYPES.SENTENCE
+              ) {
+                return rawQ
+              }
 
-            const q = rawQ as Partial<SentenceQuestion>
+              const q = rawQ as Partial<SentenceQuestion>
 
-            if (
-              typeof q.correctSentence !== "string" ||
-              !Array.isArray(q.scrambledChunks) ||
-              !q.scrambledChunks.every((c) => typeof c === "string")
-            ) {
-              return q
-            }
+              if (
+                typeof q.correctSentence !== "string" ||
+                !Array.isArray(q.scrambledChunks) ||
+                !q.scrambledChunks.every((c) => typeof c === "string")
+              ) {
+                return q
+              }
 
-            let nextScrambled = [...q.scrambledChunks]
-            let nextCorrect =
-              Array.isArray(q.correctChunks) &&
-              q.correctChunks.every((c) => typeof c === "string")
-                ? q.correctChunks
-                : undefined
+              let nextScrambled = [...q.scrambledChunks]
+              let nextCorrect =
+                Array.isArray(q.correctChunks) &&
+                q.correctChunks.every((c) => typeof c === "string")
+                  ? q.correctChunks
+                  : undefined
 
-            if (isValidChunksOrder(q.correctSentence, nextScrambled)) {
-              const shuffle = (arr: string[]) => {
-                const next = [...arr]
-                for (let i = next.length - 1; i > 0; i -= 1) {
-                  const j = Math.floor(Math.random() * (i + 1))
-                  const temp = next[i]
-                  next[i] = next[j]
-                  next[j] = temp
+              if (isValidChunksOrder(q.correctSentence, nextScrambled)) {
+                const shuffle = (arr: string[]) => {
+                  const next = [...arr]
+                  for (let i = next.length - 1; i > 0; i -= 1) {
+                    const j = Math.floor(Math.random() * (i + 1))
+                    const temp = next[i]
+                    next[i] = next[j]
+                    next[j] = temp
+                  }
+
+                  return next
                 }
 
-                return next
-              }
+                let attempts = 0
+                let shuffled = shuffle(nextScrambled)
 
-              let attempts = 0
-              let shuffled = shuffle(nextScrambled)
+                while (
+                  attempts < 10 &&
+                  isValidChunksOrder(q.correctSentence, shuffled)
+                ) {
+                  shuffled = shuffle(nextScrambled)
+                  attempts += 1
+                }
 
-              while (
-                attempts < 10 &&
-                isValidChunksOrder(q.correctSentence, shuffled)
+                nextScrambled = shuffled
+                nextCorrect = deriveCorrectChunks(
+                  q.correctSentence,
+                  nextScrambled,
+                )
+              } else if (
+                !nextCorrect ||
+                !isValidChunksOrder(q.correctSentence, nextCorrect) ||
+                nextCorrect.length !== nextScrambled.length
               ) {
-                shuffled = shuffle(nextScrambled)
-                attempts += 1
+                const healed = deriveCorrectChunks(
+                  q.correctSentence,
+                  nextScrambled,
+                )
+
+                if (healed.length > 0) {
+                  nextCorrect = healed
+                }
               }
 
-              nextScrambled = shuffled
-              nextCorrect = deriveCorrectChunks(
-                q.correctSentence,
-                nextScrambled,
-              )
-            } else if (
-              !nextCorrect ||
-              !isValidChunksOrder(q.correctSentence, nextCorrect) ||
-              nextCorrect.length !== nextScrambled.length
-            ) {
-              const healed = deriveCorrectChunks(
-                q.correctSentence,
-                nextScrambled,
-              )
-
-              if (healed.length > 0) {
-                nextCorrect = healed
+              return {
+                ...q,
+                scrambledChunks: nextScrambled,
+                correctChunks: nextCorrect,
               }
-            }
+            })
+          }
 
+          const result = quizzValidator.safeParse(parsed)
+
+          if (!result.success) {
             return {
-              ...q,
-              scrambledChunks: nextScrambled,
-              correctChunks: nextCorrect,
+              kind: "validationError" as const,
+              fileName: file.name,
+              messages: result.error.issues.map((i) => t(i.message)),
+            }
+          }
+
+          const mismatchedIndices: number[] = []
+          result.data.questions.forEach((q, index) => {
+            if (hasSentenceMismatch(q)) {
+              mismatchedIndices.push(index + 1)
             }
           })
-        }
 
-        const result = quizzValidator.safeParse(parsed)
-
-        if (!result.success) {
-          toast.error(
-            `${file.name}: ${result.error.issues
-              .map((i) => t(i.message))
-              .join(", ")}`,
-          )
-
-          continue
-        }
-
-        // Check for mismatch
-        const mismatchedIndices: number[] = []
-        result.data.questions.forEach((q, index) => {
-          if (hasSentenceMismatch(q)) {
-            mismatchedIndices.push(index + 1)
+          return {
+            kind: "ok" as const,
+            data: result.data,
+            mismatchedIndices,
           }
+        } catch {
+          return {
+            kind: "parseError" as const,
+            fileName: file.name,
+          }
+        }
+      }),
+    )
+
+    for (const item of prepared) {
+      if (item.kind === "parseError") {
+        toast.error(`${t("quizz:importInvalidJson")}: ${item.fileName}`)
+
+        continue
+      }
+
+      if (item.kind === "validationError") {
+        toast.error(`${item.fileName}: ${item.messages.join(", ")}`)
+
+        continue
+      }
+
+      const normalizedSubject = item.data.subject.toLowerCase().trim()
+
+      if (item.mismatchedIndices.length > 0 && fileList.length === 1) {
+        pendingMismatchedSubjects.current.push(normalizedSubject)
+      }
+
+      localSaveInFlightRef.current += 1
+
+      try {
+        // oxlint-disable-next-line eslint/no-await-in-loop
+        await saveQuiz({
+          ...item.data,
+          folder: activeFolder,
         })
 
-        const normalizedSubject = result.data.subject.toLowerCase().trim()
-
-        if (mismatchedIndices.length > 0 && fileList.length === 1) {
-          pendingMismatchedSubjects.current.push(normalizedSubject)
-        }
-
-        localSaveInFlightRef.current += 1
-
-        try {
-          // oxlint-disable-next-line eslint/no-await-in-loop
-          await saveQuiz({
-            ...result.data,
-            folder: activeFolder,
-          })
-
-          if (mismatchedIndices.length > 0) {
-            setTimeout(() => {
-              toast.error(
-                t("quizz:importMismatchWarning", {
-                  subject: result.data.subject,
-                  questions: mismatchedIndices.join(", "),
-                }),
-                { duration: 6000 },
-              )
-            }, 500)
-          }
-        } catch (err: unknown) {
-          pendingMismatchedSubjects.current =
-            pendingMismatchedSubjects.current.filter(
-              (s) => s !== normalizedSubject,
+        if (item.mismatchedIndices.length > 0) {
+          setTimeout(() => {
+            toast.error(
+              t("quizz:importMismatchWarning", {
+                subject: item.data.subject,
+                questions: item.mismatchedIndices.join(", "),
+              }),
+              { duration: 6000 },
             )
-          toast.error(
-            t(err instanceof Error ? err.message : "errors:quizz.failedToSave"),
-          )
-        } finally {
-          localSaveInFlightRef.current = Math.max(
-            0,
-            localSaveInFlightRef.current - 1,
-          )
+          }, 500)
         }
-      } catch {
-        toast.error(`${t("quizz:importInvalidJson")}: ${file.name}`)
+      } catch (err: unknown) {
+        pendingMismatchedSubjects.current =
+          pendingMismatchedSubjects.current.filter(
+            (s) => s !== normalizedSubject,
+          )
+        toast.error(
+          t(err instanceof Error ? err.message : "errors:quizz.failedToSave"),
+        )
+      } finally {
+        localSaveInFlightRef.current = Math.max(
+          0,
+          localSaveInFlightRef.current - 1,
+        )
       }
     }
   }
@@ -770,8 +823,8 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-zinc-800">
-            {filteredQuizzes.map((q) => {
-              const isChecked = visibleSelectedIds.includes(q.id)
+            {displayedQuizzes.map((q) => {
+              const isChecked = visibleSelectedIdSet.has(q.id)
 
               return (
                 <tr
@@ -882,6 +935,26 @@ const QuizListPanel = ({ selectedFolder, onSelectFolder }: Props) => {
                 </tr>
               )
             })}
+
+            {filteredQuizzes.length > displayedQuizzes.length && (
+              <tr>
+                <td colSpan={5} className="px-4 py-3 text-center">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPagination({
+                        key: filterKey,
+                        limit: visibleLimit + QUIZ_PAGE_SIZE,
+                      })
+                    }
+                    className="rounded-lg border border-gray-200 bg-white px-4 py-1.5 text-xs font-semibold text-gray-700 shadow-xs transition-colors hover:bg-gray-50 hover:text-gray-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  >
+                    {t("common:showMore", "Show more")} (
+                    {filteredQuizzes.length - displayedQuizzes.length})
+                  </button>
+                </td>
+              </tr>
+            )}
 
             {filteredQuizzes.length === 0 && (
               <tr>

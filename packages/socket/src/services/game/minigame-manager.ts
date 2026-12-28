@@ -53,6 +53,7 @@ export interface MinigameManagerOptions {
   emitPacketToHost: (_packet: MinigameEventPacket) => void
   emitPacketToPlayer: (_playerId: string, _packet: MinigameEventPacket) => void
   getPlayers: () => MinigamePlayer[]
+  getPlayerByClientId?: (_clientId: string) => MinigamePlayer | undefined
   onRoundComplete?: (_info: MinigameRoundCompleteInfo) => void
   onError?: (_message: string) => void
   includeDevOnly?: boolean
@@ -519,9 +520,17 @@ export class MinigameManager {
       return
     }
 
-    const player = this.getCurrentPlayers().find(
-      (entry) => entry.clientId === clientId,
-    )
+    const directPlayer = this.opts.getPlayerByClientId?.(clientId)
+    let player: MinigamePlayer | undefined = undefined
+
+    if (directPlayer) {
+      player = this.enrichPlayerWithTeam(directPlayer)
+      this.seenPlayers.set(player.clientId, player)
+    } else {
+      player = this.getCurrentPlayers().find(
+        (entry) => entry.clientId === clientId,
+      )
+    }
 
     if (!player) {
       return
