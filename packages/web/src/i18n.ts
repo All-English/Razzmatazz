@@ -1,6 +1,8 @@
 import enCommon from "@razzia/web/locales/en/common.json"
 import enErrors from "@razzia/web/locales/en/errors.json"
 import enGame from "@razzia/web/locales/en/game.json"
+import enManager from "@razzia/web/locales/en/manager.json"
+import enQuizz from "@razzia/web/locales/en/quizz.json"
 import i18n, { type ResourceKey } from "i18next"
 import LanguageDetector from "i18next-browser-languagedetector"
 import { initReactI18next } from "react-i18next"
@@ -11,6 +13,8 @@ const localeLoaders: Record<string, (() => Promise<unknown>) | undefined> =
     "!./locales/en/common.json",
     "!./locales/en/game.json",
     "!./locales/en/errors.json",
+    "!./locales/en/manager.json",
+    "!./locales/en/quizz.json",
   ])
 
 const lazyLocaleBackend = {
@@ -69,7 +73,7 @@ export const i18nReady = i18n
   .init({
     fallbackLng: "en",
     load: "languageOnly",
-    ns: ["common", "game", "errors"],
+    ns: ["common", "game", "errors", "manager", "quizz"],
     defaultNS: "common",
     partialBundledLanguages: true,
     resources: {
@@ -77,6 +81,8 @@ export const i18nReady = i18n
         common: enCommon,
         game: enGame,
         errors: enErrors,
+        manager: enManager,
+        quizz: enQuizz,
       },
     },
     react: {
