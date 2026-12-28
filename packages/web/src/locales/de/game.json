@@ -172,6 +172,7 @@
     "ready": "Bereit!",
     "readyBadge": "Bereit",
     "readyCount": "Bereit: {{ready}} / {{total}}",
+    "youreInSubtitle": "Du bist drin! Siehst du deinen Namen auf dem Bildschirm?",
     "roomLocked": "Raum gesperrt",
     "roundsUntilTimer": "Bis Zeit abläuft",
     "sendPoll": "Umfrage senden",
@@ -241,7 +242,8 @@
     "categoryClassic": "Klassiker",
     "noneAccessory": "Keine",
     "done": "Fertig",
-    "doneAndReady": "Fertig & Bereit"
+    "doneAndReady": "Fertig & Bereit",
+    "editCharacterAria": "Charakter bearbeiten"
   },
   "confirm": "Bestätigen",
   "selectAllThatApply": "Alle zutreffenden Antworten auswählen",

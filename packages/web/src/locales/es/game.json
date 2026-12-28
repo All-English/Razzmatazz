@@ -173,6 +173,7 @@
     "ready": "¡Listo!",
     "readyBadge": "Listo",
     "readyCount": "Listos: {{ready}} / {{total}}",
+    "youreInSubtitle": "¡Ya estás dentro! ¿Ves tu apodo en la pantalla?",
     "roomLocked": "Sala bloqueada",
     "roundsUntilTimer": "Hasta terminar el tiempo",
     "sendPoll": "Enviar votación",
@@ -242,7 +243,8 @@
     "categoryClassic": "Clásicos",
     "noneAccessory": "Ninguno",
     "done": "Listo",
-    "doneAndReady": "Listo y preparado"
+    "doneAndReady": "Listo y preparado",
+    "editCharacterAria": "Editar personaje"
   },
   "confirm": "Confirmar",
   "selectAllThatApply": "Selecciona todas las que correspondan",

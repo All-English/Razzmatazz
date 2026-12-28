@@ -175,6 +175,7 @@
     "ready": "Ready!",
     "readyBadge": "Ready",
     "readyCount": "Ready: {{ready}} / {{total}}",
+    "youreInSubtitle": "You're in! See your nickname on screen?",
     "roomLocked": "Room Locked",
     "roundsUntilTimer": "Until timer ends",
     "sendPoll": "Send Poll",
@@ -244,7 +245,8 @@
     "categoryClassic": "Classics",
     "noneAccessory": "None",
     "done": "Done",
-    "doneAndReady": "Done & Ready"
+    "doneAndReady": "Done & Ready",
+    "editCharacterAria": "Edit character"
   },
   "confirm": "Confirm",
   "selectAllThatApply": "Select all that apply",

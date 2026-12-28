@@ -26,3 +26,17 @@ export {
   getAccessorySvgInner,
   type AccessoryPlacement,
 } from "./accessory-svg"
+
+export {
+  getAvatarOutfitPalette,
+  getFrontArmsSvg,
+  getFrontBodyUnderlaySvg,
+  getPeekHandsSvg,
+  getPeekShouldersSvg,
+  type AvatarBodyMode,
+  type AvatarOutfit,
+  type AvatarTorsoStyle,
+  type CustomOutfitColors,
+  type FrontArmsSvgParts,
+  type ResolvedOutfitPalette,
+} from "./body-svg"

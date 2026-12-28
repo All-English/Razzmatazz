@@ -171,6 +171,7 @@
     "ready": "準備完了！",
     "readyBadge": "準備OK",
     "readyCount": "準備完了：{{ready}} / {{total}}",
+    "youreInSubtitle": "参加できました！画面に自分の名前が出ていますか？",
     "roomLocked": "ルームロック中",
     "roundsUntilTimer": "制限時間まで",
     "sendPoll": "投票を開始",
@@ -240,7 +241,8 @@
     "categoryClassic": "定番",
     "noneAccessory": "なし",
     "done": "完了",
-    "doneAndReady": "完了して準備OK"
+    "doneAndReady": "完了して準備OK",
+    "editCharacterAria": "キャラクターを編集"
   },
   "confirm": "確定",
   "selectAllThatApply": "当てはまるものをすべて選択してください",

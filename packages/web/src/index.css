@@ -310,6 +310,96 @@ button:not(:disabled),
   animation: avatar-stumble-wobble 0.25s ease-in-out infinite;
 }
 
+@keyframes avatar-body-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-2.5px) scale(1.012, 0.99);
+  }
+}
+
+@keyframes avatar-body-hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1.02, 0.98);
+  }
+  50% {
+    transform: translateY(-9px) scale(0.98, 1.03);
+  }
+}
+
+@keyframes avatar-arm-sway-left {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(3.5deg);
+  }
+}
+
+@keyframes avatar-arm-sway-right {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-3.5deg);
+  }
+}
+
+@keyframes avatar-arm-wave-left {
+  0%,
+  100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(7deg);
+  }
+}
+
+@keyframes avatar-arm-wave-right {
+  0%,
+  100% {
+    transform: rotate(5deg);
+  }
+  50% {
+    transform: rotate(-7deg);
+  }
+}
+
+.avatar-body-idle {
+  transform-origin: 50% 92%;
+  animation: avatar-body-breathe 2.6s ease-in-out infinite;
+}
+
+.avatar-body-celebrate {
+  transform-origin: 50% 92%;
+  animation: avatar-body-hop 0.72s ease-in-out infinite;
+}
+
+.avatar-arm-sway-left {
+  transform-origin: 31.875% 55.2%;
+  animation: avatar-arm-sway-left 2.6s ease-in-out infinite;
+}
+
+.avatar-arm-sway-right {
+  transform-origin: 68.125% 55.2%;
+  animation: avatar-arm-sway-right 2.6s ease-in-out infinite;
+}
+
+.avatar-arm-wave-left {
+  transform-origin: 31.875% 55.2%;
+  animation: avatar-arm-wave-left 0.55s ease-in-out infinite;
+}
+
+.avatar-arm-wave-right {
+  transform-origin: 68.125% 55.2%;
+  animation: avatar-arm-wave-right 0.55s ease-in-out infinite;
+}
+
 .chunk-tile {
   touch-action: none;
   user-select: none;

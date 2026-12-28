@@ -172,6 +172,7 @@
     "ready": "준비됐어요!",
     "readyBadge": "준비됨",
     "readyCount": "준비: {{ready}} / {{total}}",
+    "youreInSubtitle": "입장 완료! 화면에 내 닉네임이 보이나요?",
     "roomLocked": "방 잠김",
     "roundsUntilTimer": "타이머 종료 시까지",
     "sendPoll": "투표 시작",
@@ -241,7 +242,8 @@
     "categoryClassic": "클래식",
     "noneAccessory": "없음",
     "done": "완료",
-    "doneAndReady": "완료 및 준비"
+    "doneAndReady": "완료 및 준비",
+    "editCharacterAria": "캐릭터 편집"
   },
   "confirm": "확인",
   "selectAllThatApply": "해당하는 답을 모두 선택하세요",

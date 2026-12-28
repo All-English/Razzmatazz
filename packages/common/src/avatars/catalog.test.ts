@@ -8,6 +8,11 @@ import {
   getAccessoryPlacement,
   getAccessorySvgInner,
   getAvatarById,
+  getAvatarOutfitPalette,
+  getFrontArmsSvg,
+  getFrontBodyUnderlaySvg,
+  getPeekHandsSvg,
+  getPeekShouldersSvg,
   isValidAccessoryId,
   isValidAvatarId,
   pickRandomAccessoryId,
@@ -153,5 +158,96 @@ describe("avatar catalog", () => {
       expect(getAccessoryDataUrl(key)).toBe("")
       expect(getAccessoryPlacement("bloop", key)).toBeNull()
     }
+  })
+
+  it("builds harmonized outfit palettes and valid front/peek body SVGs for every avatar", () => {
+    const outfits = ["casual", "spacesuit", "sporty"] as const
+
+    for (const avatar of BUILTIN_AVATARS) {
+      for (const outfit of outfits) {
+        const palette = getAvatarOutfitPalette({
+          avatarId: avatar.id,
+          outfit,
+        })
+
+        expect(palette.shirtFill).toMatch(/^#[0-9A-Fa-f]{6}$/)
+        expect(palette.sleeveFill).toMatch(/^#[0-9A-Fa-f]{6}$/)
+        expect(palette.pantsFill).toMatch(/^#[0-9A-Fa-f]{6}$/)
+        expect(palette.shoeFill).toMatch(/^#[0-9A-Fa-f]{6}$/)
+        expect(palette.handFill).toMatch(/^#[0-9A-Fa-f]{6}$/)
+        expect(palette.shirtStroke).toMatch(/^#[0-9A-Fa-f]{6}$/)
+
+        if (outfit !== "spacesuit") {
+          expect(palette.handFill.toLowerCase()).toBe(
+            avatar.bodyColor.toLowerCase(),
+          )
+        } else {
+          expect(palette.handFill).toBe("#FFFFFF")
+        }
+
+        const underlay = getFrontBodyUnderlaySvg({
+          palette,
+          outfit,
+          pose: "idle",
+        })
+        const armsIdle = getFrontArmsSvg({ palette, outfit, pose: "idle" })
+        const armsCelebrate = getFrontArmsSvg({
+          palette,
+          outfit,
+          pose: "celebrate",
+        })
+        const peekShoulders = getPeekShouldersSvg({ palette, outfit })
+        const peekHands = getPeekHandsSvg({ palette })
+
+        for (const markup of [
+          underlay,
+          armsIdle.leftArmSvg,
+          armsIdle.rightArmSvg,
+          armsCelebrate.leftArmSvg,
+          armsCelebrate.rightArmSvg,
+          peekShoulders,
+          peekHands,
+        ]) {
+          expect(markup.length).toBeGreaterThan(20)
+          expect(markup).not.toContain("<script")
+        }
+      }
+    }
+  })
+
+  it("derives valid shades and strokes from customColors while preserving omitted defaults", () => {
+    const base = getAvatarOutfitPalette({ avatarId: "bloop", outfit: "casual" })
+    const custom = getAvatarOutfitPalette({
+      avatarId: "bloop",
+      outfit: "casual",
+      customColors: {
+        shirt: "#FFFFFF",
+        pants: "#1E293B",
+        trim: "#EF4444",
+      },
+    })
+
+    expect(custom.shirtFill).toBe("#FFFFFF")
+    expect(custom.shirtShade).toMatch(/^#[0-9a-fA-F]{6}$/)
+    expect(custom.shirtStroke).toMatch(/^#[0-9a-fA-F]{6}$/)
+    expect(custom.pantsFill).toBe("#1E293B")
+    expect(custom.pantsStroke).toMatch(/^#[0-9a-fA-F]{6}$/)
+    expect(custom.trimColor).toBe("#EF4444")
+    expect(custom.trimShade).toMatch(/^#[0-9a-fA-F]{6}$/)
+    // Omitted fields keep the character's base palette
+    expect(custom.handFill).toBe(base.handFill)
+    expect(custom.shoeFill).toBe(base.shoeFill)
+    expect(custom.sleeveFill).toBe(base.sleeveFill)
+
+    const withHands = getAvatarOutfitPalette({
+      avatarId: "bloop",
+      outfit: "casual",
+      customColors: { hands: "#38BDF8" },
+    })
+
+    expect(withHands.handFill).toBe("#38BDF8")
+    expect(withHands.handShade).toMatch(/^#[0-9a-fA-F]{6}$/)
+    expect(withHands.handStroke).toMatch(/^#[0-9a-fA-F]{6}$/)
+    expect(withHands.handHighlight).toMatch(/^#[0-9a-fA-F]{6}$/)
   })
 })

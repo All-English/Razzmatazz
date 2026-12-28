@@ -1564,10 +1564,12 @@ drawAvatar(ctx, {
   y: screenY,
   size: 84,
   pose: "run", // "idle" | "run" | "jump" | "duck" | "stumble" | "celebrate"
-  outfit: "spacesuit", // "spacesuit" (default) | "sporty"
+  outfit: "casual", // Core: "casual" (default) | "spacesuit" | "sporty"
+                    // Shared closet: "chef" | "miner" | "explorer" | "knight" | "hero" | "pirate"
   // outfitColor: "#6366F1", // Optional team/trim accent override
+  // customOutfit: { ... },  // Optional game-specific outfit or extended shared outfit
   timeSec: elapsedSec,
-  facing: 1, // 1 = right, -1 = left
+  facing: 1, // 1 = right, -1 = left (side poses only; idle/celebrate stay front-facing)
   label: player.username,
   // showLimbs defaults to true for moving poses and false for "idle"
   // showShadow / showDust default to true when the body is shown
@@ -1575,7 +1577,55 @@ drawAvatar(ctx, {
 })
 ```
 
-For **HTML/React UI** (lobbies, pickers, leaderboards, award badges), `<AvatarCharacter avatar={player.avatar} accessory={player.accessory} size={56} pose="celebrate" />` from `@razzia/web/components/AvatarCharacter` renders the clean head + accessory only (no limbs); the animated chibi runner body (`"spacesuit"` or `"sporty"` with bent-knee legs, boots, chest pack, puffy fists, shadow, and dust puffs) is reserved strictly for moving Canvas games via `drawAvatar()`.
+`drawAvatar()` automatically switches between the **front-facing upright chibi body** (`pose: "idle" | "celebrate"`) and the **organic curved side-profile action rig** (`pose: "run" | "jump" | "duck" | "stumble"`), using harmonized per-character palettes (raglan hoodie/crewneck, tapered joggers, low-top sneakers, and character-colored chibi hands; `"spacesuit"` uses pearl suit mitts and a chest pack; `"sporty"` uses athletic shorts, white socks, and a jersey stripe).
+
+**Shared Outfit Closet (`packages/minigames/src/sdk/outfits.ts`):**
+Every mini-game can reuse shared themed costumes via `outfit: "<id>"` or import `SHARED_OUTFITS` from `../../sdk/client-types`:
+- `"chef"` (white coat + apron), `"miner"` (flannel + denim overalls), `"explorer"` (khaki jacket + leather belt), `"knight"` (silver tunic + animated royal cape), `"hero"` (cobalt suit + animated crimson cape), and `"pirate"` (cream shirt + crimson waist sash).
+- When a future game invents a reusable theme, add it to `packages/minigames/src/sdk/outfits.ts` (and list it here) so every other mini-game can use it too.
+- Pass `outfitColor` alongside any shared outfit to tint its `trim` accent (great for team colors).
+
+**Custom & Extended Game Outfits (`customOutfit`):**
+A game can define a one-off themed outfit inline, or spread a shared preset and attach game-specific props:
+
+```ts
+import {
+  drawAvatar,
+  SHARED_OUTFITS,
+  type CustomAvatarOutfit,
+} from "../../sdk/client-types"
+
+const BAKER_WITH_SPATULA: CustomAvatarOutfit = {
+  ...SHARED_OUTFITS.chef,
+  // torsoStyle: "hoodie" | "stripe" | "chest-pack" | "apron" | "overalls" | "belt" | "none"
+  // colors: { shirt, sleeves, pants, shoes, shoeSole, trim, socks, hands }
+  // Omitted `colors.hands` preserves each character's natural bodyColor!
+  render: {
+    // behindBody: (info) => { /* capes, wings, jetpacks */ },
+    // torsoOverlay: (info) => { /* custom crest, badge, sash */ },
+    inFront: ({ ctx, frontHand, size }) => {
+      ctx.translate(frontHand.x, frontHand.y)
+      ctx.rotate(frontHand.angle)
+      ctx.fillStyle = "#CBD5E1"
+      ctx.fillRect(0, -size * 0.015, size * 0.14, size * 0.03)
+    },
+  },
+}
+
+drawAvatar(ctx, {
+  avatarId: player.avatar,
+  accessoryId: player.accessory,
+  x: screenX,
+  y: screenY,
+  size: 84,
+  pose: "run",
+  customOutfit: BAKER_WITH_SPATULA,
+})
+```
+
+For vehicle-mounted games (minecarts, planes, boats), pass `showLimbs: false` to render only the character's head and accessory and draw the custom body/vehicle underneath.
+
+For **HTML/React UI** (`@razzia/web/components/AvatarCharacter`), `<AvatarCharacter />` defaults to `bodyMode="none"` (clean head + accessory only for leaderboards, room lists, podium rows, and compact badges). The player lobby uses `bodyMode="full"` (front-facing animated body), and the avatar picker modal uses `bodyMode="peek"` paired with `<AvatarPeekHands />` so the character peeks over the white card edge.
 
 To add new built-in Nano Banana characters later without duplicating existing concepts, invoke the project skill `.agents/skills/razzmatazz-avatars/SKILL.md`.
 

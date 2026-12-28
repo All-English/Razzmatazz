@@ -173,6 +173,7 @@
     "ready": "Prêt !",
     "readyBadge": "Prêt",
     "readyCount": "Prêts : {{ready}} / {{total}}",
+    "youreInSubtitle": "Tu es connecté ! Tu vois ton pseudo à l'écran ?",
     "roomLocked": "Salle verrouillée",
     "roundsUntilTimer": "Jusqu'à la fin du chrono",
     "sendPoll": "Lancer le sondage",
@@ -242,7 +243,8 @@
     "categoryClassic": "Classiques",
     "noneAccessory": "Aucun",
     "done": "Terminé",
-    "doneAndReady": "Terminé et prêt"
+    "doneAndReady": "Terminé et prêt",
+    "editCharacterAria": "Modifier le personnage"
   },
   "confirm": "Confirmer",
   "selectAllThatApply": "Sélectionnez toutes les réponses applicables",

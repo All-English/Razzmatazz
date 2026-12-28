@@ -30,12 +30,27 @@ export interface MinigameClientPlugin {
   PracticePlayerView?: ComponentType<MinigamePlayerViewProps>
 }
 
+export type { AvatarTorsoStyle, CustomOutfitColors } from "@razzia/common/avatars"
+
 export {
   drawAvatar,
   preloadAvatarAssets,
   type AvatarOutfit,
   type DrawAvatarOptions,
+  type DrawAvatarOutfit,
 } from "./avatar-canvas"
+
+export {
+  drawFlowingCape,
+  resolveSharedOutfit,
+  SHARED_OUTFITS,
+  type AvatarHandTransform,
+  type AvatarOutfitDrawContext,
+  type AvatarTorsoRect,
+  type CustomAvatarOutfit,
+  type CustomOutfitRenderHooks,
+  type SharedOutfitId,
+} from "./outfits"
 
 export {
   useVirtualThumbstick,

@@ -173,6 +173,7 @@
     "ready": "Pronto!",
     "readyBadge": "Pronto",
     "readyCount": "Pronti: {{ready}} / {{total}}",
+    "youreInSubtitle": "Ci sei! Vedi il tuo nickname sullo schermo?",
     "roomLocked": "Stanza bloccata",
     "roundsUntilTimer": "Fino a fine tempo",
     "sendPoll": "Invia sondaggio",
@@ -242,7 +243,8 @@
     "categoryClassic": "Classici",
     "noneAccessory": "Nessuno",
     "done": "Fatto",
-    "doneAndReady": "Fatto e pronto"
+    "doneAndReady": "Fatto e pronto",
+    "editCharacterAria": "Modifica personaggio"
   },
   "confirm": "Conferma",
   "selectAllThatApply": "Seleziona tutte le risposte valide",

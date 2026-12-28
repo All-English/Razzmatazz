@@ -112,6 +112,14 @@ Before writing any code:
   and wraps up after the active round ends. Only manage your game's per-round
   duration (`ctx.setTimer` → `ctx.endRound`); do not add a separate session
   timer or hard-coded total round cap.
+- **Shared avatar outfit closet & custom outfits:** Canvas games use
+  `drawAvatar()` with core outfits (`"casual"`, `"spacesuit"`, `"sporty"`),
+  shared closet presets from `packages/minigames/src/sdk/outfits.ts`
+  (`SHARED_OUTFITS`: `"chef"`, `"miner"`, `"explorer"`, `"knight"`, `"hero"`,
+  `"pirate"`), or inline `customOutfit` definitions (`base`, `torsoStyle`,
+  `colors`, and `render: { behindBody, torsoOverlay, inFront }` hooks). Add
+  new reusable themes to `sdk/outfits.ts` so other games can share them; use
+  `showLimbs: false` for vehicle-mounted sprites.
 - **Per-game lobby settings (optional):** Declare `settings` (`select`,
   `boolean`, or `number` fields) on `manifest.ts` to have the lobby
   automatically render controls when that game is chosen directly (Party Mix
