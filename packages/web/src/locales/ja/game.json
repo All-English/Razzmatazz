@@ -112,7 +112,9 @@
     "replay": "表彰式をもう一度見る",
     "right": "正解",
     "viewSummary": "サマリーを見る",
-    "wrong": "不正解"
+    "wrong": "不正解",
+    "player": "プレイヤー",
+    "points": "ポイント"
   },
   "hideProgressList": "進捗を非表示",
   "launchMinigameNow": "今すぐミニゲームを開始",

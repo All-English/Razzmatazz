@@ -113,7 +113,9 @@
     "replay": "Verleihung wiederholen",
     "right": "Richtig",
     "viewSummary": "Übersicht ansehen",
-    "wrong": "Falsch"
+    "wrong": "Falsch",
+    "player": "Spieler",
+    "points": "Punkte"
   },
   "hideProgressList": "Fortschritt ausblenden",
   "launchMinigameNow": "Minispiel jetzt starten",

@@ -62,6 +62,11 @@ import {
 } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import { useEffect, useMemo, useRef, useState } from "react"
+
+const quizSubjectCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+})
 import { useTranslation } from "react-i18next"
 import useSound from "use-sound"
 import { SFX } from "@razzia/web/features/game/utils/constants"
@@ -308,30 +313,33 @@ const Room = ({
     }
   }
 
-  const filteredQuizzes = [...quizzList]
-    .filter((q) => {
-      if (selectedFolder === "favorites") {
-        if (!q.favorite) {
-          return false
-        }
-      } else if (selectedFolder !== "all") {
-        if (q.folder !== selectedFolder) {
-          return false
-        }
-      }
+  const filteredQuizzes = useMemo(() => {
+    if (!changeQuizOpen) {
+      return []
+    }
 
-      if (searchQuery.trim()) {
-        return q.subject.toLowerCase().includes(searchQuery.toLowerCase())
-      }
+    const query = searchQuery.trim().toLowerCase()
 
-      return true
-    })
-    .sort((a, b) =>
-      a.subject.localeCompare(b.subject, undefined, {
-        numeric: true,
-        sensitivity: "base",
-      }),
-    )
+    return quizzList
+      .filter((q) => {
+        if (selectedFolder === "favorites") {
+          if (!q.favorite) {
+            return false
+          }
+        } else if (selectedFolder !== "all") {
+          if (q.folder !== selectedFolder) {
+            return false
+          }
+        }
+
+        if (query) {
+          return q.subject.toLowerCase().includes(query)
+        }
+
+        return true
+      })
+      .sort((a, b) => quizSubjectCollator.compare(a.subject, b.subject))
+  }, [changeQuizOpen, quizzList, selectedFolder, searchQuery])
 
   const activeQuiz = quizzList.find((q) => q.id === activeQuizzId)
   const activeQuizName = activeQuiz?.subject ?? ""

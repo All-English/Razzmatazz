@@ -199,6 +199,13 @@ export class RoundManager {
       .to(this.opts.gameId)
       .emit(EVENTS.GAME.PLAYER_ANSWER, this.playersAnswers.length)
   })
+  private readonly emitRaceProgressToManager = throttle(() => {
+    if (this.lastRaceProgress) {
+      this.opts.io
+        .to(this.opts.getManagerId())
+        .emit(EVENTS.RACE.PROGRESS, this.lastRaceProgress)
+    }
+  })
   private startTime = 0
   private leaderboard: Player[] = []
   private tempOldLeaderboard: Player[] | null = null
@@ -338,9 +345,14 @@ export class RoundManager {
       sendStatus: (target, status, data) =>
         this.opts.send(target, status, data),
       emitProgress: (data) => {
+        const isFirstProgress = this.lastRaceProgress === null
         this.lastRaceProgress = data
-        this.opts.send(this.opts.getManagerId(), STATUS.RACE_PROGRESS, data)
-        this.opts.io.to(this.opts.gameId).emit(EVENTS.RACE.PROGRESS, data)
+
+        if (isFirstProgress) {
+          this.opts.send(this.opts.getManagerId(), STATUS.RACE_PROGRESS, data)
+        } else {
+          this.emitRaceProgressToManager()
+        }
       },
       emitUpdateQuestion: (socketId, data) => {
         this.opts.io.to(socketId).emit(EVENTS.GAME.UPDATE_QUESTION, data)
@@ -780,6 +792,7 @@ export class RoundManager {
 
     this.raceRound += 1
     this.raceResultsSaved = false
+    this.emitRaceProgressToManager.cancel()
     this.lastRaceProgress = null
     this.lastRaceSummary = null
     this.lastRaceCanStartNext = false
@@ -851,6 +864,7 @@ export class RoundManager {
     this.raceOptions = null
     this.raceRound = 0
     this.raceResultsSaved = false
+    this.emitRaceProgressToManager.cancel()
     this.lastRaceProgress = null
     this.lastRaceSummary = null
     this.lastRaceCanStartNext = false
@@ -974,6 +988,7 @@ export class RoundManager {
         : { ...DEFAULT_RACE_OPTIONS }
       this.raceRound = 1
       this.raceResultsSaved = false
+      this.emitRaceProgressToManager.cancel()
       this.lastRaceProgress = null
       this.lastRaceSummary = null
       this.lastRaceCanStartNext = false
@@ -983,6 +998,7 @@ export class RoundManager {
       this.raceOptions = null
       this.raceRound = 0
       this.raceResultsSaved = false
+      this.emitRaceProgressToManager.cancel()
       this.lastRaceProgress = null
       this.lastRaceSummary = null
       this.lastRaceCanStartNext = false
@@ -2206,6 +2222,7 @@ export class RoundManager {
     this.opts.cooldown.abort()
 
     const raceCanStartNext = !this.sessionTimeExpired
+    this.emitRaceProgressToManager.cancel()
     this.lastRaceProgress = null
     this.lastRaceSummary = summary
     this.lastRaceCanStartNext = raceCanStartNext

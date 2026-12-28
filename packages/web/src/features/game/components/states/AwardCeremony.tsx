@@ -630,7 +630,7 @@ const AwardCeremony = ({
                       <thead className="sticky top-0 bg-slate-900/95 text-xs font-bold tracking-wider text-white/60 uppercase">
                         <tr>
                           <th className="px-4 py-2.5">
-                            {t("manager:result.table.player", "Player")}
+                            {t("game:awards.player", "Player")}
                           </th>
                           <th className="px-3 py-2.5 text-right">
                             {t("game:awards.right", "Right")}
@@ -642,7 +642,7 @@ const AwardCeremony = ({
                             {t("game:awards.accuracy", "Accuracy")}
                           </th>
                           <th className="px-4 py-2.5 text-right">
-                            {t("manager:result.table.points", "Points")}
+                            {t("game:awards.points", "Points")}
                           </th>
                         </tr>
                       </thead>

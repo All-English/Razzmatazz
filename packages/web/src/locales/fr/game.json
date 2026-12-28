@@ -114,7 +114,9 @@
     "replay": "Rejouer la cérémonie",
     "right": "Justes",
     "viewSummary": "Voir le résumé",
-    "wrong": "Fausses"
+    "wrong": "Fausses",
+    "player": "Joueur",
+    "points": "Points"
   },
   "hideProgressList": "Masquer la progression",
   "launchMinigameNow": "Lancer le mini-jeu maintenant",

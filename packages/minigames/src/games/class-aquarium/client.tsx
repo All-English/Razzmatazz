@@ -1082,7 +1082,7 @@ const drawSlicedSway = (
   img: HTMLImageElement,
   params: DrawTargetRect & { time: number; phase: number; swayAmp: number },
 ): void => {
-  const slices = 16
+  const slices = 8
   const sh = img.height / slices
   const dSlice = params.dh / slices
 
@@ -1113,7 +1113,7 @@ const drawSlicedSwimmer = (
   img: HTMLImageElement,
   params: { dw: number; dh: number; phase: number; isBig: boolean },
 ): void => {
-  const slices = 14
+  const slices = 8
   const sw = img.width / slices
   const dSlice = params.dw / slices
   const amp = params.isBig ? params.dh * 0.044 : params.dh * 0.085
@@ -2166,6 +2166,8 @@ const PracticeHostView = ({ onEvent }: MinigamePracticeHostViewProps) => {
     let width = 800
     let height = 500
     let dpr = 1
+    let backdropCanvas: HTMLCanvasElement | null = null
+    let cachedBackdropKey = ""
 
     const updateSize = () => {
       const { width: rectWidth, height: rectHeight } =
@@ -2180,6 +2182,7 @@ const PracticeHostView = ({ onEvent }: MinigamePracticeHostViewProps) => {
       height = rectHeight
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
+      cachedBackdropKey = ""
     }
 
     updateSize()
@@ -2205,8 +2208,35 @@ const PracticeHostView = ({ onEvent }: MinigamePracticeHostViewProps) => {
         ctx.scale(dpr, dpr)
 
         const geom = computeTankGeometry(width, height, simRef.current.time)
+        const waterBucket =
+          simRef.current.water > 0.05
+            ? Math.round(simRef.current.water * 20)
+            : 0
+        const backdropKey = `${canvas.width}x${canvas.height}:${waterBucket}`
 
-        drawRoomAndTankBack(ctx, geom, simRef.current)
+        if (typeof document !== "undefined") {
+          backdropCanvas ??= document.createElement("canvas")
+
+          if (cachedBackdropKey !== backdropKey) {
+            backdropCanvas.width = canvas.width
+            backdropCanvas.height = canvas.height
+            const bctx = backdropCanvas.getContext("2d")
+
+            if (bctx) {
+              bctx.save()
+              bctx.scale(dpr, dpr)
+              drawRoomAndTankBack(bctx, geom, simRef.current)
+              bctx.restore()
+            }
+
+            cachedBackdropKey = backdropKey
+          }
+
+          ctx.drawImage(backdropCanvas, 0, 0, width, height)
+        } else {
+          drawRoomAndTankBack(ctx, geom, simRef.current)
+        }
+
         drawWaterVolumeAndRays(ctx, geom, simRef.current)
         drawSandbedAndCaustics(ctx, geom, simRef.current)
         drawDepthSortedEntities(ctx, geom, {

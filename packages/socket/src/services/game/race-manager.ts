@@ -37,6 +37,7 @@ const MIN_QUEUE_LOOKAHEAD = 5
 const MISSED_REPEAT_MIN_OFFSET = 2
 // 2, 3, or 4 slots ahead
 const MISSED_REPEAT_OFFSET_SPAN = 3
+const usernameCollator = new Intl.Collator()
 
 export type RaceSubmission = {
   questionIndex: number
@@ -256,13 +257,24 @@ export class RaceManager {
       this.createPlayerState(player, questions.length)
     }
 
-    this.emitProgress()
+    const standings = this.getStandings()
+    const rankByClientId = new Map<string, number>()
+
+    for (let i = 0; i < standings.length; i += 1) {
+      rankByClientId.set(standings[i].clientId, i + 1)
+    }
+
+    this.emitProgress(standings)
 
     for (const player of players) {
       const state = this.playerStates.get(player.clientId)
 
       if (state) {
-        this.dealAndSendNextCard(player, state)
+        this.dealAndSendNextCard(
+          player,
+          state,
+          rankByClientId.get(player.clientId),
+        )
       }
     }
   }
@@ -469,7 +481,7 @@ export class RaceManager {
     )
 
     if (state.activeCard) {
-      this.sendCardToPlayer(player, state, state.activeCard)
+      this.sendCardToPlayer(player, state, { card: state.activeCard })
 
       return
     }
@@ -680,11 +692,11 @@ export class RaceManager {
           return b.correctCount - a.correctCount
         }
 
-        return a.username.localeCompare(b.username)
+        return usernameCollator.compare(a.username, b.username)
       })
   }
 
-  getProgress(): RaceProgressData {
+  getProgress(precomputedStandings?: RacePlayerProgress[]): RaceProgressData {
     return {
       subject: this.opts.getSubject(),
       raceRound: this.raceRound,
@@ -694,7 +706,7 @@ export class RaceManager {
       winnerTarget: this.getResolvedWinnerTarget(),
       winnersFilled: this.getWinnersFilled(),
       startedAt: this.startedAt,
-      players: this.getStandings(),
+      players: precomputedStandings ?? this.getStandings(),
     }
   }
 
@@ -884,12 +896,18 @@ export class RaceManager {
   private buildCardPayload(
     state: RacePlayerState,
     card: RaceActiveCard,
+    precomputedRank?: number,
   ): StatusDataMap[typeof STATUS.BUILD_SENTENCE] {
-    const standings = this.getStandings()
-    const rankIndex = standings.findIndex(
-      (entry) => entry.clientId === state.clientId,
-    )
-    const raceRank = rankIndex >= 0 ? rankIndex + 1 : standings.length || 1
+    let raceRank = precomputedRank
+
+    if (raceRank === undefined) {
+      const standings = this.getStandings()
+      const rankIndex = standings.findIndex(
+        (entry) => entry.clientId === state.clientId,
+      )
+      raceRank = rankIndex >= 0 ? rankIndex + 1 : standings.length || 1
+    }
+
     const totalPlayers = this.opts.getPlayers().length
 
     return {
@@ -912,7 +930,7 @@ export class RaceManager {
   private sendCardToPlayer(
     player: Player,
     state: RacePlayerState,
-    card: RaceActiveCard,
+    params: { card: RaceActiveCard; precomputedRank?: number },
   ): void {
     this.opts.emitUpdateQuestion(
       player.id,
@@ -921,11 +939,15 @@ export class RaceManager {
     this.opts.sendStatus(
       player.id,
       STATUS.BUILD_SENTENCE,
-      this.buildCardPayload(state, card),
+      this.buildCardPayload(state, params.card, params.precomputedRank),
     )
   }
 
-  private dealAndSendNextCard(player: Player, state: RacePlayerState): void {
+  private dealAndSendNextCard(
+    player: Player,
+    state: RacePlayerState,
+    precomputedRank?: number,
+  ): void {
     const questions = this.opts.getQuestions()
     const card = this.prepareNextCard(state, questions)
 
@@ -933,7 +955,7 @@ export class RaceManager {
       return
     }
 
-    this.sendCardToPlayer(player, state, card)
+    this.sendCardToPlayer(player, state, { card, precomputedRank })
   }
 
   private buildFinishedWaitData(
@@ -1015,8 +1037,8 @@ export class RaceManager {
     this.playerTimeouts.set(clientId, timeout)
   }
 
-  private emitProgress(): void {
-    this.opts.emitProgress(this.getProgress())
+  private emitProgress(precomputedStandings?: RacePlayerProgress[]): void {
+    this.opts.emitProgress(this.getProgress(precomputedStandings))
   }
 
   private finishRace(): void {

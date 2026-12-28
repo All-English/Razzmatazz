@@ -25,6 +25,27 @@ interface GameConfig {
 const MAX_NEW_FILE_ATTEMPTS = 10
 const SAFE_ID_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 const FORBIDDEN_IDS = new Set(["__proto__", "constructor", "prototype"])
+const subjectCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+})
+
+interface CachedQuizEntry {
+  mtimeMs: number
+  size: number
+  quiz: QuizzWithId
+  hasMismatch: boolean
+  lastModified: string
+}
+
+interface CachedResultMetaEntry {
+  mtimeMs: number
+  size: number
+  meta: GameResultMeta
+}
+
+const quizFileCache = new Map<string, CachedQuizEntry>()
+const resultMetaCache = new Map<string, CachedResultMetaEntry>()
 
 const getPath = (targetPath = "") => {
   const inContainerPath = process.env.CONFIG_PATH
@@ -267,31 +288,22 @@ export const saveQuizzMetaStore = (store: QuizzMetaStore): void => {
 export const getQuizzMeta = () => {
   const store = getQuizzMetaStore()
 
-  return getQuizz(false).map(({ id, subject, questions }) => {
-    const hasMismatch = questions.some(hasSentenceMismatch)
+  return loadAllCachedQuizzes(false).map(
+    ({ quiz, hasMismatch, lastModified }) => {
+      const entry = Object.hasOwn(store, quiz.id) ? store[quiz.id] : undefined
 
-    const filePath = getPath(`quizz/${id}.json`)
-    let lastModified = ""
-
-    try {
-      lastModified = fs.statSync(filePath).mtime.toISOString()
-    } catch {
-      lastModified = new Date().toISOString()
-    }
-
-    const entry = Object.hasOwn(store, id) ? store[id] : undefined
-
-    return {
-      id,
-      subject,
-      hasMismatch,
-      questionCount: questions.length,
-      lastModified,
-      folder: entry?.folder ?? "",
-      favorite: entry?.favorite ?? false,
-      deletedAt: entry?.deletedAt ?? undefined,
-    }
-  })
+      return {
+        id: quiz.id,
+        subject: quiz.subject,
+        hasMismatch,
+        questionCount: quiz.questions.length,
+        lastModified,
+        folder: entry?.folder ?? "",
+        favorite: entry?.favorite ?? false,
+        deletedAt: entry?.deletedAt ?? undefined,
+      }
+    },
+  )
 }
 
 const healQuizz = (
@@ -299,14 +311,14 @@ const healQuizz = (
   filePath: string,
   identifier: string,
 ): boolean => {
-  const questionsBefore = parsed.questions
-    ? JSON.stringify(parsed.questions)
-    : ""
+  let modified = false
 
   if (parsed.questions && Array.isArray(parsed.questions)) {
-    parsed.questions = parsed.questions.map((q) => {
+    for (let i = 0; i < parsed.questions.length; i += 1) {
+      const q = parsed.questions[i]
+
       if (q.type && q.type !== QUESTION_TYPES.SENTENCE) {
-        return q
+        continue
       }
 
       const sentenceQuestion = q as Partial<SentenceQuestion>
@@ -328,17 +340,12 @@ const healQuizz = (
         )
 
         if (healed.length > 0) {
-          return { ...sentenceQuestion, correctChunks: healed }
+          parsed.questions[i] = { ...sentenceQuestion, correctChunks: healed }
+          modified = true
         }
       }
-
-      return q
-    })
+    }
   }
-
-  const modified = parsed.questions
-    ? JSON.stringify(parsed.questions) !== questionsBefore
-    : false
 
   if (modified) {
     atomicWriteFileSync(filePath, JSON.stringify(parsed, null, 2))
@@ -350,83 +357,111 @@ const healQuizz = (
   return modified
 }
 
-export const getQuizzById = (id: string) => {
-  assertSafeId(id)
-  const filePath = getPath(`quizz/${id}.json`)
+const loadCachedQuiz = (
+  filePath: string,
+  options: { id: string; fileLabel: string; warnOnInvalid?: boolean },
+): CachedQuizEntry | null => {
+  const { id, fileLabel, warnOnInvalid } = options
+  const stat = fs.statSync(filePath)
+  const cached = quizFileCache.get(filePath)
 
-  if (!fs.existsSync(filePath)) {
-    throw new Error(`Quizz "${id}" not found`)
+  if (
+    cached &&
+    cached.mtimeMs === stat.mtimeMs &&
+    cached.size === stat.size &&
+    cached.quiz.id === id
+  ) {
+    return cached
   }
 
   const data = fs.readFileSync(filePath, "utf-8")
-  const parsed = JSON.parse(data) as { questions?: Array<Partial<Question>> }
+  const parsed = JSON.parse(data) as {
+    questions?: Array<Partial<Question>>
+  }
 
-  healQuizz(parsed, filePath, `${id}.json`)
-
+  const healed = healQuizz(parsed, filePath, fileLabel)
+  const finalStat = healed ? fs.statSync(filePath) : stat
   const result = quizzValidator.safeParse(parsed)
 
   if (!result.success) {
-    throw new Error(`Invalid quizz "${id}"`)
+    quizFileCache.delete(filePath)
+
+    if (warnOnInvalid) {
+      console.warn(`Invalid quizz config "${fileLabel}":`, result.error.issues)
+    }
+
+    return null
   }
 
-  return { id, ...result.data }
+  const quiz: QuizzWithId = { id, ...result.data }
+  const entry: CachedQuizEntry = {
+    mtimeMs: finalStat.mtimeMs,
+    size: finalStat.size,
+    quiz,
+    hasMismatch: quiz.questions.some(hasSentenceMismatch),
+    lastModified: finalStat.mtime.toISOString(),
+  }
+
+  quizFileCache.set(filePath, entry)
+
+  return entry
 }
 
-export const getQuizz = (includeDeleted = false) => {
-  const isExists = fs.existsSync(getPath("quizz"))
+const loadAllCachedQuizzes = (includeDeleted = false): CachedQuizEntry[] => {
+  const quizzDir = getPath("quizz")
 
-  if (!isExists) {
+  if (!fs.existsSync(quizzDir)) {
     return []
   }
 
   try {
     const files = fs
-      .readdirSync(getPath("quizz"))
+      .readdirSync(quizzDir)
       .filter((file) => file.endsWith(".json"))
 
     const metaStore = getQuizzMetaStore()
+    const seenPaths = new Set<string>()
+    const entries: CachedQuizEntry[] = []
 
-    const quizz: QuizzWithId[] = files.flatMap((file) => {
+    for (const file of files) {
       const id = file.slice(0, -5)
+      const filePath = getPath(`quizz/${file}`)
+      seenPaths.add(filePath)
 
       if (
         !includeDeleted &&
         Object.hasOwn(metaStore, id) &&
         Boolean(metaStore[id].deletedAt)
       ) {
-        return []
+        continue
       }
 
       try {
-        const filePath = getPath(`quizz/${file}`)
-        const data = fs.readFileSync(filePath, "utf-8")
-        const parsed = JSON.parse(data) as {
-          questions?: Array<Partial<Question>>
+        const entry = loadCachedQuiz(filePath, {
+          id,
+          fileLabel: file,
+          warnOnInvalid: true,
+        })
+
+        if (entry) {
+          entries.push(entry)
         }
-
-        healQuizz(parsed, filePath, file)
-
-        const result = quizzValidator.safeParse(parsed)
-
-        if (!result.success) {
-          console.warn(`Invalid quizz config "${file}":`, result.error.issues)
-
-          return []
-        }
-
-        return [{ id, ...result.data }]
       } catch (error) {
+        quizFileCache.delete(filePath)
         console.warn(`Failed to read/parse quizz config "${file}":`, error)
-
-        return []
       }
-    })
+    }
 
-    return quizz.sort((a, b) =>
-      a.subject.localeCompare(b.subject, undefined, {
-        numeric: true,
-        sensitivity: "base",
-      }),
+    const prefix = quizzDir.endsWith("/") ? quizzDir : `${quizzDir}/`
+
+    for (const key of quizFileCache.keys()) {
+      if (key.startsWith(prefix) && !seenPaths.has(key)) {
+        quizFileCache.delete(key)
+      }
+    }
+
+    return entries.sort((a, b) =>
+      subjectCollator.compare(a.quiz.subject, b.quiz.subject),
     )
   } catch (error) {
     console.error("Failed to read quizz config:", error)
@@ -434,6 +469,27 @@ export const getQuizz = (includeDeleted = false) => {
     return []
   }
 }
+
+export const getQuizzById = (id: string) => {
+  assertSafeId(id)
+  const filePath = getPath(`quizz/${id}.json`)
+
+  if (!fs.existsSync(filePath)) {
+    quizFileCache.delete(filePath)
+    throw new Error(`Quizz "${id}" not found`)
+  }
+
+  const entry = loadCachedQuiz(filePath, { id, fileLabel: `${id}.json` })
+
+  if (!entry) {
+    throw new Error(`Invalid quizz "${id}"`)
+  }
+
+  return entry.quiz
+}
+
+export const getQuizz = (includeDeleted = false) =>
+  loadAllCachedQuizzes(includeDeleted).map((entry) => entry.quiz)
 
 export const updateQuizz = (id: string, data: unknown): { id: string } => {
   assertSafeId(id)
@@ -463,6 +519,7 @@ export const updateQuizz = (id: string, data: unknown): { id: string } => {
   }
 
   atomicWriteFileSync(oldPath, JSON.stringify(result.data, null, 2))
+  quizFileCache.delete(oldPath)
 
   return { id }
 }
@@ -476,6 +533,7 @@ export const deleteQuizz = (id: string): void => {
   }
 
   fs.unlinkSync(filePath)
+  quizFileCache.delete(filePath)
 
   const store = getQuizzMetaStore()
 
@@ -494,10 +552,25 @@ export const saveResult = (data: GameResult): void => {
       fs.mkdirSync(resultsPath, { recursive: true })
     }
 
-    atomicWriteFileSync(
-      getPath(`results/${data.id}.json`),
-      JSON.stringify(data, null, 2),
-    )
+    const filePath = getPath(`results/${data.id}.json`)
+    atomicWriteFileSync(filePath, JSON.stringify(data, null, 2))
+
+    try {
+      const stat = fs.statSync(filePath)
+      resultMetaCache.set(filePath, {
+        mtimeMs: stat.mtimeMs,
+        size: stat.size,
+        meta: {
+          id: data.id,
+          subject: data.subject,
+          date: data.date,
+          playerCount: data.players.length,
+          mode: data.mode ?? "versus",
+        },
+      })
+    } catch {
+      resultMetaCache.delete(filePath)
+    }
 
     console.log(`Saved result for "${data.subject}"`)
   } catch (error) {
@@ -512,30 +585,71 @@ export const getResultsMeta = (): GameResultMeta[] => {
     return []
   }
 
-  const readMeta = (file: string): GameResultMeta | null => {
+  const readMeta = (filePath: string): GameResultMeta | null => {
     try {
-      const data = fs.readFileSync(getPath(`results/${file}`), "utf-8")
-      const result = JSON.parse(data) as GameResult
+      const stat = fs.statSync(filePath)
+      const cached = resultMetaCache.get(filePath)
 
-      return {
+      if (
+        cached &&
+        cached.mtimeMs === stat.mtimeMs &&
+        cached.size === stat.size
+      ) {
+        return cached.meta
+      }
+
+      const data = fs.readFileSync(filePath, "utf-8")
+      const result = JSON.parse(data) as GameResult
+      const meta: GameResultMeta = {
         id: result.id,
         subject: result.subject,
         date: result.date,
         playerCount: result.players.length,
         mode: result.mode ?? "versus",
       }
+
+      resultMetaCache.set(filePath, {
+        mtimeMs: stat.mtimeMs,
+        size: stat.size,
+        meta,
+      })
+
+      return meta
     } catch {
+      resultMetaCache.delete(filePath)
+
       return null
     }
   }
 
   try {
-    return fs
+    const files = fs
       .readdirSync(resultsPath)
       .filter((file) => file.endsWith(".json"))
-      .map(readMeta)
-      .filter((meta): meta is GameResultMeta => meta !== null)
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    const seenPaths = new Set<string>()
+    const metas: GameResultMeta[] = []
+
+    for (const file of files) {
+      const filePath = getPath(`results/${file}`)
+      seenPaths.add(filePath)
+      const meta = readMeta(filePath)
+
+      if (meta !== null) {
+        metas.push(meta)
+      }
+    }
+
+    const prefix = resultsPath.endsWith("/") ? resultsPath : `${resultsPath}/`
+
+    for (const key of resultMetaCache.keys()) {
+      if (key.startsWith(prefix) && !seenPaths.has(key)) {
+        resultMetaCache.delete(key)
+      }
+    }
+
+    return metas.sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+    )
   } catch {
     return []
   }
@@ -561,6 +675,7 @@ export const deleteResult = (id: string): void => {
   }
 
   fs.unlinkSync(filePath)
+  resultMetaCache.delete(filePath)
 }
 
 export const saveQuizz = (data: unknown): { id: string } => {
@@ -838,6 +953,7 @@ export const permanentDeleteQuizz = (ids: string[]): void => {
       fs.unlinkSync(filePath)
     }
 
+    quizFileCache.delete(filePath)
     Reflect.deleteProperty(store, id)
   }
 

@@ -114,7 +114,9 @@
     "replay": "Ripeti cerimonia",
     "right": "Corrette",
     "viewSummary": "Vedi riepilogo",
-    "wrong": "Errate"
+    "wrong": "Errate",
+    "player": "Giocatore",
+    "points": "Punti"
   },
   "hideProgressList": "Nascondi progressi",
   "launchMinigameNow": "Gioca il minigioco ora",

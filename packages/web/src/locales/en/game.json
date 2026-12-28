@@ -116,7 +116,9 @@
     "replay": "Replay Ceremony",
     "right": "Right",
     "viewSummary": "View Summary",
-    "wrong": "Wrong"
+    "wrong": "Wrong",
+    "player": "Player",
+    "points": "Points"
   },
   "hideProgressList": "Hide Progress",
   "launchMinigameNow": "Play Mini-Game Now",

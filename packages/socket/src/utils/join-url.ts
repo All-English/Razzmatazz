@@ -149,14 +149,32 @@ export const detectLanIpv4 = (
   return bestAddress
 }
 
+const IS_DOCKER_CONTAINER = fs.existsSync("/.dockerenv")
+const LAN_IP_CACHE_TTL_MS = 30_000
+
+let cachedLanIp: { value: string | undefined; expiresAt: number } | null = null
+
 export const getServerJoinUrlInfo = (
   env: NodeJS.ProcessEnv = process.env,
 ): JoinUrlInfo => {
   const publicJoinUrl = normalizePublicJoinUrl(env.PUBLIC_JOIN_URL)
-  const isDockerContainer = fs.existsSync("/.dockerenv")
-  const lanIp =
-    normalizeLanIp(env.LAN_IP) ??
-    detectLanIpv4(os.networkInterfaces(), isDockerContainer)
+  const explicitLanIp = normalizeLanIp(env.LAN_IP)
+  let lanIp = explicitLanIp
+
+  if (!lanIp) {
+    if (env === process.env) {
+      const now = Date.now()
+
+      if (cachedLanIp && now < cachedLanIp.expiresAt) {
+        lanIp = cachedLanIp.value
+      } else {
+        lanIp = detectLanIpv4(os.networkInterfaces(), IS_DOCKER_CONTAINER)
+        cachedLanIp = { value: lanIp, expiresAt: now + LAN_IP_CACHE_TTL_MS }
+      }
+    } else {
+      lanIp = detectLanIpv4(os.networkInterfaces(), IS_DOCKER_CONTAINER)
+    }
+  }
 
   return {
     ...(publicJoinUrl ? { publicJoinUrl } : {}),

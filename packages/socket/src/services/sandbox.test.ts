@@ -386,7 +386,7 @@ describe("SandboxService sync, settings, ordering, membership, and live player s
     manager.logout(tab1.socket)
   })
 
-  it("broadcasts SANDBOX.STATE & STATUS.MINIGAME_ACTIVE before plugin.onRoundStart packets, validates socket ownership, and syncs livePlayers", () => {
+  it("broadcasts SANDBOX.STATE & STATUS.MINIGAME_ACTIVE before plugin.onRoundStart packets, validates socket ownership, and syncs livePlayers", async () => {
     const { io, emitted } = createMockIo()
     const service = new SandboxService()
     const managerSocket = createMockManagerSocket("mgr-ord-1", "mgr-ord-client")
@@ -451,9 +451,12 @@ describe("SandboxService sync, settings, ordering, membership, and live player s
     expect(session.eventLog.length).toBeGreaterThan(logLenBefore)
     expect(emitted.some((e) => e.event === EVENTS.SANDBOX.STATE)).toBe(true)
 
-    // Host action logs to eventLog AND emits SANDBOX.STATE live
+    // Host action logs to eventLog AND emits SANDBOX.STATE (coalesced on trailing throttle edge)
     emitted.length = 0
     service.handleHostAction(session, { type: "ping" })
+    await new Promise((resolve) => {
+      setTimeout(resolve, 175)
+    })
     expect(emitted.some((e) => e.event === EVENTS.SANDBOX.STATE)).toBe(true)
 
     // Sync livePlayers to STATUS.FINISHED on previewAwards

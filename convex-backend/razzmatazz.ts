@@ -1591,6 +1591,24 @@ export const saveResult = mutation({
       args.playedAt,
     )
 
+    const resultRows = await ctx.db
+      .query("razzmatazzResults")
+      .withIndex("by_syncCode_playedAt", (q) =>
+        q.eq("syncCode", normalizedCode),
+      )
+      .order("desc")
+      .take(MAX_RESULTS + 50)
+
+    if (resultRows.length > MAX_RESULTS) {
+      const overflow = resultRows.slice(MAX_RESULTS)
+      await Promise.all(
+        overflow.map(async (row) => {
+          await deleteResultBody(ctx, normalizedCode, row.resultId)
+          await ctx.db.delete(row._id)
+        }),
+      )
+    }
+
     return { id }
   },
 })

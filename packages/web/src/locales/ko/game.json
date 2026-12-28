@@ -113,7 +113,9 @@
     "replay": "시상식 다시 보기",
     "right": "정답",
     "viewSummary": "요약 보기",
-    "wrong": "오답"
+    "wrong": "오답",
+    "player": "플레이어",
+    "points": "점수"
   },
   "hideProgressList": "진행 상황 숨기기",
   "launchMinigameNow": "지금 미니게임 시작",

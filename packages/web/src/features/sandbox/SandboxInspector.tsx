@@ -158,7 +158,7 @@ export const SandboxInspector = ({
   }, [sandboxId])
 
   useEffect(() => {
-    if (paused) {
+    if (paused || !open) {
       return
     }
 
@@ -209,40 +209,43 @@ export const SandboxInspector = ({
 
       return merged
     })
-  }, [eventLog, paused])
+  }, [eventLog, paused, open])
 
   const visibleEntries = useMemo(
-    () => capturedEntries.filter((item) => item.seq > clearedBeforeSeq),
-    [capturedEntries, clearedBeforeSeq],
+    () =>
+      open ? capturedEntries.filter((item) => item.seq > clearedBeforeSeq) : [],
+    [capturedEntries, clearedBeforeSeq, open],
   )
 
   const normalizedSearch = searchQuery.trim().toLowerCase()
 
   const filteredEvents = useMemo(
     () =>
-      [...visibleEntries].reverse().filter((item) => {
-        if (dirFilter !== "all" && item.entry.dir !== dirFilter) {
-          return false
-        }
+      open
+        ? [...visibleEntries].reverse().filter((item) => {
+            if (dirFilter !== "all" && item.entry.dir !== dirFilter) {
+              return false
+            }
 
-        if (hideTicks && isHighFrequencyEvent(item.entry.event)) {
-          return false
-        }
+            if (hideTicks && isHighFrequencyEvent(item.entry.event)) {
+              return false
+            }
 
-        if (normalizedSearch.length > 0) {
-          const matchesEvent = item.entry.event
-            .toLowerCase()
-            .includes(normalizedSearch)
-          const matchesPayload = item.serializedPayload
-            .toLowerCase()
-            .includes(normalizedSearch)
+            if (normalizedSearch.length > 0) {
+              const matchesEvent = item.entry.event
+                .toLowerCase()
+                .includes(normalizedSearch)
+              const matchesPayload = item.serializedPayload
+                .toLowerCase()
+                .includes(normalizedSearch)
 
-          return matchesEvent || matchesPayload
-        }
+              return matchesEvent || matchesPayload
+            }
 
-        return true
-      }),
-    [visibleEntries, dirFilter, hideTicks, normalizedSearch],
+            return true
+          })
+        : [],
+    [open, visibleEntries, dirFilter, hideTicks, normalizedSearch],
   )
 
   const handleClearLog = () => {
@@ -283,7 +286,8 @@ export const SandboxInspector = ({
             )}
           </span>
           <span className="rounded-md bg-white/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-zinc-300 tabular-nums">
-            {visibleEntries.length} {t("manager:sandbox.eventsCount", "events")}
+            {open ? visibleEntries.length : eventLog.length}{" "}
+            {t("manager:sandbox.eventsCount", "events")}
           </span>
           {paused && (
             <span className="rounded-md border border-amber-400/35 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200 uppercase">

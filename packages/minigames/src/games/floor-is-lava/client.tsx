@@ -2012,14 +2012,18 @@ const drawTotemBarrier = (
   ctx.fillStyle = palette.barrierTrim
   ctx.fillRect(x + 14, faceY - 2, w - 28, 3)
 
-  // Glowing turquoise/cyan eyes
+  // Glowing turquoise/cyan eyes (layered translucent halo instead of shadowBlur)
   const eyeY = faceY + 14
   const eyeW = 16
   const eyeH = 11
   ctx.save()
-  ctx.shadowColor = palette.barrierGlow
-  ctx.shadowBlur = 8 + pulse * 6
   ctx.fillStyle = palette.barrierGlow
+  ctx.globalAlpha = 0.24 + pulse * 0.14
+  ctx.beginPath()
+  ctx.roundRect(x + 12, eyeY - 4, eyeW + 8, eyeH + 8, 6)
+  ctx.roundRect(x + w - 20 - eyeW, eyeY - 4, eyeW + 8, eyeH + 8, 6)
+  ctx.fill()
+  ctx.globalAlpha = 1
   ctx.beginPath()
   ctx.roundRect(x + 16, eyeY, eyeW, eyeH, 3)
   ctx.roundRect(x + w - 16 - eyeW, eyeY, eyeW, eyeH, 3)
@@ -2154,14 +2158,16 @@ const drawRuneBarrier = (
   ctx.lineTo(rcx, rcy + rSize + 6)
   ctx.stroke()
 
-  ctx.shadowColor = palette.barrierGlow
-  ctx.shadowBlur = 10 + pulse * 8
   ctx.beginPath()
   ctx.moveTo(rcx, rcy - rSize * 0.78)
   ctx.lineTo(rcx + rSize, rcy)
   ctx.lineTo(rcx, rcy + rSize * 0.78)
   ctx.lineTo(rcx - rSize, rcy)
   ctx.closePath()
+  ctx.strokeStyle = palette.barrierGlow
+  ctx.globalAlpha = 0.25 + pulse * 0.15
+  ctx.lineWidth = 10 + pulse * 4
+  ctx.stroke()
   ctx.fillStyle = palette.barrierGlow
   ctx.globalAlpha = 0.8 + pulse * 0.2
   ctx.fill()
@@ -3202,6 +3208,12 @@ const renderWorldLayers = (
     dt: number
     highlightClientId?: string
     hideWorldCheers?: boolean
+    cullBounds?: {
+      minX: number
+      maxX: number
+      minY: number
+      maxY: number
+    }
   },
 ): number => {
   const { frame } = world
@@ -3211,10 +3223,26 @@ const renderWorldLayers = (
     dt,
     highlightClientId,
     hideWorldCheers = false,
+    cullBounds,
   } = info
 
   if (!frame) {
     return 0
+  }
+
+  const isInsideCullBounds = (wx: number, wy: number): boolean => {
+    if (!cullBounds) {
+      return true
+    }
+
+    const { px, py } = worldToPixel(wx, wy)
+
+    return (
+      px >= cullBounds.minX &&
+      px <= cullBounds.maxX &&
+      py >= cullBounds.minY &&
+      py <= cullBounds.maxY
+    )
   }
 
   const palette = getMapPalette(frame.mapId)
@@ -3255,6 +3283,12 @@ const renderWorldLayers = (
 
   for (const barrierIdx of frame.barriers) {
     const row = Math.floor(barrierIdx / GRID_COLS)
+    const col = barrierIdx % GRID_COLS
+
+    if (!isInsideCullBounds(col + 0.5, row + 0.5)) {
+      continue
+    }
+
     depthItems.push({
       sortY: row + 0.98,
       draw: () =>
@@ -3264,6 +3298,12 @@ const renderWorldLayers = (
 
   for (const gem of frame.gems ?? []) {
     const row = Math.floor(gem.tile / GRID_COLS)
+    const col = gem.tile % GRID_COLS
+
+    if (!isInsideCullBounds(col + 0.5, row + 0.5)) {
+      continue
+    }
+
     depthItems.push({
       sortY: row + 0.52,
       draw: () => drawArenaGem(ctx, { gem, timeSec }),
@@ -3273,7 +3313,7 @@ const renderWorldLayers = (
   for (const player of players) {
     const state = world.avatars.get(player.clientId)
 
-    if (state) {
+    if (state && isInsideCullBounds(state.x, state.y)) {
       depthItems.push({
         sortY: state.y,
         draw: () =>
@@ -3418,12 +3458,21 @@ const renderPlayerCameraScene = (
   ctx.translate(width / 2, height / 2)
   ctx.scale(cam.zoom, cam.zoom)
   ctx.translate(-cam.x, -cam.y)
+  const cullPad = AVATAR_SIZE * 2.5
+  const viewHalfW = width / (2 * cam.zoom)
+  const viewHalfH = height / (2 * cam.zoom)
   const phaseElapsed = renderWorldLayers(ctx, world, {
     players,
     timeSec,
     dt,
     highlightClientId: myClientId,
     hideWorldCheers: true,
+    cullBounds: {
+      minX: cam.x - viewHalfW - cullPad,
+      maxX: cam.x + viewHalfW + cullPad,
+      minY: cam.y - viewHalfH - cullPad,
+      maxY: cam.y + viewHalfH + cullPad,
+    },
   })
   ctx.restore()
 

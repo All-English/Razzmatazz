@@ -290,20 +290,33 @@ if (typeof window !== "undefined") {
   installMinigamePacketBuffer(socketClient)
 }
 
+const quantizeTimeLeft = (value: number): number =>
+  Math.max(0, Math.ceil(value))
+
 export function useMinigameBridge(minigameId: string) {
   const { socket } = useSocket()
   const [timeState, setTimeState] = useState<{
     id: string
     value: number | null
-  }>(() => ({
-    id: minigameId,
-    value: getBufferedMinigameTimeLeft(minigameId),
-  }))
+  }>(() => {
+    const buffered = getBufferedMinigameTimeLeft(minigameId)
+
+    return {
+      id: minigameId,
+      value: buffered !== null ? quantizeTimeLeft(buffered) : null,
+    }
+  })
 
   const controller = useMemo(
     () =>
       createMinigameBridgeController(minigameId, (nextTime) => {
-        setTimeState({ id: minigameId, value: nextTime })
+        const nextSec = quantizeTimeLeft(nextTime)
+
+        setTimeState((prev) =>
+          prev.id === minigameId && prev.value === nextSec
+            ? prev
+            : { id: minigameId, value: nextSec },
+        )
       }),
     [minigameId],
   )
@@ -319,7 +332,8 @@ export function useMinigameBridge(minigameId: string) {
   if (timeState.id === minigameId) {
     timeLeft = timeState.value
   } else {
-    timeLeft = getBufferedMinigameTimeLeft(minigameId)
+    const buffered = getBufferedMinigameTimeLeft(minigameId)
+    timeLeft = buffered !== null ? quantizeTimeLeft(buffered) : null
   }
 
   return { onEvent: controller.onEvent, timeLeft }

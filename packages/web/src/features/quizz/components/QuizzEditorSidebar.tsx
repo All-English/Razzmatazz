@@ -24,7 +24,7 @@ import {
 } from "@razzia/web/features/quizz/contexts/quizz-editor-context"
 import clsx from "clsx"
 import { Plus } from "lucide-react"
-import { useCallback, useEffect, useRef } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef } from "react"
 import { useTranslation } from "react-i18next"
 
 interface SortableItemProps {
@@ -39,50 +39,59 @@ interface SortableItemProps {
   onDuplicate: (_index: number) => void
 }
 
-const SortableItem = ({
-  q,
-  index,
-  isActive,
-  canDelete,
-  validationError,
-  registerItemEl,
-  onSelect,
-  onDelete,
-  onDuplicate,
-}: SortableItemProps) => {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: q.id })
+const SortableItem = memo(
+  ({
+    q,
+    index,
+    isActive,
+    canDelete,
+    validationError,
+    registerItemEl,
+    onSelect,
+    onDelete,
+    onDuplicate,
+  }: SortableItemProps) => {
+    const {
+      attributes,
+      listeners,
+      setNodeRef,
+      transform,
+      transition,
+      isDragging,
+    } = useSortable({ id: q.id })
 
-  return (
-    <div
-      ref={(node) => {
+    const handleRef = useCallback(
+      (node: HTMLDivElement | null) => {
         setNodeRef(node)
         registerItemEl(q.id, node)
-      }}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
-      {...attributes}
-      {...listeners}
-      className={clsx(isDragging && "shadow-lg")}
-    >
-      <QuizzEditorCard
-        question={q}
-        index={index}
-        isActive={isActive}
-        canDelete={canDelete}
-        validationError={validationError}
-        onSelect={onSelect}
-        onDelete={onDelete}
-        onDuplicate={onDuplicate}
-      />
-    </div>
-  )
-}
+      },
+      [setNodeRef, registerItemEl, q.id],
+    )
+
+    return (
+      <div
+        ref={handleRef}
+        style={{ transform: CSS.Transform.toString(transform), transition }}
+        {...attributes}
+        {...listeners}
+        className={clsx(isDragging && "shadow-lg")}
+      >
+        <QuizzEditorCard
+          question={q}
+          index={index}
+          isActive={isActive}
+          canDelete={canDelete}
+          validationError={validationError}
+          onSelect={onSelect}
+          onDelete={onDelete}
+          onDuplicate={onDuplicate}
+        />
+      </div>
+    )
+  },
+)
+
+SortableItem.displayName = "SortableItem"
 
 const QuizzEditorSidebar = () => {
   const {
@@ -101,6 +110,12 @@ const QuizzEditorSidebar = () => {
   const isDragging = useRef(false)
   const itemElsRef = useRef<Map<string, HTMLDivElement>>(new Map())
   const questionsRef = useRef(questions)
+  const questionIdsKey = questions.map((q) => q.id).join("\0")
+
+  const questionIds = useMemo(
+    () => (questionIdsKey ? questionIdsKey.split("\0") : []),
+    [questionIdsKey],
+  )
 
   useEffect(() => {
     questionsRef.current = questions
@@ -190,7 +205,7 @@ const QuizzEditorSidebar = () => {
         onDragEnd={handleDragEnd}
       >
         <SortableContext
-          items={questions.map((q) => q.id)}
+          items={questionIds}
           strategy={verticalListSortingStrategy}
         >
           <div className="flex flex-col gap-2">

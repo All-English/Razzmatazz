@@ -39,6 +39,7 @@ import {
   registerInviteCodeChecker,
 } from "@razzia/socket/services/invite-codes"
 import { getServerJoinUrlInfo } from "@razzia/socket/utils/join-url"
+import { throttle, type ThrottledFn } from "@razzia/socket/utils/throttle"
 import { nanoid } from "nanoid"
 import { v7 as uuid } from "uuid"
 
@@ -295,6 +296,7 @@ class SandboxService {
     string,
     SandboxSessionInternal
   >()
+  private readonly throttledStateEmitters = new Map<string, ThrottledFn>()
   private io: Server | null = null
 
   constructor() {
@@ -582,6 +584,13 @@ class SandboxService {
     if (session.managerDisconnectTimeout) {
       clearTimeout(session.managerDisconnectTimeout)
       session.managerDisconnectTimeout = null
+    }
+
+    const throttledEmitter = this.throttledStateEmitters.get(session.sandboxId)
+
+    if (throttledEmitter) {
+      throttledEmitter.cancel()
+      this.throttledStateEmitters.delete(session.sandboxId)
     }
 
     for (const timeout of session.pendingPlayerLeaves.values()) {
@@ -1002,7 +1011,7 @@ class SandboxService {
     session.minigameManager.handlePlayerAction(actingPlayer.clientId, action)
 
     if (this.io) {
-      this.emitState(this.io, session)
+      this.scheduleEmitState(this.io, session)
     }
   }
 
@@ -1023,8 +1032,26 @@ class SandboxService {
     session.minigameManager.handleHostAction(action)
 
     if (this.io) {
-      this.emitState(this.io, session)
+      this.scheduleEmitState(this.io, session)
     }
+  }
+
+  private scheduleEmitState(io: Server, session: SandboxSessionInternal): void {
+    let emitter = this.throttledStateEmitters.get(session.sandboxId)
+
+    if (!emitter) {
+      emitter = throttle(() => {
+        if (!this.sessionsById.has(session.sandboxId)) {
+          return
+        }
+
+        const activeIo = this.io ?? io
+        this.emitState(activeIo, session)
+      }, 150)
+      this.throttledStateEmitters.set(session.sandboxId, emitter)
+    }
+
+    emitter()
   }
 
   joinLivePlayer(

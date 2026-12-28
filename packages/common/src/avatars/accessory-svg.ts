@@ -182,7 +182,19 @@ export const getAccessorySvgInner = (
   return `<g transform="translate(${placement.anchorX} ${placement.anchorY}) scale(${placement.scaleX} ${placement.scaleY}) translate(${-placement.baseX} ${-placement.baseY})">${inner}</g>`
 }
 
+const accessoryDataUrlCache = new Map<string, string>()
+
 export const getAccessoryDataUrl = (accessoryId?: string | null): string => {
+  if (!accessoryId || accessoryId === "none") {
+    return ""
+  }
+
+  const cached = accessoryDataUrlCache.get(accessoryId)
+
+  if (cached !== undefined) {
+    return cached
+  }
+
   const inner = getAccessorySvgInner(accessoryId)
 
   if (!inner) {
@@ -192,6 +204,9 @@ export const getAccessoryDataUrl = (accessoryId?: string | null): string => {
   const pad = ACCESSORY_SVG_PAD
   const span = 128 + pad * 2
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-pad} ${-pad} ${span} ${span}" width="${span}" height="${span}">${inner}</svg>`
+  const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  accessoryDataUrlCache.set(accessoryId, url)
+
+  return url
 }
