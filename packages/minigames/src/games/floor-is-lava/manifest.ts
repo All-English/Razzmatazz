@@ -26,5 +26,19 @@ export const floorIsLavaManifest: MinigameManifest = {
       defaultValue: "normal",
     },
   ],
+  tutorial: [
+    {
+      text: "Drag anywhere on your screen to run across the stone tiles.",
+      image: "/images/floor-is-lava/tutorial-1.webp",
+    },
+    {
+      text: "Move off shaking orange tiles before they melt into glowing lava!",
+      image: "/images/floor-is-lava/tutorial-2.webp",
+    },
+    {
+      text: "Grab Ruby (+1) and Gold (+2) gems, and survive all 3 rounds!",
+      image: "/images/floor-is-lava/tutorial-3.webp",
+    },
+  ],
   devOnly: false,
 }

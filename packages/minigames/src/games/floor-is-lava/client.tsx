@@ -1,15 +1,10 @@
 import type { MinigamePlayer } from "@razzia/common/types/game"
-import {
-  type PointerEvent as ReactPointerEvent,
-  type RefObject,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import {
   drawAvatar,
   preloadAvatarAssets,
+  useVirtualThumbstick,
+  VirtualThumbstickOverlay,
   type MinigameClientPlugin,
   type MinigameHostViewProps,
   type MinigamePlayerViewProps,
@@ -204,17 +199,6 @@ interface DepthItem {
   draw: () => void
 }
 
-interface StickVector {
-  dx: number
-  dy: number
-}
-
-interface StickVisual {
-  active: boolean
-  dx: number
-  dy: number
-}
-
 interface CameraState {
   x: number
   y: number
@@ -242,12 +226,35 @@ const AVATAR_SIZE = 62
 
 const AUDIO_SETTINGS_KEY = "razzia_audio_settings"
 const SFX_COOLDOWN_MS = 120
+const SFX_POOL_SIZE = 2
+const SFX_PRIORITY_WINDOW_MS = 180
+const BGM_DUCK_FACTOR = 0.38
+const BGM_DUCK_DURATION_MS = 220
 const DEFAULT_FALLBACK_TIME = 25
-const MOVE_THROTTLE_MS = 67
-const DRAG_RADIUS = 42
-const DRAG_LEASH_MULTIPLIER = 1.35
-const THUMBSTICK_NUB_OFFSET = 26
-const STICK_DEADZONE = 0.08
+const MIN_READABLE_AVATAR_PX = 32
+const FOLLOW_TARGET_AVATAR_PX = 46
+
+const SFX_PRIORITY: Record<SfxKey, number> = {
+  celebrate: 4,
+  "lava-drop": 3,
+  "countdown-go": 3,
+  warning: 2,
+  splash: 2,
+  "gold-gem-pickup": 2,
+  "close-call": 2,
+  "gem-pickup": 1,
+  "countdown-tick": 1,
+  cheer: 1,
+}
+
+const DUCKING_SFX = new Set<SfxKey>([
+  "warning",
+  "lava-drop",
+  "splash",
+  "celebrate",
+  "countdown-go",
+  "gold-gem-pickup",
+])
 
 const CHEER_LABELS = ["GO!", "NICE!", "RUN!", "WOO!"] as const
 const CHEER_COOLDOWN_MS = 600
@@ -822,14 +829,23 @@ const persistAudioSettings = (next: AudioSettings): void => {
   }
 }
 
+const getBaseBgmVolume = (settings: AudioSettings): number =>
+  settings.muted ? 0 : clamp(settings.volume, 0, 1) * 0.36
+
 const useHostAudio = (heatNumber: HeatNumber) => {
   const [settings, setSettings] = useState<AudioSettings>(() =>
     readAudioSettings(),
   )
   const settingsRef = useRef<AudioSettings>(settings)
   const bgmRef = useRef<HTMLAudioElement | null>(null)
-  const sfxMapRef = useRef<Map<SfxKey, HTMLAudioElement>>(new Map())
+  const bgmDuckTimerRef = useRef<number | null>(null)
+  const isBgmDuckedRef = useRef(false)
+  const sfxMapRef = useRef<Map<SfxKey, HTMLAudioElement[]>>(new Map())
   const lastPlayedRef = useRef<Map<SfxKey, number>>(new Map())
+  const lastPriorityRef = useRef<{ priority: number; timeMs: number }>({
+    priority: 0,
+    timeMs: -Infinity,
+  })
 
   useEffect(() => {
     settingsRef.current = settings
@@ -845,12 +861,18 @@ const useHostAudio = (heatNumber: HeatNumber) => {
     bgm.preload = "auto"
     bgmRef.current = bgm
 
-    const sfxMap = new Map<SfxKey, HTMLAudioElement>()
+    const sfxMap = new Map<SfxKey, HTMLAudioElement[]>()
 
     for (const key of SFX_KEYS) {
-      const el = new Audio(`/sounds/floor-is-lava/${key}.mp3`)
-      el.preload = "auto"
-      sfxMap.set(key, el)
+      const pool: HTMLAudioElement[] = []
+
+      for (let i = 0; i < SFX_POOL_SIZE; i += 1) {
+        const el = new Audio(`/sounds/floor-is-lava/${key}.mp3`)
+        el.preload = "auto"
+        pool.push(el)
+      }
+
+      sfxMap.set(key, pool)
     }
 
     sfxMapRef.current = sfxMap
@@ -865,15 +887,24 @@ const useHostAudio = (heatNumber: HeatNumber) => {
 
     return () => {
       window.removeEventListener("storage", handleStorage)
+
+      if (bgmDuckTimerRef.current !== null) {
+        window.clearTimeout(bgmDuckTimerRef.current)
+        bgmDuckTimerRef.current = null
+      }
+
+      isBgmDuckedRef.current = false
       bgm.pause()
       bgm.currentTime = 0
       bgm.src = ""
       bgmRef.current = null
 
-      for (const el of sfxMap.values()) {
-        el.pause()
-        el.currentTime = 0
-        el.src = ""
+      for (const pool of sfxMap.values()) {
+        for (const el of pool) {
+          el.pause()
+          el.currentTime = 0
+          el.src = ""
+        }
       }
 
       sfxMap.clear()
@@ -888,8 +919,10 @@ const useHostAudio = (heatNumber: HeatNumber) => {
       return
     }
 
-    const effective = settings.muted ? 0 : clamp(settings.volume, 0, 1)
-    bgm.volume = effective * 0.36
+    const baseVolume = getBaseBgmVolume(settings)
+    bgm.volume = isBgmDuckedRef.current
+      ? baseVolume * BGM_DUCK_FACTOR
+      : baseVolume
     let playbackRate = 1.0
 
     if (heatNumber === 3) {
@@ -900,7 +933,7 @@ const useHostAudio = (heatNumber: HeatNumber) => {
 
     bgm.playbackRate = playbackRate
 
-    if (effective <= 0) {
+    if (baseVolume <= 0) {
       bgm.muted = true
       bgm.pause()
 
@@ -925,16 +958,49 @@ const useHostAudio = (heatNumber: HeatNumber) => {
       return
     }
 
-    const el = sfxMapRef.current.get(key)
+    const priority = SFX_PRIORITY[key]
+
+    if (
+      priority < lastPriorityRef.current.priority &&
+      now - lastPriorityRef.current.timeMs < SFX_PRIORITY_WINDOW_MS
+    ) {
+      return
+    }
+
+    const pool = sfxMapRef.current.get(key)
+    const el = pool?.find((item) => item.paused || item.ended)
 
     if (!el) {
       return
     }
 
     lastPlayedRef.current.set(key, now)
+    lastPriorityRef.current = { priority, timeMs: now }
     el.volume = clamp(volume, 0, 1) * 0.85
     el.currentTime = 0
     el.play().catch(() => undefined)
+
+    if (DUCKING_SFX.has(key)) {
+      const bgm = bgmRef.current
+
+      if (bgm) {
+        isBgmDuckedRef.current = true
+        bgm.volume = getBaseBgmVolume(settingsRef.current) * BGM_DUCK_FACTOR
+
+        if (bgmDuckTimerRef.current !== null) {
+          window.clearTimeout(bgmDuckTimerRef.current)
+        }
+
+        bgmDuckTimerRef.current = window.setTimeout(() => {
+          bgmDuckTimerRef.current = null
+          isBgmDuckedRef.current = false
+
+          if (bgmRef.current) {
+            bgmRef.current.volume = getBaseBgmVolume(settingsRef.current)
+          }
+        }, BGM_DUCK_DURATION_MS)
+      }
+    }
   }, [])
 
   const toggleMute = useCallback(() => {
@@ -1321,31 +1387,32 @@ const syncRenderAvatars = (
 const drawMagmaBackground = (
   ctx: CanvasRenderingContext2D,
   palette: MapPalette,
-  timeSec: number,
+  opts: { timeSec: number; width?: number; height?: number },
 ): void => {
+  const { timeSec, width = CANVAS_WIDTH, height = CANVAS_HEIGHT } = opts
   const grad = ctx.createRadialGradient(
-    CANVAS_WIDTH / 2,
-    CANVAS_HEIGHT * 0.56,
-    80,
-    CANVAS_WIDTH / 2,
-    CANVAS_HEIGHT / 2,
-    CANVAS_WIDTH * 0.72,
+    width / 2,
+    height * 0.56,
+    Math.min(width, height) * 0.12,
+    width / 2,
+    height / 2,
+    Math.max(width, height) * 0.72,
   )
   grad.addColorStop(0, palette.magmaBright)
   grad.addColorStop(0.45, palette.magmaMid)
   grad.addColorStop(1, palette.magmaDeep)
   ctx.fillStyle = grad
-  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT)
+  ctx.fillRect(0, 0, width, height)
 
   // Drifting glowing magma ribbons
   ctx.save()
 
   for (let i = 0; i < 6; i += 1) {
-    const baseY = 60 + i * 105
+    const baseY = ((60 + i * 105) / CANVAS_HEIGHT) * height
     ctx.beginPath()
     ctx.moveTo(-40, baseY)
 
-    for (let x = 0; x <= CANVAS_WIDTH + 40; x += 64) {
+    for (let x = 0; x <= width + 40; x += 64) {
       const wave =
         Math.sin(x * 0.008 + timeSec * (0.55 + i * 0.08) + i * 1.4) * 22
       ctx.lineTo(x, baseY + wave)
@@ -1359,8 +1426,8 @@ const drawMagmaBackground = (
 
   // Rising lava bubbles
   for (let i = 0; i < 24; i += 1) {
-    const bx = seededRand(i * 3.1) * CANVAS_WIDTH
-    const by = seededRand(i * 7.7) * CANVAS_HEIGHT
+    const bx = seededRand(i * 3.1) * width
+    const by = seededRand(i * 7.7) * height
     const cycle = (timeSec * (0.35 + seededRand(i + 2) * 0.35) + i * 0.37) % 1
     const r = (4 + seededRand(i + 9) * 12) * Math.sin(cycle * Math.PI)
 
@@ -2570,7 +2637,7 @@ const drawPlayerSprite = (
     x: 0,
     y: -AVATAR_SIZE * 0.46,
     size: AVATAR_SIZE,
-    outfit: "sporty",
+    outfit: "explorer",
     showLimbs: true,
     pose,
     facing: state.facing,
@@ -3041,8 +3108,11 @@ const drawCompactPhaseOverlay = (
 const drawPhaseOverlay = (
   ctx: CanvasRenderingContext2D,
   frame: FloorIsLavaFrame,
-  players: MinigamePlayer[],
+  opts: { players: MinigamePlayer[]; width: number; height: number },
 ): void => {
+  const { players, width, height } = opts
+  const compact = Math.min(width, height) < 460
+
   if (frame.phase === "transition") {
     const survivors = players.filter((p) => frame.avatars[p.clientId]?.alive)
     const headline =
@@ -3054,10 +3124,10 @@ const drawPhaseOverlay = (
       survivors.length > 0
         ? `${survivors.length} survived · Next: Round ${nextRound}/${frame.totalHeats}`
         : `Everyone in the lava · Next: Round ${nextRound}/${frame.totalHeats}`
-    const bw = 600
-    const bh = 104
-    const bx = (CANVAS_WIDTH - bw) / 2
-    const by = 22
+    const bw = Math.min(600, width - 32)
+    const bh = compact ? 84 : 104
+    const bx = (width - bw) / 2
+    const by = compact ? 14 : 22
 
     ctx.save()
     ctx.fillStyle = "rgba(15, 23, 42, 0.88)"
@@ -3071,11 +3141,15 @@ const drawPhaseOverlay = (
     ctx.textAlign = "center"
     ctx.textBaseline = "middle"
     ctx.fillStyle = "#fef08a"
-    ctx.font = "900 36px system-ui, -apple-system, sans-serif"
-    ctx.fillText(headline, CANVAS_WIDTH / 2, by + 39)
+    ctx.font = compact
+      ? "900 28px system-ui, -apple-system, sans-serif"
+      : "900 36px system-ui, -apple-system, sans-serif"
+    ctx.fillText(headline, width / 2, by + (compact ? 32 : 39))
     ctx.fillStyle = "#e2e8f0"
-    ctx.font = "700 19px system-ui, -apple-system, sans-serif"
-    ctx.fillText(subline, CANVAS_WIDTH / 2, by + 78, bw - 40)
+    ctx.font = compact
+      ? "700 15px system-ui, -apple-system, sans-serif"
+      : "700 19px system-ui, -apple-system, sans-serif"
+    ctx.fillText(subline, width / 2, by + (compact ? 62 : 78), bw - 40)
     ctx.restore()
 
     return
@@ -3085,10 +3159,10 @@ const drawPhaseOverlay = (
     const { headline, subline } = getOverallChampionSummary(frame, players)
 
     ctx.save()
-    const bw = 640
-    const bh = 112
-    const bx = (CANVAS_WIDTH - bw) / 2
-    const by = 22
+    const bw = Math.min(640, width - 32)
+    const bh = compact ? 90 : 112
+    const bx = (width - bw) / 2
+    const by = compact ? 14 : 22
     ctx.fillStyle = "rgba(15, 23, 42, 0.9)"
     ctx.strokeStyle = "#fde047"
     ctx.lineWidth = 4
@@ -3100,38 +3174,45 @@ const drawPhaseOverlay = (
     ctx.textAlign = "center"
     ctx.textBaseline = "middle"
     ctx.fillStyle = "#fef08a"
-    ctx.font = "900 38px system-ui, -apple-system, sans-serif"
-    ctx.fillText(headline, CANVAS_WIDTH / 2, by + 44)
+    ctx.font = compact
+      ? "900 30px system-ui, -apple-system, sans-serif"
+      : "900 38px system-ui, -apple-system, sans-serif"
+    ctx.fillText(headline, width / 2, by + (compact ? 34 : 44))
     ctx.fillStyle = "#e2e8f0"
-    ctx.font = "700 20px system-ui, -apple-system, sans-serif"
-    ctx.fillText(subline, CANVAS_WIDTH / 2, by + 84, bw - 40)
+    ctx.font = compact
+      ? "700 16px system-ui, -apple-system, sans-serif"
+      : "700 20px system-ui, -apple-system, sans-serif"
+    ctx.fillText(subline, width / 2, by + (compact ? 66 : 84), bw - 40)
     ctx.restore()
     drawCelebrateFadeVeil(ctx, {
       phaseTimeLeft: frame.phaseTimeLeft,
-      width: CANVAS_WIDTH,
-      height: CANVAS_HEIGHT,
+      width,
+      height,
+      compact,
     })
   }
 }
 
 const drawWarmupCanvas = (
   ctx: CanvasRenderingContext2D,
-  timeSec: number,
+  opts: { timeSec: number; width: number; height: number },
 ): void => {
-  drawMagmaBackground(ctx, DEFAULT_PALETTE, timeSec)
+  const { timeSec, width, height } = opts
+  drawMagmaBackground(ctx, DEFAULT_PALETTE, { timeSec, width, height })
   ctx.save()
+  const pillW = Math.min(380, width - 32)
   ctx.fillStyle = "rgba(15, 23, 42, 0.82)"
   ctx.strokeStyle = "#fb923c"
   ctx.lineWidth = 3
   ctx.beginPath()
-  ctx.roundRect(CANVAS_WIDTH / 2 - 190, CANVAS_HEIGHT / 2 - 42, 380, 84, 24)
+  ctx.roundRect(width / 2 - pillW / 2, height / 2 - 42, pillW, 84, 24)
   ctx.fill()
   ctx.stroke()
   ctx.textAlign = "center"
   ctx.textBaseline = "middle"
   ctx.fillStyle = "#fef08a"
   ctx.font = "800 26px system-ui, -apple-system, sans-serif"
-  ctx.fillText("Warming up the arena...", CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2)
+  ctx.fillText("Warming up the arena...", width / 2, height / 2)
   ctx.restore()
 }
 
@@ -3208,6 +3289,7 @@ const renderWorldLayers = (
     dt: number
     highlightClientId?: string
     hideWorldCheers?: boolean
+    skipBackground?: boolean
     cullBounds?: {
       minX: number
       maxX: number
@@ -3223,6 +3305,7 @@ const renderWorldLayers = (
     dt,
     highlightClientId,
     hideWorldCheers = false,
+    skipBackground = false,
     cullBounds,
   } = info
 
@@ -3262,7 +3345,10 @@ const renderWorldLayers = (
     }
   }
 
-  drawMagmaBackground(ctx, palette, timeSec)
+  if (!skipBackground) {
+    drawMagmaBackground(ctx, palette, { timeSec })
+  }
+
   drawArenaCliff(ctx, { palette, lavaSet, timeSec })
 
   for (const idx of TILE_INDICES) {
@@ -3346,24 +3432,54 @@ const renderWorldLayers = (
 const renderCanvasScene = (
   ctx: CanvasRenderingContext2D,
   world: CanvasWorld,
-  info: { players: MinigamePlayer[]; timeSec: number; dt: number },
+  info: {
+    players: MinigamePlayer[]
+    timeSec: number
+    dt: number
+    width: number
+    height: number
+  },
 ): void => {
+  const { players, timeSec, dt, width, height } = info
   const { frame } = world
 
   if (!frame) {
-    drawWarmupCanvas(ctx, info.timeSec)
+    drawWarmupCanvas(ctx, { timeSec, width, height })
 
     return
   }
 
-  const phaseElapsed = renderWorldLayers(ctx, world, info)
+  const palette = getMapPalette(frame.mapId)
+  drawMagmaBackground(ctx, palette, { timeSec, width, height })
+
+  const fitZoom = clamp(
+    Math.min((width - 28) / (BOARD_W + 44), (height - 24) / (BOARD_H + 88)),
+    0.35,
+    2.2,
+  )
+  const focusX = CANVAS_WIDTH / 2
+  const focusY = ORIGIN_Y + BOARD_H / 2 + 8
+
+  ctx.save()
+  ctx.translate(width / 2, height / 2)
+  ctx.scale(fitZoom, fitZoom)
+  ctx.translate(-focusX, -focusY)
+  const phaseElapsed = renderWorldLayers(ctx, world, {
+    players,
+    timeSec,
+    dt,
+    skipBackground: true,
+  })
+  ctx.restore()
+
   drawCountdownAndGo(ctx, {
     frame,
     phaseElapsed,
-    width: CANVAS_WIDTH,
-    height: CANVAS_HEIGHT,
+    width,
+    height,
+    compact: Math.min(width, height) < 460,
   })
-  drawPhaseOverlay(ctx, frame, info.players)
+  drawPhaseOverlay(ctx, frame, { players, width, height })
 }
 
 const renderPlayerCameraScene = (
@@ -3417,16 +3533,10 @@ const renderPlayerCameraScene = (
   let targetX = CANVAS_WIDTH / 2
   let targetY = ORIGIN_Y + BOARD_H / 2 + 12
 
-  if (shouldFollowMe) {
-    const targetVisibleTiles = clamp(
-      4.85 + ((minDim - 360) / 400) * 1.15,
-      4.75,
-      6.1,
-    )
-    const tileUnit = (TILE_W + TILE_H) / 2
+  if (shouldFollowMe && AVATAR_SIZE * fitBoardZoom < MIN_READABLE_AVATAR_PX) {
     targetZoom = clamp(
-      minDim / targetVisibleTiles / tileUnit,
-      Math.max(0.32, fitBoardZoom),
+      Math.max(fitBoardZoom, FOLLOW_TARGET_AVATAR_PX / AVATAR_SIZE),
+      fitBoardZoom,
       1.35,
     )
     const { px, py } = worldToPixel(meState.x, meState.y)
@@ -3515,12 +3625,56 @@ const useFloorIsLavaFrameState = (
 }
 
 const HostView = ({ players, timeLeft, onEvent }: MinigameHostViewProps) => {
+  const canvasWrapRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const viewportRef = useRef<{ width: number; height: number }>({
+    width: CANVAS_WIDTH,
+    height: CANVAS_HEIGHT,
+  })
   const worldRef = useRef<CanvasWorld>(createInitialWorld())
   const playersRef = useRef<MinigamePlayer[]>(players)
   const { frame, eventTimeLeft } = useFloorIsLavaFrameState(onEvent)
   const heatNumber: HeatNumber = frame?.heatNumber ?? 1
   const { muted, toggleMute, playSfx, unlockBgm } = useHostAudio(heatNumber)
+
+  useEffect(() => {
+    const container = canvasWrapRef.current
+
+    if (!container) {
+      return undefined
+    }
+
+    const applyRect = (rectWidth: number, rectHeight: number) => {
+      if (rectWidth <= 0 && rectHeight <= 0) {
+        return
+      }
+
+      viewportRef.current = {
+        width: Math.max(320, Math.round(rectWidth)),
+        height: Math.max(200, Math.round(rectHeight)),
+      }
+    }
+
+    const initialRect = container.getBoundingClientRect()
+    applyRect(initialRect.width, initialRect.height)
+
+    if (typeof ResizeObserver === "undefined") {
+      return undefined
+    }
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries.at(0)
+
+      if (entry) {
+        applyRect(entry.contentRect.width, entry.contentRect.height)
+      }
+    })
+    observer.observe(container)
+
+    return () => {
+      observer.disconnect()
+    }
+  }, [])
 
   useEffect(() => {
     playersRef.current = players
@@ -3593,12 +3747,26 @@ const HostView = ({ players, timeLeft, onEvent }: MinigameHostViewProps) => {
       const canvas = canvasRef.current
       const ctx = canvas?.getContext("2d")
 
-      if (ctx) {
+      if (canvas && ctx) {
+        const { width, height } = viewportRef.current
+        const rawDpr = window.devicePixelRatio > 0 ? window.devicePixelRatio : 1
+        const dpr = Math.min(rawDpr, 2)
+        const backingW = Math.round(width * dpr)
+        const backingH = Math.round(height * dpr)
+
+        if (canvas.width !== backingW || canvas.height !== backingH) {
+          canvas.width = backingW
+          canvas.height = backingH
+        }
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
         updateWorldPhysics(worldRef.current, dt)
         renderCanvasScene(ctx, worldRef.current, {
           players: playersRef.current,
           timeSec: now / 1000,
           dt,
+          width,
+          height,
         })
       }
 
@@ -3621,10 +3789,10 @@ const HostView = ({ players, timeLeft, onEvent }: MinigameHostViewProps) => {
 
   return (
     <div
-      className="mx-auto flex w-full max-w-5xl flex-col gap-3 rounded-2xl border border-orange-500/35 bg-slate-950/95 p-3 text-white shadow-2xl sm:p-4"
+      className="flex h-full max-h-[calc(100dvh-92px)] min-h-0 w-full flex-1 flex-col gap-2 rounded-2xl border border-orange-500/35 bg-slate-950/95 p-2.5 text-white shadow-2xl sm:p-3"
       onPointerDown={unlockBgm}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900/90 px-4 py-2.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900/90 px-3.5 py-2">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-xl font-black tracking-tight sm:text-2xl">
             {floorIsLavaManifest.name}
@@ -3675,131 +3843,14 @@ const HostView = ({ players, timeLeft, onEvent }: MinigameHostViewProps) => {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border-2 border-orange-500/40 bg-red-950 shadow-inner">
-        <canvas
-          ref={canvasRef}
-          width={CANVAS_WIDTH}
-          height={CANVAS_HEIGHT}
-          className="block aspect-[3/2] w-full"
-        />
+      <div
+        ref={canvasWrapRef}
+        className="relative min-h-[260px] w-full flex-1 overflow-hidden rounded-xl border-2 border-orange-500/40 bg-red-950 shadow-inner"
+      >
+        <canvas ref={canvasRef} className="block h-full w-full" />
       </div>
     </div>
   )
-}
-
-const normalizeVector = (dx: number, dy: number): StickVector => {
-  const len = Math.hypot(dx, dy)
-
-  if (len <= 0.001) {
-    return { dx: 0, dy: 0 }
-  }
-
-  if (len > 1) {
-    return { dx: dx / len, dy: dy / len }
-  }
-
-  return { dx, dy }
-}
-
-const shouldSendMove = (
-  last: { dx: number; dy: number; timeMs: number },
-  next: StickVector,
-  nowMs: number,
-): boolean => {
-  const isStop = next.dx === 0 && next.dy === 0
-  const wasStop = last.dx === 0 && last.dy === 0
-
-  if (isStop && wasStop) {
-    return false
-  }
-
-  if (isStop || wasStop) {
-    return true
-  }
-
-  const delta = Math.hypot(next.dx - last.dx, next.dy - last.dy)
-
-  if (delta > 0.35) {
-    return true
-  }
-
-  const lastLen = Math.hypot(last.dx, last.dy)
-  const nextLen = Math.hypot(next.dx, next.dy)
-  const dot =
-    lastLen > 0.001 && nextLen > 0.001
-      ? (last.dx * next.dx + last.dy * next.dy) / (lastLen * nextLen)
-      : 1
-
-  if (dot < 0.75) {
-    return true
-  }
-
-  return nowMs - last.timeMs >= MOVE_THROTTLE_MS
-}
-
-const isEditableTarget = (target: EventTarget | null): boolean => {
-  if (!(target instanceof HTMLElement)) {
-    return false
-  }
-
-  const tag = target.tagName
-
-  return (
-    tag === "INPUT" ||
-    tag === "TEXTAREA" ||
-    tag === "SELECT" ||
-    target.isContentEditable
-  )
-}
-
-const readDirectionFromKeys = (keys: Set<string>): StickVector => {
-  let dx = 0
-  let dy = 0
-
-  if (keys.has("arrowleft") || keys.has("a")) {
-    dx -= 1
-  }
-
-  if (keys.has("arrowright") || keys.has("d")) {
-    dx += 1
-  }
-
-  if (keys.has("arrowup") || keys.has("w")) {
-    dy -= 1
-  }
-
-  if (keys.has("arrowdown") || keys.has("s")) {
-    dy += 1
-  }
-
-  return normalizeVector(dx, dy)
-}
-
-const mapKeyboardKey = (key: string): string | null => {
-  const lower = key.toLowerCase()
-
-  if (
-    lower === "arrowup" ||
-    lower === "arrowdown" ||
-    lower === "arrowleft" ||
-    lower === "arrowright" ||
-    lower === "w" ||
-    lower === "a" ||
-    lower === "s" ||
-    lower === "d"
-  ) {
-    return lower
-  }
-
-  return null
-}
-
-const applyStickDeadzone = (rawDx: number, rawDy: number): StickVector => {
-  if (Math.hypot(rawDx, rawDy) < STICK_DEADZONE) {
-    return { dx: 0, dy: 0 }
-  }
-
-  return normalizeVector(rawDx, rawDy)
 }
 
 const PlayerArenaCanvas = ({
@@ -3994,345 +4045,6 @@ const PlayerArenaCanvas = ({
   )
 }
 
-const isInsideButton = (target: EventTarget | null): boolean =>
-  target instanceof Element && target.closest("button") !== null
-
-const useArenaDragControls = (opts: {
-  arenaRef: RefObject<HTMLDivElement | null>
-  sendAction: MinigamePlayerViewProps["sendAction"]
-  enabled: boolean
-}) => {
-  const { arenaRef, sendAction, enabled } = opts
-  const sendActionRef = useRef(sendAction)
-  const pointerIdRef = useRef<number | null>(null)
-  const dragOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
-  const keysRef = useRef<Set<string>>(new Set())
-  const hasMovedRef = useRef(false)
-  const lastSentRef = useRef<{ dx: number; dy: number; timeMs: number }>({
-    dx: 0,
-    dy: 0,
-    timeMs: -Infinity,
-  })
-  const [visual, setVisual] = useState<StickVisual>({
-    active: false,
-    dx: 0,
-    dy: 0,
-  })
-  const [hasMoved, setHasMoved] = useState(false)
-
-  useEffect(() => {
-    sendActionRef.current = sendAction
-  }, [sendAction])
-
-  const markMoved = useCallback(() => {
-    if (!hasMovedRef.current) {
-      hasMovedRef.current = true
-      setHasMoved(true)
-    }
-  }, [])
-
-  const emitVector = useCallback((next: StickVector, force = false) => {
-    const now = performance.now()
-
-    if (force || shouldSendMove(lastSentRef.current, next, now)) {
-      lastSentRef.current = { dx: next.dx, dy: next.dy, timeMs: now }
-      sendActionRef.current("move", { dx: next.dx, dy: next.dy })
-    }
-  }, [])
-
-  const applyDragPoint = useCallback(
-    (clientX: number, clientY: number) => {
-      let deltaX = clientX - dragOriginRef.current.x
-      let deltaY = clientY - dragOriginRef.current.y
-      const dist = Math.hypot(deltaX, deltaY)
-      const leash = DRAG_RADIUS * DRAG_LEASH_MULTIPLIER
-
-      if (dist > leash) {
-        const pull = leash / dist
-        dragOriginRef.current = {
-          x: clientX - deltaX * pull,
-          y: clientY - deltaY * pull,
-        }
-        deltaX *= pull
-        deltaY *= pull
-      }
-
-      const vec = applyStickDeadzone(deltaX / DRAG_RADIUS, deltaY / DRAG_RADIUS)
-
-      if (vec.dx !== 0 || vec.dy !== 0) {
-        markMoved()
-      }
-
-      setVisual({ active: true, dx: vec.dx, dy: vec.dy })
-      emitVector(vec)
-    },
-    [emitVector, markMoved],
-  )
-
-  const resetStick = useCallback(() => {
-    pointerIdRef.current = null
-    keysRef.current.clear()
-    setVisual({ active: false, dx: 0, dy: 0 })
-
-    if (lastSentRef.current.dx !== 0 || lastSentRef.current.dy !== 0) {
-      emitVector({ dx: 0, dy: 0 }, true)
-    }
-  }, [emitVector])
-
-  useEffect(() => {
-    if (!enabled) {
-      resetStick()
-    }
-  }, [enabled, resetStick])
-
-  useEffect(
-    () => () => {
-      if (lastSentRef.current.dx !== 0 || lastSentRef.current.dy !== 0) {
-        sendActionRef.current("move", { dx: 0, dy: 0 })
-        lastSentRef.current = { dx: 0, dy: 0, timeMs: performance.now() }
-      }
-    },
-    [],
-  )
-
-  useEffect(() => {
-    const arena = arenaRef.current
-
-    if (!arena || typeof window === "undefined") {
-      return undefined
-    }
-
-    const handleTouchStart = (event: TouchEvent) => {
-      if (event.touches.length > 1) {
-        event.preventDefault()
-      }
-    }
-
-    const handleTouchMove = (event: TouchEvent) => {
-      if (!enabled || isInsideButton(event.target)) {
-        return
-      }
-
-      event.preventDefault()
-    }
-
-    const handleGesture = (event: Event) => {
-      event.preventDefault()
-    }
-
-    arena.addEventListener("touchstart", handleTouchStart, { passive: false })
-    arena.addEventListener("touchmove", handleTouchMove, { passive: false })
-    arena.addEventListener("gesturestart", handleGesture, { passive: false })
-    arena.addEventListener("gesturechange", handleGesture, { passive: false })
-
-    return () => {
-      arena.removeEventListener("touchstart", handleTouchStart)
-      arena.removeEventListener("touchmove", handleTouchMove)
-      arena.removeEventListener("gesturestart", handleGesture)
-      arena.removeEventListener("gesturechange", handleGesture)
-    }
-  }, [arenaRef, enabled])
-
-  useEffect(() => {
-    if (!enabled || typeof window === "undefined") {
-      return undefined
-    }
-
-    const syncKeys = () => {
-      if (pointerIdRef.current !== null) {
-        return
-      }
-
-      const vec = readDirectionFromKeys(keysRef.current)
-
-      if (vec.dx !== 0 || vec.dy !== 0) {
-        markMoved()
-      }
-
-      setVisual({
-        active: vec.dx !== 0 || vec.dy !== 0,
-        dx: vec.dx,
-        dy: vec.dy,
-      })
-      emitVector(vec)
-    }
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (isEditableTarget(event.target)) {
-        return
-      }
-
-      const mapped = mapKeyboardKey(event.key)
-
-      if (!mapped) {
-        return
-      }
-
-      if (mapped.startsWith("arrow")) {
-        event.preventDefault()
-      }
-
-      if (event.repeat) {
-        return
-      }
-
-      if (!keysRef.current.has(mapped)) {
-        keysRef.current.add(mapped)
-        syncKeys()
-      }
-    }
-
-    const handleKeyUp = (event: KeyboardEvent) => {
-      const mapped = mapKeyboardKey(event.key)
-
-      if (!mapped) {
-        return
-      }
-
-      if (keysRef.current.delete(mapped)) {
-        syncKeys()
-      }
-    }
-
-    const handleWindowPointerMove = (event: globalThis.PointerEvent) => {
-      if (pointerIdRef.current !== event.pointerId) {
-        return
-      }
-
-      applyDragPoint(event.clientX, event.clientY)
-    }
-
-    const handleWindowPointerEnd = (event: globalThis.PointerEvent) => {
-      if (pointerIdRef.current !== event.pointerId) {
-        return
-      }
-
-      pointerIdRef.current = null
-      setVisual({ active: false, dx: 0, dy: 0 })
-      emitVector({ dx: 0, dy: 0 }, true)
-    }
-
-    window.addEventListener("keydown", handleKeyDown)
-    window.addEventListener("keyup", handleKeyUp)
-    window.addEventListener("blur", resetStick)
-    window.addEventListener("pointermove", handleWindowPointerMove)
-    window.addEventListener("pointerup", handleWindowPointerEnd)
-    window.addEventListener("pointercancel", handleWindowPointerEnd)
-
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown)
-      window.removeEventListener("keyup", handleKeyUp)
-      window.removeEventListener("blur", resetStick)
-      window.removeEventListener("pointermove", handleWindowPointerMove)
-      window.removeEventListener("pointerup", handleWindowPointerEnd)
-      window.removeEventListener("pointercancel", handleWindowPointerEnd)
-    }
-  }, [applyDragPoint, enabled, emitVector, markMoved, resetStick])
-
-  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!enabled || (event.pointerType === "mouse" && event.button !== 0)) {
-      return
-    }
-
-    event.preventDefault()
-
-    try {
-      event.currentTarget.setPointerCapture(event.pointerId)
-    } catch {
-      // Ignore pointer capture errors in synthetic test environments
-    }
-
-    pointerIdRef.current = event.pointerId
-    dragOriginRef.current = { x: event.clientX, y: event.clientY }
-    setVisual({ active: true, dx: 0, dy: 0 })
-  }
-
-  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (pointerIdRef.current !== event.pointerId) {
-      return
-    }
-
-    event.preventDefault()
-    applyDragPoint(event.clientX, event.clientY)
-  }
-
-  const handlePointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (pointerIdRef.current !== event.pointerId) {
-      return
-    }
-
-    pointerIdRef.current = null
-    setVisual({ active: false, dx: 0, dy: 0 })
-    emitVector({ dx: 0, dy: 0 }, true)
-  }
-
-  return {
-    visual,
-    hasMoved,
-    handlers: {
-      onPointerDown: handlePointerDown,
-      onPointerMove: handlePointerMove,
-      onPointerUp: handlePointerEnd,
-      onPointerCancel: handlePointerEnd,
-    },
-  }
-}
-
-const MorphingThumbstickOverlay = ({
-  visual,
-  hasMoved,
-}: {
-  visual: StickVisual
-  hasMoved: boolean
-}) => {
-  const mag = Math.hypot(visual.dx, visual.dy)
-  const isMoving = mag > STICK_DEADZONE
-  const angleDeg = isMoving
-    ? (Math.atan2(visual.dy, visual.dx) * 180) / Math.PI
-    : 0
-  const scaleX = isMoving ? 1 + mag * 0.16 : 1
-  const scaleY = isMoving ? 1 - mag * 0.08 : 1
-
-  return (
-    <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-1.5">
-      <div className="relative flex h-24 w-24 items-center justify-center">
-        <span className="absolute top-1.5 h-1.5 w-0.5 rounded-full bg-white/35" />
-        <span className="absolute bottom-1.5 h-1.5 w-0.5 rounded-full bg-white/35" />
-        <span className="absolute left-1.5 h-0.5 w-1.5 rounded-full bg-white/35" />
-        <span className="absolute right-1.5 h-0.5 w-1.5 rounded-full bg-white/35" />
-        <div
-          className={`absolute inset-0 rounded-full border-2 bg-slate-950/25 backdrop-blur-[2px] transition-transform duration-75 ${
-            isMoving
-              ? "border-r-[3px] border-cyan-200/35 border-r-cyan-300 shadow-[8px_0_16px_-4px_rgba(34,211,238,0.8)]"
-              : "border-white/30"
-          }`}
-          style={{
-            transform: `rotate(${angleDeg}deg) scaleX(${scaleX}) scaleY(${scaleY})`,
-          }}
-        />
-        <div
-          className={`h-11 w-11 rounded-full border-2 transition-colors ${
-            visual.active
-              ? "border-cyan-200 bg-cyan-400/90 shadow-[0_0_20px_rgba(34,211,238,0.75)]"
-              : "border-amber-200/70 bg-white/30 shadow-md backdrop-blur-[2px]"
-          }`}
-          style={{
-            transform: `translate(${visual.dx * THUMBSTICK_NUB_OFFSET}px, ${visual.dy * THUMBSTICK_NUB_OFFSET}px)`,
-          }}
-        />
-      </div>
-
-      <span
-        className={`rounded-full bg-slate-950/55 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-white/85 backdrop-blur-[2px] transition-opacity duration-300 ${
-          hasMoved ? "opacity-0" : "opacity-100"
-        }`}
-      >
-        Drag anywhere to move
-      </span>
-    </div>
-  )
-}
-
 const PlayerView = ({
   me,
   players,
@@ -4366,10 +4078,17 @@ const PlayerView = ({
   const canControl = phase !== "transition" && phase !== "celebrate" && myAlive
   const isSpectating =
     phase !== "transition" && phase !== "celebrate" && !myAlive
-  const { visual, hasMoved, handlers } = useArenaDragControls({
-    arenaRef,
-    sendAction,
+  const handleMove = useCallback(
+    ({ dx, dy }: { dx: number; dy: number }) => {
+      sendAction("move", { dx, dy })
+    },
+    [sendAction],
+  )
+  const { visual, hasMoved, handlers } = useVirtualThumbstick({
+    containerRef: arenaRef,
     enabled: canControl,
+    axis: "both",
+    onMove: handleMove,
   })
 
   useEffect(
@@ -4413,17 +4132,14 @@ const PlayerView = ({
       ref={arenaRef}
       role="application"
       aria-label="Floor Is Lava player arena"
-      onPointerDown={handlers.onPointerDown}
-      onPointerMove={handlers.onPointerMove}
-      onPointerUp={handlers.onPointerUp}
-      onPointerCancel={handlers.onPointerCancel}
+      {...handlers}
       style={{
         touchAction: "none",
         overscrollBehavior: "none",
         WebkitUserSelect: "none",
         WebkitTouchCallout: "none",
       }}
-      className={`relative flex min-h-[240px] w-full flex-1 touch-none flex-col overflow-hidden overscroll-none rounded-2xl border border-orange-500/35 bg-red-950 text-white shadow-2xl select-none ${
+      className={`relative flex h-full min-h-0 w-full flex-1 touch-none flex-col overflow-hidden overscroll-none bg-red-950 text-white select-none ${
         canControl ? "cursor-grab active:cursor-grabbing" : "cursor-default"
       }`}
     >
@@ -4441,7 +4157,7 @@ const PlayerView = ({
       ) : null}
 
       {canControl ? (
-        <MorphingThumbstickOverlay visual={visual} hasMoved={hasMoved} />
+        <VirtualThumbstickOverlay visual={visual} hasMoved={hasMoved} />
       ) : null}
 
       {isSpectating ? (

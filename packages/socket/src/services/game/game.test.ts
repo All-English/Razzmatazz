@@ -2666,8 +2666,8 @@ describe("critical bug fixes and live classroom controls", () => {
     server.emitted.length = 0
     game.launchMinigameNow(host.socket, "floor-is-lava")
 
-    // Advance past 3s MINIGAME_INTRO
-    await vi.advanceTimersByTimeAsync(3_000)
+    // Advance past Floor Is Lava's Round 1 projector tutorial
+    game.continueAfterMinigame(host.socket)
 
     const activeIdx = server.emitted.findIndex(
       (e) =>
@@ -2853,7 +2853,7 @@ describe("Wave 2 security, rate limits, engine guards, and local acks", () => {
     await startPromise
 
     game.launchMinigameNow(host.socket, "floor-is-lava")
-    await vi.advanceTimersByTimeAsync(3_000)
+    game.continueAfterMinigame(host.socket)
 
     attacker.trigger(EVENTS.MINIGAME.PLAYER_ACTION, {
       gameId: game.gameId,
@@ -3560,7 +3560,7 @@ describe("Versus Team Mode", () => {
     await startPromise
 
     game.launchMinigameNow(host.socket, "floor-is-lava")
-    await vi.advanceTimersByTimeAsync(3_000)
+    game.continueAfterMinigame(host.socket)
 
     const mgActive = server.emitted
       .filter(

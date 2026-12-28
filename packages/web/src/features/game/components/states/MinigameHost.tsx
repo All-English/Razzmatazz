@@ -76,7 +76,7 @@ const MinigameHost = ({ data }: Props) => {
   const { HostView } = plugin
 
   return (
-    <section className="mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center px-4 py-4">
+    <section className="mx-auto flex min-h-0 w-full max-w-[1680px] flex-1 flex-col items-center justify-center px-3 pt-0 pb-3 sm:px-5">
       <MinigameErrorBoundary
         minigameName={plugin.manifest.name}
         onSkip={handleSkip}

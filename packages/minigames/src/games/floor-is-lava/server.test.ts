@@ -353,6 +353,20 @@ describe("Floor Is Lava server plugin", () => {
           defaultValue: "normal",
         },
       ],
+      tutorial: [
+        {
+          text: "Drag anywhere on your screen to run across the stone tiles.",
+          image: "/images/floor-is-lava/tutorial-1.webp",
+        },
+        {
+          text: "Move off shaking orange tiles before they melt into glowing lava!",
+          image: "/images/floor-is-lava/tutorial-2.webp",
+        },
+        {
+          text: "Grab Ruby (+1) and Gold (+2) gems, and survive all 3 rounds!",
+          image: "/images/floor-is-lava/tutorial-3.webp",
+        },
+      ],
       devOnly: false,
     })
   })
@@ -1368,8 +1382,8 @@ describe("Floor Is Lava server plugin", () => {
     const otherTile = findSafeTile([...barriers, rubyTile], warningTiles)
     const otherPos = tileCenter(otherTile)
 
-    harness.ctx.sessionState.avatars.c1.x = rubyPos.x + 0.46
-    harness.ctx.sessionState.avatars.c1.y = rubyPos.y
+    harness.ctx.sessionState.avatars.c1.x = otherPos.x
+    harness.ctx.sessionState.avatars.c1.y = otherPos.y
     harness.ctx.sessionState.gems = [
       {
         id: 1,
@@ -1732,5 +1746,201 @@ describe("Floor Is Lava server plugin", () => {
     expect(runEscapeTest("normal", 0.9)).toBe(1)
     expect(runEscapeTest("hard", 0.9)).toBe(0)
     expect(runEscapeTest("hard", 0.75)).toBe(1)
+  })
+
+  it("completes a fast headless 3-bot simulation (random, greedy, careful) with no NaN or dead ends", () => {
+    const botPlayers = [
+      makePlayer("p-rand", "bot-random", "RandomBot"),
+      makePlayer("p-greed", "bot-greedy", "GreedyBot"),
+      makePlayer("p-care", "bot-careful", "CarefulBot"),
+    ]
+    const harness = createHarness(botPlayers)
+    let seed = 42
+
+    const nextRand = (): number => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296
+
+      return seed / 4294967296
+    }
+
+    const vectorToward = (
+      from: { x: number; y: number },
+      to: { x: number; y: number },
+    ): { dx: number; dy: number } => {
+      const diffX = to.x - from.x
+      const diffY = to.y - from.y
+      const dist = Math.hypot(diffX, diffY)
+
+      if (dist < 0.05) {
+        return { dx: 0, dy: 0 }
+      }
+
+      return { dx: diffX / dist, dy: diffY / dist }
+    }
+
+    const pickNearestSafe = (
+      state: FloorIsLavaSession,
+      pos: { x: number; y: number },
+    ): { x: number; y: number } => {
+      const hazards = new Set<number>([
+        ...state.barriers,
+        ...state.warningTiles,
+        ...state.lavaTiles,
+      ])
+      let best = pos
+      let bestDist = Number.POSITIVE_INFINITY
+
+      for (let tile = 0; tile < TILE_COUNT; tile += 1) {
+        if (hazards.has(tile)) {
+          continue
+        }
+
+        const center = tileCenter(tile)
+        const dist = Math.hypot(center.x - pos.x, center.y - pos.y)
+
+        if (dist < bestDist) {
+          bestDist = dist
+          best = center
+        }
+      }
+
+      return best
+    }
+
+    floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+
+    let firedTimerHeat = 0
+    let flushedTimeoutCount = 0
+    let ticks = 0
+    const maxTicks = 4000
+
+    while (harness.getEndedResult() === null && ticks < maxTicks) {
+      ticks += 1
+      const state = harness.ctx.sessionState
+
+      if (state.phase === "transition" || state.phase === "celebrate") {
+        while (flushedTimeoutCount < harness.timeouts.length) {
+          const entry = harness.timeouts[flushedTimeoutCount]
+          flushedTimeoutCount += 1
+
+          if (!entry.cancelled) {
+            entry.fn()
+
+            break
+          }
+        }
+
+        continue
+      }
+
+      if (
+        state.heatElapsedSec >= HEAT_DURATION_SEC &&
+        firedTimerHeat < state.heatNumber &&
+        !state.heatEnding
+      ) {
+        firedTimerHeat = state.heatNumber
+        harness.fireHeatTimer()
+
+        continue
+      }
+
+      const randAv = state.avatars["bot-random"]
+
+      if (randAv.alive) {
+        const roll = nextRand()
+        let payload = { dx: nextRand() * 2 - 1, dy: nextRand() * 2 - 1 }
+
+        if (roll < 0.05) {
+          payload = { dx: Number.NaN, dy: 0 }
+        } else if (roll < 0.1) {
+          payload = { dx: 99, dy: -99 }
+        }
+
+        floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, botPlayers[0], {
+          type: "move",
+          payload,
+        })
+      } else {
+        floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, botPlayers[0], {
+          type: "cheer",
+          payload: { label: "GO!" },
+        })
+      }
+
+      const greedAv = state.avatars["bot-greedy"]
+
+      if (greedAv.alive) {
+        const gold = state.gems.find((gem) => gem.kind === "gold")
+        const targetGem = gold ?? state.gems.at(0)
+        const target =
+          targetGem !== undefined
+            ? { x: targetGem.x, y: targetGem.y }
+            : pickNearestSafe(state, greedAv)
+        const vec = vectorToward(greedAv, target)
+
+        floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, botPlayers[1], {
+          type: "move",
+          payload: vec,
+        })
+      }
+
+      const careAv = state.avatars["bot-careful"]
+
+      if (careAv.alive) {
+        const ruby = state.gems.find(
+          (gem) =>
+            gem.kind === "ruby" && !state.warningTiles.includes(gem.tile),
+        )
+        const safeTarget =
+          state.phase === "warning" || state.phase === "drop" || !ruby
+            ? pickNearestSafe(state, careAv)
+            : { x: ruby.x, y: ruby.y }
+        const vec = vectorToward(careAv, safeTarget)
+
+        floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, botPlayers[2], {
+          type: "move",
+          payload: vec,
+        })
+      }
+
+      harness.tick(1 / SERVER_HZ)
+
+      if (state.heatEnding && flushedTimeoutCount < harness.timeouts.length) {
+        const entry = harness.timeouts[flushedTimeoutCount]
+        flushedTimeoutCount += 1
+
+        if (!entry.cancelled) {
+          entry.fn()
+        }
+      }
+
+      const barrierSet = new Set(state.barriers)
+
+      for (const player of botPlayers) {
+        const avatar = state.avatars[player.clientId]
+
+        expect(Number.isFinite(avatar.x)).toBe(true)
+        expect(Number.isFinite(avatar.y)).toBe(true)
+        expect(Number.isFinite(avatar.distanceRun)).toBe(true)
+        expect(Number.isFinite(avatar.totalSurvivalSec)).toBe(true)
+        expect(avatar.x).toBeGreaterThanOrEqual(PLAYER_RADIUS - 1e-6)
+        expect(avatar.x).toBeLessThanOrEqual(GRID_COLS - PLAYER_RADIUS + 1e-6)
+        expect(avatar.y).toBeGreaterThanOrEqual(PLAYER_RADIUS - 1e-6)
+        expect(avatar.y).toBeLessThanOrEqual(GRID_ROWS - PLAYER_RADIUS + 1e-6)
+
+        if (avatar.alive) {
+          const tile = Math.floor(avatar.y) * GRID_COLS + Math.floor(avatar.x)
+
+          expect(barrierSet.has(tile)).toBe(false)
+        }
+      }
+    }
+
+    const result = harness.getEndedResult()
+
+    expect(ticks).toBeLessThan(maxTicks)
+    expect(result).not.toBeNull()
+    expect(result?.leaderboard).toHaveLength(3)
+    expect(result?.awards.length).toBeGreaterThan(0)
   })
 })
