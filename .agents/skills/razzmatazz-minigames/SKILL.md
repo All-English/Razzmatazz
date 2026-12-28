@@ -63,7 +63,12 @@ Before writing any code:
   than emojis or raw image paths (native `<select>` options render it as text).
 - **Projector + Student Device split:**
   - `HostView`: designed for a classroom projector (high contrast, large HUD,
-    readable from the back of the room).
+    readable from the back of the room). `MinigameHost` provides
+    `min-h-0 w-full max-w-[1680px] flex-1` (`px-3 pt-0 pb-3 sm:px-5`), so
+    arena/canvas `HostView`s should expand to fill
+    `flex h-full min-h-0 w-full flex-1 flex-col` without cramped
+    `max-w-5xl` / `max-w-6xl` wrapper caps or vertical scrolling (keep inner
+    max-widths only on pure text/card panels if stretching hurts readability).
   - `PlayerView`: designed primarily for **tablets in landscape orientation**
     (4:3 / wide touch layout, minimal text, scroll-safe / `touch-action`
     friendly, while remaining responsive on phones). Enforce the rules from
@@ -96,10 +101,14 @@ Before writing any code:
       too small to read.
     - **Projector mini-tutorial & touch-first variety:** define
       `manifest.tutorial` with as many slides as needed (typically 2–4, max
-      4), each with a one-sentence `text` explanation and a 16:9 screenshot or
-      illustration under `packages/web/public/images/<game-id>/` (shown
+      4), each with a one-sentence `text` explanation and a **real 16:9
+      in-game screenshot** captured from `/manager/sandbox` (`960×540`
+      compressed `.webp` or `.jpg`, target ≤ 150 KB each, optionally with
+      clean callout arrows/rings) under `packages/web/public/images/<game-id>/`
+      — never use AI-generated illustrations for gameplay mechanics (only an
+      optional Slide 1 pure theme/story opener may use generated art). Shown
       automatically on the projector before Round 1 with Previous / Next /
-      Start Game / Skip tutorial). Consider swipe, flick, drag-target, or
+      Start Game / Skip tutorial. Consider swipe, flick, drag-target, or
       whole-screen one-tap before defaulting to a joystick.
     - **Classroom forgiveness & sharp Retina Canvas:** add ~100–150 ms input
       buffering, brief coyote time, and generous player-favoring hitboxes for
