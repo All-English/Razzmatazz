@@ -9,12 +9,16 @@ import MinigameSettingsPanel from "@razzia/web/features/game/components/Minigame
 import { resolveJoinOrigin } from "@razzia/web/lib/join-url"
 import clsx from "clsx"
 import {
+  ArrowLeft,
   CheckCircle2,
+  Columns2,
   FastForward,
+  PanelLeftOpen,
   Play,
   Plus,
   QrCode,
   RotateCcw,
+  Rows2,
   SlidersHorizontal,
   Square,
   Trophy,
@@ -26,11 +30,22 @@ import { QRCodeSVG } from "qrcode.react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+export type SandboxLayout = "stacked" | "side-by-side"
+
+export type SandboxFocusedPane = "none" | "host" | "player"
+
 interface SandboxToolbarProps {
   manifest: MinigameManifest | null
   state: SandboxState | null
   mode: "versus" | "practice"
   gameSettings: MinigameSettingsValues
+  sidebarCollapsed: boolean
+  onToggleSidebar: () => void
+  onBack: () => void
+  layout: SandboxLayout
+  onLayoutChange: (_next: SandboxLayout) => void
+  focusedPane: SandboxFocusedPane
+  onClearFocus: () => void
   onSettingChange: (_settingId: string, _value: MinigameSettingValue) => void
   onModeChange: (_nextMode: "versus" | "practice") => void
   onStartRound: () => void
@@ -47,6 +62,13 @@ export const SandboxToolbar = ({
   state,
   mode,
   gameSettings,
+  sidebarCollapsed,
+  onToggleSidebar,
+  onBack,
+  layout,
+  onLayoutChange,
+  focusedPane,
+  onClearFocus,
   onSettingChange,
   onModeChange,
   onStartRound,
@@ -121,9 +143,36 @@ export const SandboxToolbar = ({
       : t("manager:sandbox.startRound", "Start Round")
 
   return (
-    <header className="relative z-20 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-zinc-900/90 px-4 py-3 backdrop-blur-md">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center rounded-xl border border-white/10 bg-black/40 p-1">
+    <header className="relative z-20 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-zinc-900/90 px-3 py-2 backdrop-blur-md">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {sidebarCollapsed && (
+          <div className="hidden items-center gap-1.5 lg:flex">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-zinc-200 transition-colors hover:bg-white/10 hover:text-white"
+              title={t("manager:sandbox.backToManager", "Back")}
+              aria-label={t("manager:sandbox.backToManager", "Back")}
+            >
+              <ArrowLeft className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleSidebar}
+              className="inline-flex max-w-44 items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-white/10"
+              title={t("manager:sandbox.expandSidebar", "Show games")}
+            >
+              <PanelLeftOpen className="text-primary size-3.5 shrink-0" />
+              <span className="truncate">
+                {manifest?.name ??
+                  t("manager:sandbox.expandSidebar", "Show games")}
+              </span>
+            </button>
+            <div className="mx-0.5 h-5 w-px bg-white/10" />
+          </div>
+        )}
+
+        <div className="flex items-center rounded-xl border border-white/10 bg-black/40 p-0.5">
           <button
             type="button"
             disabled={!supportsVersus}
@@ -310,6 +359,48 @@ export const SandboxToolbar = ({
       </div>
 
       <div className="flex items-center gap-2">
+        <div
+          className="hidden items-center rounded-xl border border-white/10 bg-black/40 p-0.5 lg:inline-flex"
+          role="group"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onLayoutChange("stacked")
+              onClearFocus()
+            }}
+            aria-pressed={focusedPane === "none" && layout === "stacked"}
+            title={t("manager:sandbox.layoutStacked", "Stacked")}
+            aria-label={t("manager:sandbox.layoutStacked", "Stacked")}
+            className={clsx(
+              "inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors",
+              focusedPane === "none" && layout === "stacked"
+                ? "bg-white/15 text-white"
+                : "text-zinc-400 hover:text-white",
+            )}
+          >
+            <Rows2 className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onLayoutChange("side-by-side")
+              onClearFocus()
+            }}
+            aria-pressed={focusedPane === "none" && layout === "side-by-side"}
+            title={t("manager:sandbox.layoutSideBySide", "Side-by-side")}
+            aria-label={t("manager:sandbox.layoutSideBySide", "Side-by-side")}
+            className={clsx(
+              "inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors",
+              focusedPane === "none" && layout === "side-by-side"
+                ? "bg-white/15 text-white"
+                : "text-zinc-400 hover:text-white",
+            )}
+          >
+            <Columns2 className="size-3.5" />
+          </button>
+        </div>
+
         {state && (
           <div className="hidden items-center gap-2 rounded-xl border border-white/10 bg-black/30 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-300 sm:flex">
             <span className="text-zinc-500 uppercase">

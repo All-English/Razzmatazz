@@ -4696,7 +4696,7 @@ const HostView = ({
 
   return (
     <div
-      className="flex h-full max-h-[calc(100dvh-76px)] min-h-0 w-full flex-1 flex-col gap-1.5 rounded-2xl border border-orange-500/35 bg-slate-950/95 p-2 text-white shadow-2xl"
+      className="flex h-full max-h-full min-h-0 w-full flex-1 flex-col gap-1.5 rounded-2xl border border-orange-500/35 bg-slate-950/95 p-2 text-white shadow-2xl"
       onPointerDown={unlockBgm}
     >
       <div className="@container flex shrink-0 flex-nowrap items-center justify-between gap-2 overflow-hidden rounded-xl border border-white/10 bg-slate-900/90 px-3 py-1.5">

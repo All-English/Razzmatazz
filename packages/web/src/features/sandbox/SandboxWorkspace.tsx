@@ -18,18 +18,101 @@ import {
 } from "@razzia/web/features/game/contexts/socket-context"
 import { useManagerApi } from "@razzia/web/features/manager/contexts/manager-api-context"
 import { useNavigate } from "@tanstack/react-router"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import clsx from "clsx"
+import {
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 import { SandboxHostPreview } from "./SandboxHostPreview"
 import { SandboxInspector } from "./SandboxInspector"
 import { SandboxPlayerPreview } from "./SandboxPlayerPreview"
 import { SandboxSidebar } from "./SandboxSidebar"
-import { SandboxToolbar } from "./SandboxToolbar"
+import {
+  type SandboxFocusedPane,
+  type SandboxLayout,
+  SandboxToolbar,
+} from "./SandboxToolbar"
 import { useMinigameEventBus } from "./useMinigameEventBus"
 
 const DEFAULT_BOT_COUNT = 2
 const INITIAL_SYNC_FALLBACK_MS = 250
+const DEFAULT_SPLIT_RATIO = 0.54
+const MIN_SPLIT_RATIO = 0.25
+const MAX_SPLIT_RATIO = 0.75
+
+const STORAGE_KEYS = {
+  sidebarOpen: "razzia:sandbox:sidebarOpen",
+  layout: "razzia:sandbox:layout",
+  splitRatio: "razzia:sandbox:splitRatio",
+} as const
+
+export const clampSplitRatio = (value: number): number =>
+  Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, value))
+
+const readStorage = (key: string): string | null => {
+  if (typeof window === "undefined") {
+    return null
+  }
+
+  try {
+    return window.localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+const writeStorage = (key: string, value: string): void => {
+  if (typeof window === "undefined") {
+    return
+  }
+
+  try {
+    window.localStorage.setItem(key, value)
+  } catch {
+    // Ignore quota or private browsing storage failures.
+  }
+}
+
+const readInitialLayout = (): SandboxLayout => {
+  const stored = readStorage(STORAGE_KEYS.layout)
+
+  if (stored === "stacked" || stored === "side-by-side") {
+    return stored
+  }
+
+  if (typeof window !== "undefined" && window.innerHeight > 0) {
+    return window.innerWidth / window.innerHeight < 1.75
+      ? "stacked"
+      : "side-by-side"
+  }
+
+  return "stacked"
+}
+
+const readInitialSplitRatio = (): number => {
+  const raw = readStorage(STORAGE_KEYS.splitRatio)
+  const parsed = raw ? Number.parseFloat(raw) : Number.NaN
+
+  return Number.isFinite(parsed) ? clampSplitRatio(parsed) : DEFAULT_SPLIT_RATIO
+}
+
+const readInitialSidebarOpen = (): boolean => {
+  const stored = readStorage(STORAGE_KEYS.sidebarOpen)
+
+  if (stored === "false") {
+    return false
+  }
+
+  return true
+}
 
 const getDefaultMode = (manifest: MinigameManifest): "versus" | "practice" => {
   if (manifest.supportsVersus) {
@@ -65,7 +148,16 @@ export const SandboxWorkspace = () => {
   )
   const [selectedBotId, setSelectedBotId] = useState<string>("")
   const [sandboxState, setSandboxState] = useState<SandboxState | null>(null)
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(
+    readInitialSidebarOpen,
+  )
+  const [layout, setLayout] = useState<SandboxLayout>(readInitialLayout)
+  const [splitRatio, setSplitRatio] = useState<number>(readInitialSplitRatio)
+  const [focusedPane, setFocusedPane] = useState<SandboxFocusedPane>("none")
+  const [isDraggingSplit, setIsDraggingSplit] = useState(false)
 
+  const mainRef = useRef<HTMLElement>(null)
+  const isResizingRef = useRef(false)
   const sandboxIdRef = useRef<string | null>(null)
   const selectedIdRef = useRef<string>(selectedId)
   const modeRef = useRef<"versus" | "practice">(mode)
@@ -480,11 +572,139 @@ export const SandboxWorkspace = () => {
     void navigate({ to: "/manager/config" })
   }, [navigate])
 
+  const handleToggleSidebar = useCallback(() => {
+    setSidebarOpen((prev) => {
+      const next = !prev
+
+      writeStorage(STORAGE_KEYS.sidebarOpen, String(next))
+
+      return next
+    })
+  }, [])
+
+  const handleLayoutChange = useCallback((next: SandboxLayout) => {
+    setLayout(next)
+    writeStorage(STORAGE_KEYS.layout, next)
+  }, [])
+
+  const handleClearFocus = useCallback(() => {
+    setFocusedPane("none")
+  }, [])
+
+  const handleToggleHostFocus = useCallback(() => {
+    setFocusedPane((prev) => (prev === "host" ? "none" : "host"))
+  }, [])
+
+  const handleTogglePlayerFocus = useCallback(() => {
+    setFocusedPane((prev) => (prev === "player" ? "none" : "player"))
+  }, [])
+
+  const updateSplitRatio = useCallback((nextRatio: number) => {
+    const clamped = clampSplitRatio(nextRatio)
+
+    setSplitRatio(clamped)
+    writeStorage(STORAGE_KEYS.splitRatio, clamped.toFixed(4))
+  }, [])
+
+  const handleDividerPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0 && event.pointerType === "mouse") {
+        return
+      }
+
+      event.preventDefault()
+      isResizingRef.current = true
+      setIsDraggingSplit(true)
+
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId)
+      } catch {
+        // Ignore pointer capture errors in synthetic test environments.
+      }
+    },
+    [],
+  )
+
+  const handleDividerPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (!isResizingRef.current) {
+        return
+      }
+
+      const main = mainRef.current
+
+      if (!main) {
+        return
+      }
+
+      const rect = main.getBoundingClientRect()
+
+      if (layout === "stacked") {
+        if (rect.height <= 0) {
+          return
+        }
+
+        updateSplitRatio((event.clientY - rect.top) / rect.height)
+      } else {
+        if (rect.width <= 0) {
+          return
+        }
+
+        updateSplitRatio((event.clientX - rect.left) / rect.width)
+      }
+    },
+    [layout, updateSplitRatio],
+  )
+
+  const handleDividerPointerEnd = useCallback(() => {
+    if (!isResizingRef.current) {
+      return
+    }
+
+    isResizingRef.current = false
+    setIsDraggingSplit(false)
+  }, [])
+
+  const handleDividerKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      const decreaseKey = layout === "stacked" ? "ArrowUp" : "ArrowLeft"
+      const increaseKey = layout === "stacked" ? "ArrowDown" : "ArrowRight"
+
+      if (event.key === decreaseKey) {
+        event.preventDefault()
+        updateSplitRatio(splitRatio - 0.03)
+      } else if (event.key === increaseKey) {
+        event.preventDefault()
+        updateSplitRatio(splitRatio + 0.03)
+      } else if (event.key === "Home") {
+        event.preventDefault()
+        updateSplitRatio(DEFAULT_SPLIT_RATIO)
+      }
+    },
+    [layout, splitRatio, updateSplitRatio],
+  )
+
+  const mainGridStyle: CSSProperties | undefined = (() => {
+    if (focusedPane !== "none") {
+      return undefined
+    }
+
+    return layout === "stacked"
+      ? {
+          gridTemplateRows: `minmax(0, ${splitRatio}fr) 10px minmax(0, ${1 - splitRatio}fr)`,
+        }
+      : {
+          gridTemplateColumns: `minmax(0, ${splitRatio}fr) 10px minmax(0, ${1 - splitRatio}fr)`,
+        }
+  })()
+
   return (
     <div className="font-display flex h-svh w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100 lg:flex-row">
       <SandboxSidebar
         manifests={manifests}
         selectedId={selectedId}
+        collapsed={!sidebarOpen}
+        onToggleCollapse={handleToggleSidebar}
         onSelect={handleSelectGame}
         onBack={handleBack}
       />
@@ -495,6 +715,13 @@ export const SandboxWorkspace = () => {
           state={sandboxState}
           mode={mode}
           gameSettings={gameSettings}
+          sidebarCollapsed={!sidebarOpen}
+          onToggleSidebar={handleToggleSidebar}
+          onBack={handleBack}
+          layout={layout}
+          onLayoutChange={handleLayoutChange}
+          focusedPane={focusedPane}
+          onClearFocus={handleClearFocus}
           onSettingChange={handleSettingChange}
           onModeChange={handleModeChange}
           onStartRound={handleStartRound}
@@ -506,18 +733,71 @@ export const SandboxWorkspace = () => {
           onHostAction={handleHostAction}
         />
 
-        <main className="grid min-h-0 flex-1 gap-4 overflow-y-auto bg-[radial-gradient(circle_at_top,_rgba(255,153,0,0.08),_transparent_50%)] p-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:overflow-hidden">
+        <main
+          ref={mainRef}
+          style={mainGridStyle}
+          className={clsx(
+            "grid min-h-0 flex-1 gap-2 overflow-y-auto bg-[radial-gradient(circle_at_top,_rgba(255,153,0,0.08),_transparent_50%)] p-2 lg:gap-0 lg:overflow-hidden",
+            focusedPane !== "none" && "grid-cols-1 grid-rows-1",
+            focusedPane === "none" &&
+              layout === "stacked" &&
+              "max-lg:grid-cols-1 lg:grid-cols-1",
+            focusedPane === "none" &&
+              layout === "side-by-side" &&
+              "lg:grid-rows-1",
+            isDraggingSplit && "select-none",
+          )}
+        >
           <SandboxHostPreview
             manifest={selectedManifest}
             plugin={selectedPlugin}
             state={sandboxState}
             mode={mode}
+            focused={focusedPane === "host"}
+            onToggleFocus={handleToggleHostFocus}
             onEvent={onEvent}
             onHostAction={handleHostAction}
             onStartRound={handleStartRound}
             onPreviewAwards={handlePreviewAwards}
             onAwardsComplete={handleAwardsComplete}
+            className={focusedPane === "player" ? "hidden" : undefined}
           />
+
+          <div
+            role="separator"
+            tabIndex={0}
+            aria-orientation={layout === "stacked" ? "horizontal" : "vertical"}
+            aria-valuenow={Math.round(splitRatio * 100)}
+            aria-valuemin={Math.round(MIN_SPLIT_RATIO * 100)}
+            aria-valuemax={Math.round(MAX_SPLIT_RATIO * 100)}
+            aria-label={t(
+              "manager:sandbox.resizePanes",
+              "Drag to resize preview panels",
+            )}
+            title={t(
+              "manager:sandbox.resizePanes",
+              "Drag to resize preview panels",
+            )}
+            onPointerDown={handleDividerPointerDown}
+            onPointerMove={handleDividerPointerMove}
+            onPointerUp={handleDividerPointerEnd}
+            onPointerCancel={handleDividerPointerEnd}
+            onDoubleClick={() => updateSplitRatio(DEFAULT_SPLIT_RATIO)}
+            onKeyDown={handleDividerKeyDown}
+            className={clsx(
+              "group hidden touch-none items-center justify-center focus:outline-none",
+              focusedPane === "none" && "lg:flex",
+              layout === "stacked" ? "cursor-row-resize" : "cursor-col-resize",
+            )}
+          >
+            <div
+              className={clsx(
+                "rounded-full bg-white/15 transition-colors group-hover:bg-amber-400/70 group-focus-visible:bg-amber-400",
+                layout === "stacked" ? "h-1 w-14" : "h-14 w-1",
+                isDraggingSplit && "bg-amber-400",
+              )}
+            />
+          </div>
 
           <SandboxPlayerPreview
             manifest={selectedManifest}
@@ -525,12 +805,15 @@ export const SandboxWorkspace = () => {
             state={sandboxState}
             mode={mode}
             selectedBotId={selectedBot?.id ?? ""}
+            focused={focusedPane === "player"}
+            onToggleFocus={handleTogglePlayerFocus}
             onSelectBot={setSelectedBotId}
             onPlayerEvent={onPlayerEvent}
             onBotAction={handleBotAction}
             onAddBot={handleAddBot}
             onRemoveBot={handleRemoveBot}
             onSimulatePractice={handleSimulatePractice}
+            className={focusedPane === "host" ? "hidden" : undefined}
           />
         </main>
 

@@ -11,6 +11,12 @@ import {
   isHighFrequencyEvent,
   type SnapshotItem,
 } from "./SandboxInspector"
+import { clampSplitRatio } from "./SandboxWorkspace"
+import {
+  computeFittedViewport,
+  PROJECTOR_VIEWPORT,
+  TABLET_DENSITY_PRESETS,
+} from "./ScaledViewportFrame"
 import { createMinigameEventBus } from "./useMinigameEventBus"
 
 const CORE_MINIGAME_IDS = ["_template", "floor-is-lava", "class-aquarium"]
@@ -215,5 +221,94 @@ describe("SandboxInspector helpers", () => {
     expect(findSnapshotOverlap([e1, e2, e3], [e2, e3, e4])).toBe(2)
     expect(findSnapshotOverlap([e1, e2], [e1, e2])).toBe(2)
     expect(findSnapshotOverlap([e1], [e4])).toBe(0)
+  })
+})
+
+describe("ScaledViewportFrame and split layout helpers", () => {
+  it("guards against zero or negative container and viewport dimensions", () => {
+    expect(
+      computeFittedViewport({
+        availableWidth: 0,
+        availableHeight: 500,
+        logicalWidth: 1920,
+        logicalHeight: 1080,
+      }),
+    ).toEqual({
+      scale: 0,
+      renderedWidth: 0,
+      renderedHeight: 0,
+    })
+    expect(
+      computeFittedViewport({
+        availableWidth: 800,
+        availableHeight: -10,
+        logicalWidth: 1920,
+        logicalHeight: 1080,
+      }),
+    ).toEqual({
+      scale: 0,
+      renderedWidth: 0,
+      renderedHeight: 0,
+    })
+    expect(
+      computeFittedViewport({
+        availableWidth: 800,
+        availableHeight: 600,
+        logicalWidth: 0,
+        logicalHeight: 1080,
+      }),
+    ).toEqual({
+      scale: 0,
+      renderedWidth: 0,
+      renderedHeight: 0,
+    })
+  })
+
+  it("fits 16:9 projector viewports cleanly in both width-bound and height-bound spaces", () => {
+    const widthBound = computeFittedViewport({
+      availableWidth: 960,
+      availableHeight: 800,
+      logicalWidth: PROJECTOR_VIEWPORT.width,
+      logicalHeight: PROJECTOR_VIEWPORT.height,
+    })
+
+    expect(widthBound.scale).toBeCloseTo(0.5, 5)
+    expect(widthBound.renderedWidth).toBe(960)
+    expect(widthBound.renderedHeight).toBe(540)
+
+    const heightBound = computeFittedViewport({
+      availableWidth: 1200,
+      availableHeight: 540,
+      logicalWidth: PROJECTOR_VIEWPORT.width,
+      logicalHeight: PROJECTOR_VIEWPORT.height,
+    })
+
+    expect(heightBound.scale).toBeCloseTo(0.5, 5)
+    expect(heightBound.renderedWidth).toBe(960)
+    expect(heightBound.renderedHeight).toBe(540)
+
+    const upscaled = computeFittedViewport({
+      availableWidth: 2880,
+      availableHeight: 1620,
+      logicalWidth: PROJECTOR_VIEWPORT.width,
+      logicalHeight: PROJECTOR_VIEWPORT.height,
+    })
+
+    expect(upscaled.scale).toBeCloseTo(1.5, 5)
+    expect(upscaled.renderedWidth).toBe(2880)
+    expect(upscaled.renderedHeight).toBe(1620)
+  })
+
+  it("keeps every 1920x1200 tablet density preset at an exact 16:10 aspect ratio", () => {
+    for (const preset of Object.values(TABLET_DENSITY_PRESETS)) {
+      expect(preset.logicalWidth / preset.logicalHeight).toBeCloseTo(16 / 10, 6)
+      expect(preset.physicalLabel).toBe("1920×1200")
+    }
+  })
+
+  it("clamps split ratios within safe interactive bounds", () => {
+    expect(clampSplitRatio(0.05)).toBe(0.25)
+    expect(clampSplitRatio(0.95)).toBe(0.75)
+    expect(clampSplitRatio(0.54)).toBe(0.54)
   })
 })

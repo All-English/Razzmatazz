@@ -1,12 +1,14 @@
 import type { MinigameManifest } from "@razzia/common/types/game"
 import AwardBadgeIcon from "@razzia/web/components/AwardBadgeIcon"
 import clsx from "clsx"
-import { ArrowLeft, FlaskConical } from "lucide-react"
+import { ArrowLeft, FlaskConical, PanelLeftClose } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 interface SandboxSidebarProps {
   manifests: MinigameManifest[]
   selectedId: string
+  collapsed?: boolean
+  onToggleCollapse?: () => void
   onSelect: (_manifest: MinigameManifest) => void
   onBack: () => void
 }
@@ -14,38 +16,58 @@ interface SandboxSidebarProps {
 export const SandboxSidebar = ({
   manifests,
   selectedId,
+  collapsed = false,
+  onToggleCollapse,
   onSelect,
   onBack,
 }: SandboxSidebarProps) => {
   const { t } = useTranslation(["manager"])
 
   return (
-    <aside className="flex w-full shrink-0 flex-col border-b border-white/10 bg-zinc-950/90 lg:w-72 lg:border-r lg:border-b-0">
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3.5">
-        <div className="flex items-center gap-2.5">
-          <div className="bg-primary/20 text-primary border-primary/30 flex size-9 items-center justify-center rounded-xl border">
-            <FlaskConical className="size-5" />
+    <aside
+      className={clsx(
+        "flex w-full shrink-0 flex-col border-b border-white/10 bg-zinc-950/90 lg:w-68 lg:border-r lg:border-b-0",
+        collapsed && "lg:hidden",
+      )}
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="bg-primary/20 text-primary border-primary/30 flex size-8 shrink-0 items-center justify-center rounded-xl border">
+            <FlaskConical className="size-4" />
           </div>
           <div className="min-w-0">
             <h1 className="truncate text-sm font-bold text-white">
               {t("manager:sandbox.title", "Mini-Game Sandbox")}
             </h1>
-            <p className="truncate text-[11px] text-zinc-400">
+            <p className="truncate text-[10px] text-zinc-400">
               {t("manager:sandbox.subtitle", "Isolated live preview")}
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs font-semibold text-zinc-200 transition-colors hover:bg-white/10 hover:text-white"
-          title={t("manager:sandbox.backToManager", "Back")}
-        >
-          <ArrowLeft className="size-3.5" />
-          <span className="hidden sm:inline lg:hidden xl:inline">
-            {t("manager:sandbox.backToManager", "Back")}
-          </span>
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-xs font-semibold text-zinc-200 transition-colors hover:bg-white/10 hover:text-white"
+            title={t("manager:sandbox.backToManager", "Back")}
+          >
+            <ArrowLeft className="size-3.5" />
+            <span className="hidden sm:inline lg:hidden xl:inline">
+              {t("manager:sandbox.backToManager", "Back")}
+            </span>
+          </button>
+          {onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              className="hidden shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 p-1.5 text-zinc-300 transition-colors hover:bg-white/10 hover:text-white lg:inline-flex"
+              title={t("manager:sandbox.collapseSidebar", "Hide games")}
+              aria-label={t("manager:sandbox.collapseSidebar", "Hide games")}
+            >
+              <PanelLeftClose className="size-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-col gap-2 overflow-x-auto p-3 lg:flex-1 lg:overflow-x-hidden lg:overflow-y-auto">

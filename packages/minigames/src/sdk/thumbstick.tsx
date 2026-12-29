@@ -20,6 +20,7 @@ export interface ThumbstickVisual {
   dy: number
   originX?: number | null
   originY?: number | null
+  sizePx?: number
 }
 
 export interface DpadArmHighlights {
@@ -42,6 +43,14 @@ export interface VirtualThumbstickOverlayProps {
   hint?: string
 }
 
+export const THUMBSTICK_BASE_SIZE = 112
+
+export const THUMBSTICK_MIN_SIZE = 72
+
+export const THUMBSTICK_MAX_SIZE = 112
+
+export const THUMBSTICK_CONTAINER_SCALE = 0.18
+
 export const THUMBSTICK_DRAG_RADIUS = 42
 
 export const THUMBSTICK_LEASH_MULTIPLIER = 1.35
@@ -55,6 +64,55 @@ export const THUMBSTICK_THROTTLE_MS = 67
 export const DPAD_ARM_THRESHOLD = 0.25
 
 export const DPAD_EDGE_MARGIN = 56
+
+export interface ThumbstickMetrics {
+  sizePx: number
+  edgeMargin: number
+  dragRadius: number
+}
+
+export const computeThumbstickMetrics = (
+  width: number,
+  height: number,
+): ThumbstickMetrics => {
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return {
+      sizePx: THUMBSTICK_BASE_SIZE,
+      edgeMargin: DPAD_EDGE_MARGIN,
+      dragRadius: THUMBSTICK_DRAG_RADIUS,
+    }
+  }
+
+  const minDim = Math.min(width, height)
+  const sizePx = Math.min(
+    THUMBSTICK_MAX_SIZE,
+    Math.max(
+      THUMBSTICK_MIN_SIZE,
+      Math.round(minDim * THUMBSTICK_CONTAINER_SCALE),
+    ),
+  )
+  const scale = sizePx / THUMBSTICK_BASE_SIZE
+
+  return {
+    sizePx,
+    edgeMargin: sizePx / 2,
+    dragRadius: Math.max(1, Math.round(THUMBSTICK_DRAG_RADIUS * scale)),
+  }
+}
+
+const getElementLayoutAndScale = (el: HTMLElement, rect: DOMRect) => {
+  const width = el.clientWidth > 0 ? el.clientWidth : rect.width
+  const height = el.clientHeight > 0 ? el.clientHeight : rect.height
+  const scaleX = width > 0 && rect.width > 0 ? rect.width / width : 1
+  const scaleY = height > 0 && rect.height > 0 ? rect.height / height : 1
+
+  return { width, height, scaleX, scaleY }
+}
 
 const ARROW_NEUTRAL_FILL = "#475569"
 
@@ -75,17 +133,18 @@ export const clampDpadOrigin = (point: {
   y: number
   width: number
   height: number
+  edgeMargin?: number
 }): { x: number; y: number } => {
-  const { x, y, width, height } = point
+  const { x, y, width, height, edgeMargin = DPAD_EDGE_MARGIN } = point
 
   const clampedX =
-    width <= DPAD_EDGE_MARGIN * 2
+    width <= edgeMargin * 2
       ? width / 2
-      : Math.min(width - DPAD_EDGE_MARGIN, Math.max(DPAD_EDGE_MARGIN, x))
+      : Math.min(width - edgeMargin, Math.max(edgeMargin, x))
   const clampedY =
-    height <= DPAD_EDGE_MARGIN * 2
+    height <= edgeMargin * 2
       ? height / 2
-      : Math.min(height - DPAD_EDGE_MARGIN, Math.max(DPAD_EDGE_MARGIN, y))
+      : Math.min(height - edgeMargin, Math.max(edgeMargin, y))
 
   return { x: clampedX, y: clampedY }
 }
@@ -248,6 +307,8 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
   })
   const keysRef = useRef<Set<string>>(new Set())
   const hasMovedRef = useRef(false)
+  const metricsRef = useRef<ThumbstickMetrics>(computeThumbstickMetrics(0, 0))
+  const scaleRef = useRef<{ x: number; y: number }>({ x: 1, y: 1 })
   const lastSentRef = useRef<{ dx: number; dy: number; timeMs: number }>({
     dx: 0,
     dy: 0,
@@ -259,12 +320,57 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
     dy: 0,
     originX: null,
     originY: null,
+    sizePx: THUMBSTICK_BASE_SIZE,
   })
   const [hasMoved, setHasMoved] = useState(false)
 
   useEffect(() => {
     onMoveRef.current = onMove
   }, [onMove])
+
+  useEffect(() => {
+    const container = containerRef.current
+
+    if (!container || typeof window === "undefined") {
+      return undefined
+    }
+
+    const syncMetrics = () => {
+      const rect = container.getBoundingClientRect()
+      const { width, height, scaleX, scaleY } = getElementLayoutAndScale(
+        container,
+        rect,
+      )
+      scaleRef.current = { x: scaleX, y: scaleY }
+      const next = computeThumbstickMetrics(width, height)
+
+      if (
+        next.sizePx === metricsRef.current.sizePx &&
+        next.edgeMargin === metricsRef.current.edgeMargin &&
+        next.dragRadius === metricsRef.current.dragRadius
+      ) {
+        return
+      }
+
+      metricsRef.current = next
+      setVisual((prev) =>
+        prev.sizePx === next.sizePx ? prev : { ...prev, sizePx: next.sizePx },
+      )
+    }
+
+    syncMetrics()
+
+    if (typeof ResizeObserver === "undefined") {
+      return undefined
+    }
+
+    const observer = new ResizeObserver(syncMetrics)
+    observer.observe(container)
+
+    return () => {
+      observer.disconnect()
+    }
+  }, [containerRef])
 
   const markMoved = useCallback(() => {
     if (!hasMovedRef.current) {
@@ -278,17 +384,27 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
       clientX: number,
       clientY: number,
     ): { x: number | null; y: number | null } => {
-      const rect = containerRef.current?.getBoundingClientRect()
+      const container = containerRef.current
+      const rect = container?.getBoundingClientRect()
 
-      if (!rect || rect.width <= 0 || rect.height <= 0) {
+      if (!container || !rect || rect.width <= 0 || rect.height <= 0) {
         return { x: null, y: null }
       }
 
+      const { width, height, scaleX, scaleY } = getElementLayoutAndScale(
+        container,
+        rect,
+      )
+      scaleRef.current = { x: scaleX, y: scaleY }
+      const metrics = computeThumbstickMetrics(width, height)
+      metricsRef.current = metrics
+
       return clampDpadOrigin({
-        x: clientX - rect.left,
-        y: clientY - rect.top,
-        width: rect.width,
-        height: rect.height,
+        x: (clientX - rect.left) / scaleX,
+        y: (clientY - rect.top) / scaleY,
+        width,
+        height,
+        edgeMargin: metrics.edgeMargin,
       })
     },
     [containerRef],
@@ -306,11 +422,12 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
   const applyDragPoint = useCallback(
     (clientX: number, clientY: number) => {
       // Keep the joystick base anchored where the player first touched until release.
-      const deltaX = clientX - dragOriginRef.current.x
-      const deltaY = clientY - dragOriginRef.current.y
+      const deltaX = (clientX - dragOriginRef.current.x) / scaleRef.current.x
+      const deltaY = (clientY - dragOriginRef.current.y) / scaleRef.current.y
+      const { dragRadius, sizePx } = metricsRef.current
       const vec = applyThumbstickDeadzone(
-        deltaX / THUMBSTICK_DRAG_RADIUS,
-        deltaY / THUMBSTICK_DRAG_RADIUS,
+        deltaX / dragRadius,
+        deltaY / dragRadius,
         axis,
       )
 
@@ -324,6 +441,7 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
         dy: vec.dy,
         originX: touchOriginRef.current.x,
         originY: touchOriginRef.current.y,
+        sizePx,
       })
       emitVector(vec)
     },
@@ -334,7 +452,14 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
     pointerIdRef.current = null
     touchOriginRef.current = { x: null, y: null }
     keysRef.current.clear()
-    setVisual({ active: false, dx: 0, dy: 0, originX: null, originY: null })
+    setVisual({
+      active: false,
+      dx: 0,
+      dy: 0,
+      originX: null,
+      originY: null,
+      sizePx: metricsRef.current.sizePx,
+    })
 
     if (lastSentRef.current.dx !== 0 || lastSentRef.current.dy !== 0) {
       emitVector({ dx: 0, dy: 0 }, true)
@@ -386,7 +511,9 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
       passive: false,
     })
     container.addEventListener("touchmove", handleTouchMove, { passive: false })
-    container.addEventListener("gesturestart", handleGesture, { passive: false })
+    container.addEventListener("gesturestart", handleGesture, {
+      passive: false,
+    })
     container.addEventListener("gesturechange", handleGesture, {
       passive: false,
     })
@@ -421,6 +548,7 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
         dy: vec.dy,
         originX: null,
         originY: null,
+        sizePx: metricsRef.current.sizePx,
       })
       emitVector(vec)
     }
@@ -477,7 +605,14 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
 
       pointerIdRef.current = null
       touchOriginRef.current = { x: null, y: null }
-      setVisual({ active: false, dx: 0, dy: 0, originX: null, originY: null })
+      setVisual({
+        active: false,
+        dx: 0,
+        dy: 0,
+        originX: null,
+        originY: null,
+        sizePx: metricsRef.current.sizePx,
+      })
       emitVector({ dx: 0, dy: 0 }, true)
     }
 
@@ -526,6 +661,7 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
       dy: 0,
       originX: origin.x,
       originY: origin.y,
+      sizePx: metricsRef.current.sizePx,
     })
   }
 
@@ -545,7 +681,14 @@ export const useVirtualThumbstick = (options: UseVirtualThumbstickOptions) => {
 
     pointerIdRef.current = null
     touchOriginRef.current = { x: null, y: null }
-    setVisual({ active: false, dx: 0, dy: 0, originX: null, originY: null })
+    setVisual({
+      active: false,
+      dx: 0,
+      dy: 0,
+      originX: null,
+      originY: null,
+      sizePx: metricsRef.current.sizePx,
+    })
     emitVector({ dx: 0, dy: 0 }, true)
   }
 
@@ -571,8 +714,13 @@ export const VirtualThumbstickOverlay = ({
     visual.active &&
     typeof visual.originX === "number" &&
     typeof visual.originY === "number"
+  const sizePx = visual.sizePx ?? THUMBSTICK_BASE_SIZE
   const arms = getDpadArmHighlights(visual.dx, visual.dy)
-  const positionClass = isFloating ? "" : "bottom-4 left-1/2 -translate-x-1/2"
+  const idlePositionClass =
+    sizePx < 92
+      ? "bottom-2.5 left-1/2 -translate-x-1/2"
+      : "bottom-4 left-1/2 -translate-x-1/2"
+  const positionClass = isFloating ? "" : idlePositionClass
   const showHint = Boolean(hint) && !hasMoved && !isFloating
   const knobX = visual.dx * THUMBSTICK_NUB_OFFSET
   const knobY = visual.dy * THUMBSTICK_NUB_OFFSET
@@ -593,7 +741,8 @@ export const VirtualThumbstickOverlay = ({
       <svg
         viewBox="0 0 112 112"
         aria-hidden="true"
-        className="h-28 w-28 overflow-visible drop-shadow-[0_6px_14px_rgba(0,0,0,0.3)]"
+        style={{ width: sizePx, height: sizePx }}
+        className="overflow-visible drop-shadow-[0_6px_14px_rgba(0,0,0,0.3)]"
       >
         {/* Recessed translucent dark socket */}
         <circle cx="56" cy="56" r="31" fill="rgba(71, 85, 105, 0.72)" />

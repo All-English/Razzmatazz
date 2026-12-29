@@ -861,7 +861,10 @@ const stepCreatureMotion = (
     creature.y = 0
     creature.targetTimer -= dt
 
-    if (creature.targetTimer <= 0 || Math.abs(creature.tx - creature.x) < 0.04) {
+    if (
+      creature.targetTimer <= 0 ||
+      Math.abs(creature.tx - creature.x) < 0.04
+    ) {
       creature.tx = rand(0.12, 0.88)
       creature.tz = rand(0.24, 0.84)
       creature.targetTimer = rand(2.4, 5.0)
@@ -1018,11 +1021,7 @@ const stepSimulation = (sim: TankSimulation, dt: number): void => {
       if (decor.bubbleCooldown <= 0) {
         decor.bubbleCooldown =
           decor.motion === "chest" ? rand(2.8, 4.8) : rand(4.5, 7.5)
-        spawnBubbleBurst(
-          sim,
-          { x: decor.x, y: 0.06, z: decor.z },
-          2,
-        )
+        spawnBubbleBurst(sim, { x: decor.x, y: 0.06, z: decor.z }, 2)
       }
     }
   }
@@ -1331,7 +1330,8 @@ const drawWaterVolumeAndRays = (
 
   for (let ray = 0; ray < 5; ray += 1) {
     const rx =
-      lerp(bl, br, 0.12 + ray * 0.19) + Math.sin(sim.time * 0.5 + ray * 1.4) * 18
+      lerp(bl, br, 0.12 + ray * 0.19) +
+      Math.sin(sim.time * 0.5 + ray * 1.4) * 18
     const rw = 36 + (ray % 2) * 28
     const tilt = 48 + Math.sin(sim.time * 0.4 + ray) * 10
     const rayGrad = ctx.createLinearGradient(rx, rayBase, rx + tilt, fb)
@@ -1408,7 +1408,8 @@ const drawSandbedAndCaustics = (
       const cy = lerp(
         bb,
         fb,
-        0.12 + ((index * 0.29 + Math.sin(sim.time * 0.7 + index) * 0.04) % 0.85),
+        0.12 +
+          ((index * 0.29 + Math.sin(sim.time * 0.7 + index) * 0.04) % 0.85),
       )
       const rx = 24 + (index % 4) * 14 + Math.sin(sim.time * 1.8 + index) * 6
 
@@ -1465,7 +1466,11 @@ const drawDepthSortedEntities = (
   const { sim, sprites } = args
   const wl = sim.water
   const totalCount = sim.decor.size + sim.creatures.size
-  const crowdScale = clamp(1 - (Math.max(0, totalCount - 10) / 48) * 0.28, 0.72, 1)
+  const crowdScale = clamp(
+    1 - (Math.max(0, totalCount - 10) / 48) * 0.28,
+    0.72,
+    1,
+  )
 
   if (wl > 0.05) {
     for (const creature of sim.creatures.values()) {
@@ -1585,7 +1590,15 @@ const drawDepthSortedEntities = (
       if (!img?.complete || img.naturalWidth === 0) {
         ctx.fillStyle = "rgba(125, 211, 252, 0.3)"
         ctx.beginPath()
-        ctx.ellipse(centerX, pt.y - baseH * 0.35, baseH * 0.28, baseH * 0.3, 0, 0, Math.PI * 2)
+        ctx.ellipse(
+          centerX,
+          pt.y - baseH * 0.35,
+          baseH * 0.28,
+          baseH * 0.3,
+          0,
+          0,
+          Math.PI * 2,
+        )
         ctx.fill()
 
         continue
@@ -1615,8 +1628,7 @@ const drawDepthSortedEntities = (
           swayAmp: wl > 0.05 ? 10 * pt.scale : 1.5,
         })
       } else if (decor.motion === "clam") {
-        const breath =
-          1 + Math.sin(sim.time * 1.6 + decor.phase) * 0.045
+        const breath = 1 + Math.sin(sim.time * 1.6 + decor.phase) * 0.045
 
         ctx.translate(centerX, pt.y + 4)
         ctx.scale(1, breath)
@@ -1624,7 +1636,8 @@ const drawDepthSortedEntities = (
       } else if (isGroundedSolid) {
         ctx.drawImage(img, centerX - dw / 2, pt.y - dh + 8, dw, dh)
       } else {
-        const swayX = wl > 0.05 ? Math.sin(sim.time * 1.1 + decor.phase) * 1.6 : 0
+        const swayX =
+          wl > 0.05 ? Math.sin(sim.time * 1.1 + decor.phase) * 1.6 : 0
 
         ctx.drawImage(img, centerX - dw / 2 + swayX, pt.y - dh + 9, dw, dh)
       }
@@ -1682,10 +1695,7 @@ const drawDepthSortedEntities = (
           : creature.renderFacing
 
       ctx.save()
-      ctx.translate(
-        pt.x,
-        creature.motion === "crawl" ? pt.y - dh * 0.38 : pt.y,
-      )
+      ctx.translate(pt.x, creature.motion === "crawl" ? pt.y - dh * 0.38 : pt.y)
       ctx.scale(sx, 1)
 
       if (creature.motion === "crawl") {
@@ -1699,8 +1709,7 @@ const drawDepthSortedEntities = (
         ctx.rotate(lean)
         ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh)
       } else {
-        const tilt =
-          clamp(creature.vy * 1.9, -0.26, 0.26) * (sx >= 0 ? 1 : -1)
+        const tilt = clamp(creature.vy * 1.9, -0.26, 0.26) * (sx >= 0 ? 1 : -1)
 
         ctx.rotate(-tilt)
         ctx.globalAlpha = lerp(0.84, 1.0, creature.z)
@@ -1720,7 +1729,11 @@ const drawDepthSortedEntities = (
     const shark = entry.actor
     const sharkImg = sprites.get("friendly-shark")
 
-    if (sharkImg === undefined || !sharkImg.complete || sharkImg.naturalWidth === 0) {
+    if (
+      sharkImg === undefined ||
+      !sharkImg.complete ||
+      sharkImg.naturalWidth === 0
+    ) {
       continue
     }
 
@@ -2040,7 +2053,9 @@ const PracticeHostView = ({ onEvent }: MinigamePracticeHostViewProps) => {
       syncSimulationWithSnapshot(simRef.current, payload, animateNew)
       setHudState({
         waterPercent: Math.round(clamp(payload.waterLevel, 0, 1) * 100),
-        overchargePercent: Math.round(clamp(payload.reefOvercharge, 0, 1) * 100),
+        overchargePercent: Math.round(
+          clamp(payload.reefOvercharge, 0, 1) * 100,
+        ),
         itemCount: payload.items.length,
         sharkGulps: payload.sharkGulps,
         openOceanCount: payload.openOceanCount,
@@ -2170,8 +2185,10 @@ const PracticeHostView = ({ onEvent }: MinigamePracticeHostViewProps) => {
     let cachedBackdropKey = ""
 
     const updateSize = () => {
-      const { width: rectWidth, height: rectHeight } =
-        canvas.getBoundingClientRect()
+      const rect = canvas.getBoundingClientRect()
+      const rectWidth = canvas.clientWidth > 0 ? canvas.clientWidth : rect.width
+      const rectHeight =
+        canvas.clientHeight > 0 ? canvas.clientHeight : rect.height
 
       if (rectWidth <= 0 || rectHeight <= 0) {
         return

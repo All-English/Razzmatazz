@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   applyThumbstickDeadzone,
   clampDpadOrigin,
+  computeThumbstickMetrics,
   DPAD_ARM_THRESHOLD,
   DPAD_EDGE_MARGIN,
   getDpadArmHighlights,
@@ -9,7 +10,11 @@ import {
   normalizeThumbstickVector,
   readThumbstickKeys,
   shouldEmitThumbstickMove,
+  THUMBSTICK_BASE_SIZE,
   THUMBSTICK_DEADZONE,
+  THUMBSTICK_DRAG_RADIUS,
+  THUMBSTICK_MAX_SIZE,
+  THUMBSTICK_MIN_SIZE,
   THUMBSTICK_THROTTLE_MS,
 } from "./thumbstick"
 
@@ -154,6 +159,66 @@ describe("clampDpadOrigin", () => {
     expect(clampDpadOrigin({ x: 10, y: 20, width: 80, height: 60 })).toEqual({
       x: 40,
       y: 30,
+    })
+  })
+
+  it("clamps using a custom responsive edge margin", () => {
+    expect(
+      clampDpadOrigin({
+        x: 5,
+        y: 395,
+        width: 500,
+        height: 400,
+        edgeMargin: 36,
+      }),
+    ).toEqual({
+      x: 36,
+      y: 364,
+    })
+  })
+})
+
+describe("computeThumbstickMetrics", () => {
+  it("falls back to base metrics for invalid or empty dimensions", () => {
+    const base = {
+      sizePx: THUMBSTICK_BASE_SIZE,
+      edgeMargin: DPAD_EDGE_MARGIN,
+      dragRadius: THUMBSTICK_DRAG_RADIUS,
+    }
+
+    expect(computeThumbstickMetrics(0, 0)).toEqual(base)
+    expect(computeThumbstickMetrics(-100, 400)).toEqual(base)
+    expect(computeThumbstickMetrics(Number.NaN, 500)).toEqual(base)
+  })
+
+  it("clamps compact Sandbox and phone sizes down to THUMBSTICK_MIN_SIZE", () => {
+    expect(computeThumbstickMetrics(460, 345)).toEqual({
+      sizePx: THUMBSTICK_MIN_SIZE,
+      edgeMargin: 36,
+      dragRadius: 27,
+    })
+    expect(computeThumbstickMetrics(667, 375)).toEqual({
+      sizePx: THUMBSTICK_MIN_SIZE,
+      edgeMargin: 36,
+      dragRadius: 27,
+    })
+  })
+
+  it("scales proportionally on medium containers and caps on full tablets", () => {
+    expect(computeThumbstickMetrics(640, 480)).toEqual({
+      sizePx: 86,
+      edgeMargin: 43,
+      dragRadius: 32,
+    })
+    expect(computeThumbstickMetrics(1024, 768)).toEqual({
+      sizePx: THUMBSTICK_MAX_SIZE,
+      edgeMargin: 56,
+      dragRadius: 42,
+    })
+    expect(computeThumbstickMetrics(1366, 1024)).toEqual({
+      sizePx: THUMBSTICK_MAX_SIZE,
+      edgeMargin: 56,
+      dragRadius: 42,
     })
   })
 })

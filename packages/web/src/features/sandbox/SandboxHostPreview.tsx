@@ -7,32 +7,34 @@ import type {
 import AwardBadgeIcon from "@razzia/web/components/AwardBadgeIcon"
 import AwardCeremony from "@razzia/web/features/game/components/states/AwardCeremony"
 import clsx from "clsx"
-import { Monitor, Play, Trophy } from "lucide-react"
-import type { ReactNode } from "react"
+import {
+  Expand,
+  Maximize2,
+  Minimize2,
+  Monitor,
+  Play,
+  Shrink,
+  Trophy,
+} from "lucide-react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { SandboxErrorBoundary } from "./SandboxErrorBoundary"
+import { PROJECTOR_VIEWPORT, ScaledViewportFrame } from "./ScaledViewportFrame"
 import { getTeamBadgeClass } from "./teamBadge"
-
-const ProjectorPreviewFrame = ({ children }: { children: ReactNode }) => (
-  <div className="flex min-h-0 flex-1 items-center justify-center lg:[container-type:size]">
-    <div className="relative flex aspect-video w-full flex-col overflow-hidden rounded-2xl border-2 border-zinc-700/90 bg-zinc-950 p-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.6)] ring-1 ring-white/10 lg:aspect-auto lg:h-[min(100cqh,calc(100cqw*9/16))] lg:w-[min(100cqw,calc(100cqh*16/9))]">
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-white/10 bg-zinc-900">
-        {children}
-      </div>
-    </div>
-  </div>
-)
 
 interface SandboxHostPreviewProps {
   manifest: MinigameManifest | null
   plugin: MinigameClientPlugin | undefined
   state: SandboxState | null
   mode: "versus" | "practice"
+  focused?: boolean
+  onToggleFocus?: () => void
   onEvent: (_event: string, _handler: MinigameEventHandler) => () => void
   onHostAction: (_type: string, _payload?: unknown) => void
   onStartRound: () => void
   onPreviewAwards: () => void
   onAwardsComplete: () => void
+  className?: string
 }
 
 export const SandboxHostPreview = ({
@@ -40,13 +42,60 @@ export const SandboxHostPreview = ({
   plugin,
   state,
   mode,
+  focused = false,
+  onToggleFocus,
   onEvent,
   onHostAction,
   onStartRound,
   onPreviewAwards,
   onAwardsComplete,
+  className,
 }: SandboxHostPreviewProps) => {
   const { t } = useTranslation(["manager"])
+  const [liveScale, setLiveScale] = useState(0)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const stageRef = useRef<HTMLDivElement>(null)
+
+  const canFullscreen = document.fullscreenEnabled
+
+  useEffect(() => {
+    if (typeof document === "undefined") {
+      return undefined
+    }
+
+    const handleFullscreenChange = () => {
+      setIsFullscreen(
+        stageRef.current !== null &&
+          document.fullscreenElement === stageRef.current,
+      )
+    }
+
+    document.addEventListener("fullscreenchange", handleFullscreenChange)
+
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange)
+    }
+  }, [])
+
+  const handleToggleFullscreen = useCallback(() => {
+    const el = stageRef.current
+
+    if (!el || typeof document === "undefined") {
+      return
+    }
+
+    if (document.fullscreenElement === el) {
+      void document.exitFullscreen()
+    } else {
+      void el.requestFullscreen()
+    }
+  }, [])
+
+  const handleScaleChange = useCallback((scale: number) => {
+    setLiveScale(scale)
+  }, [])
+
+  const scalePercent = liveScale > 0 ? Math.round(liveScale * 100) : null
 
   const phase = state?.phase ?? "idle"
   const players = state?.players ?? []
@@ -152,7 +201,12 @@ export const SandboxHostPreview = ({
         }
 
         return (
-          <ProjectorPreviewFrame>
+          <ScaledViewportFrame
+            logicalWidth={PROJECTOR_VIEWPORT.width}
+            logicalHeight={PROJECTOR_VIEWPORT.height}
+            chrome="projector"
+            onScaleChange={handleScaleChange}
+          >
             <SandboxErrorBoundary
               key={resetKey}
               viewLabel={`${manifest.name} · PracticeHostView`}
@@ -170,14 +224,19 @@ export const SandboxHostPreview = ({
                 onEvent={onEvent}
               />
             </SandboxErrorBoundary>
-          </ProjectorPreviewFrame>
+          </ScaledViewportFrame>
         )
       }
 
       const { HostView } = plugin
 
       return (
-        <ProjectorPreviewFrame>
+        <ScaledViewportFrame
+          logicalWidth={PROJECTOR_VIEWPORT.width}
+          logicalHeight={PROJECTOR_VIEWPORT.height}
+          chrome="projector"
+          onScaleChange={handleScaleChange}
+        >
           <SandboxErrorBoundary
             key={resetKey}
             viewLabel={`${manifest.name} · HostView`}
@@ -195,7 +254,7 @@ export const SandboxHostPreview = ({
               onEvent={onEvent}
             />
           </SandboxErrorBoundary>
-        </ProjectorPreviewFrame>
+        </ScaledViewportFrame>
       )
     }
 
@@ -361,11 +420,16 @@ export const SandboxHostPreview = ({
   }
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col gap-3 rounded-2xl border border-white/10 bg-zinc-900/50 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Monitor className="text-primary size-4" />
-          <h2 className="text-xs font-bold tracking-wider text-zinc-200 uppercase">
+    <section
+      className={clsx(
+        "flex min-h-0 flex-1 flex-col gap-2 rounded-2xl border border-white/10 bg-zinc-900/50 p-2.5",
+        className,
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Monitor className="text-primary size-3.5 shrink-0" />
+          <h2 className="truncate text-[11px] font-bold tracking-wider text-zinc-200 uppercase">
             {mode === "practice"
               ? t(
                   "manager:sandbox.practiceHostHeader",
@@ -375,8 +439,11 @@ export const SandboxHostPreview = ({
           </h2>
         </div>
         <div className="flex items-center gap-1.5">
-          <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[10px] font-semibold text-zinc-400">
-            16:9
+          <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[10px] font-semibold text-zinc-300 tabular-nums">
+            1920×1080 · 16:9
+            {scalePercent !== null && phase === "active"
+              ? ` · ${scalePercent}%`
+              : ""}
           </span>
           {state && (
             <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-zinc-300 tabular-nums">
@@ -386,13 +453,67 @@ export const SandboxHostPreview = ({
               })}
             </span>
           )}
+          {canFullscreen && phase === "active" && (
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              title={
+                isFullscreen
+                  ? t("manager:sandbox.exitFullscreen", "Exit fullscreen")
+                  : t("manager:sandbox.fullscreen", "Fullscreen")
+              }
+              aria-label={
+                isFullscreen
+                  ? t("manager:sandbox.exitFullscreen", "Exit fullscreen")
+                  : t("manager:sandbox.fullscreen", "Fullscreen")
+              }
+              className="inline-flex size-6 items-center justify-center rounded-md border border-white/10 bg-white/5 text-zinc-300 transition-colors hover:bg-white/15 hover:text-white"
+            >
+              {isFullscreen ? (
+                <Shrink className="size-3.5" />
+              ) : (
+                <Expand className="size-3.5" />
+              )}
+            </button>
+          )}
+          {onToggleFocus && (
+            <button
+              type="button"
+              onClick={onToggleFocus}
+              aria-pressed={focused}
+              title={
+                focused
+                  ? t("manager:sandbox.exitFocus", "Exit focus")
+                  : t("manager:sandbox.focusPane", "Focus view")
+              }
+              aria-label={
+                focused
+                  ? t("manager:sandbox.exitFocus", "Exit focus")
+                  : t("manager:sandbox.focusPane", "Focus view")
+              }
+              className={clsx(
+                "hidden size-6 items-center justify-center rounded-md border transition-colors lg:inline-flex",
+                focused
+                  ? "border-primary/50 bg-primary/20 text-primary"
+                  : "border-white/10 bg-white/5 text-zinc-300 hover:bg-white/15 hover:text-white",
+              )}
+            >
+              {focused ? (
+                <Minimize2 className="size-3.5" />
+              ) : (
+                <Maximize2 className="size-3.5" />
+              )}
+            </button>
+          )}
         </div>
       </div>
 
       <div
+        ref={stageRef}
         className={clsx(
           "flex min-h-0 flex-1 flex-col",
           phase === "active" ? "overflow-hidden" : "overflow-y-auto",
+          isFullscreen && "bg-zinc-950 p-2",
         )}
       >
         {renderContent()}
