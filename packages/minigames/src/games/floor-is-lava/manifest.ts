@@ -4,13 +4,13 @@ export const floorIsLavaManifest: MinigameManifest = {
   id: "floor-is-lava",
   name: "Floor Is Lava",
   description:
-    "Race across crumbling volcanic arenas and survive three escalating rounds!",
+    "Dodge melting volcanic tiles across escalating rounds and collect gems!",
   icon: "",
-  kind: "intermission",
+  kind: "persistent",
   supportsVersus: true,
   supportsPractice: false,
   minPlayers: 1,
-  defaultDurationSec: 95,
+  defaultDurationSec: 52,
   settings: [
     {
       id: "difficulty",
@@ -36,7 +36,7 @@ export const floorIsLavaManifest: MinigameManifest = {
       image: "/images/floor-is-lava/tutorial-2.webp",
     },
     {
-      text: "Grab Ruby (+1) and Gold (+2) gems, and survive all 3 rounds!",
+      text: "Grab Ruby (+1) and Gold (+2) gems and survive as the volcano heats up!",
       image: "/images/floor-is-lava/tutorial-3.webp",
     },
   ],

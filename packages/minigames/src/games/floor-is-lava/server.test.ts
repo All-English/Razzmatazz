@@ -11,6 +11,7 @@ import {
   ALL_ELIMINATED_FINALE_MS,
   ARENA_PRESETS,
   buildFloorIsLavaAwards,
+  CAMPAIGN_TIERS,
   CELEBRATE_BEAT_MS,
   CHEER_COOLDOWN_SEC,
   clampMoveVector,
@@ -20,29 +21,33 @@ import {
   DROP_DURATION_SEC,
   floorIsLavaServerPlugin,
   GEM_PICKUP_RADIUS,
+  getTierWarningDurationSec,
   GOLD_GEM_POINTS,
   GRID_COLS,
   GRID_ROWS,
   HEAT_DURATION_SEC,
+  HEATS_PER_ROUND,
   INFERNO_WARNING_SEC,
   isFootInLava,
   LARGE_CLASS_PLAYER_THRESHOLD,
   LAVA_GRACE_MARGIN,
+  MAX_CAMPAIGN_TIER,
+  pickNextArenaForRound,
   pickNextMap,
   PLAYER_RADIUS,
   PLAYER_SPEED,
   resolveArenaCollision,
+  resolveCampaignTier,
   resolveDifficultyPreset,
   RUBY_GEM_POINTS,
   SCRAMBLE_DURATION_SEC,
   selectWarningTiles,
   SERVER_HZ,
   spawnWaveGems,
-  SPICY_WARNING_SEC,
   STANDARD_WARNING_SEC,
   TILE_COUNT,
-  TOTAL_HEATS,
   TRANSITION_DURATION_SEC,
+  type CampaignTier,
   type DifficultyPreset,
   type FloorIsLavaFrame,
   type FloorIsLavaSession,
@@ -94,11 +99,17 @@ const makePlayer = (
   connected: true,
 })
 
+interface HarnessOptions {
+  existingSession?: FloorIsLavaSession
+  settings?: MinigameSettingsValues
+  roundNumber?: number
+}
+
 const createHarness = (
   players: MinigamePlayer[],
-  existingSession?: FloorIsLavaSession,
-  settings?: MinigameSettingsValues,
+  options: HarnessOptions = {},
 ): TestHarness => {
+  const { existingSession, settings, roundNumber = 1 } = options
   const allEvents: EmittedEvent[] = []
   const hostEvents: EmittedEvent[] = []
   const playerEvents: Array<{
@@ -116,7 +127,7 @@ const createHarness = (
   let endedResult: MinigameRoundResult | null = null
 
   const ctx: MinigameServerContext<FloorIsLavaSession> = {
-    roundNumber: 1,
+    roundNumber,
     players,
     settings: settings ?? {},
     sessionState:
@@ -326,18 +337,18 @@ const tileCenter = (tile: number): { x: number; y: number } => ({
 })
 
 describe("Floor Is Lava server plugin", () => {
-  it("exports the exact emoji-free 3-heat manifest metadata", () => {
+  it("exports the exact emoji-free persistent Escalating Campaign manifest metadata", () => {
     expect(floorIsLavaManifest).toEqual({
       id: "floor-is-lava",
       name: "Floor Is Lava",
       description:
-        "Race across crumbling volcanic arenas and survive three escalating rounds!",
+        "Dodge melting volcanic tiles across escalating rounds and collect gems!",
       icon: "",
-      kind: "intermission",
+      kind: "persistent",
       supportsVersus: true,
       supportsPractice: false,
       minPlayers: 1,
-      defaultDurationSec: 95,
+      defaultDurationSec: 52,
       settings: [
         {
           id: "difficulty",
@@ -363,12 +374,13 @@ describe("Floor Is Lava server plugin", () => {
           image: "/images/floor-is-lava/tutorial-2.webp",
         },
         {
-          text: "Grab Ruby (+1) and Gold (+2) gems, and survive all 3 rounds!",
+          text: "Grab Ruby (+1) and Gold (+2) gems and survive as the volcano heats up!",
           image: "/images/floor-is-lava/tutorial-3.webp",
         },
       ],
       devOnly: false,
     })
+    expect(floorIsLavaManifest.partyMixEligible).toBeUndefined()
   })
 
   it("validates all 12 7x5 arena presets for tiers, bounds, connectivity, dead ends, and spawns", () => {
@@ -386,7 +398,9 @@ describe("Floor Is Lava server plugin", () => {
     expect(GRID_COLS).toBe(7)
     expect(GRID_ROWS).toBe(5)
     expect(TILE_COUNT).toBe(35)
-    expect(TOTAL_HEATS).toBe(3)
+    expect(HEATS_PER_ROUND).toBe(2)
+    expect(HEAT_DURATION_SEC).toBe(20)
+    expect(MAX_CAMPAIGN_TIER).toBe(6)
     expect(ARENA_PRESETS).toHaveLength(12)
     expect(standardCount).toBe(4)
     expect(spicyCount).toBe(4)
@@ -759,153 +773,154 @@ describe("Floor Is Lava server plugin", () => {
     ).toBe(false)
   })
 
-  it("progresses through all 3 heats (standard -> spicy -> inferno), celebrates, and returns image-badge awards", () => {
+  it("runs 2 quick heats per round, persists stats across rounds, scales R1-6 + R7+, and returns awards via getSessionAwards", () => {
     const players = [
       makePlayer("p1", "c1", "Ava"),
       makePlayer("p2", "c2", "Ben"),
     ]
-    const harness = createHarness(players)
+    const sharedSession = floorIsLavaServerPlugin.createSessionState()
 
-    floorIsLavaServerPlugin.onRoundStart(harness.ctx)
-    expect(harness.ctx.sessionState.heatNumber).toBe(1)
-    expect(harness.ctx.sessionState.difficulty).toBe("standard")
-    expect(harness.ctx.sessionState.phase).toBe("countdown")
-    expect(harness.getHeatTimerStartCount()).toBe(0)
-    stepLoop(harness, COUNTDOWN_DURATION_SEC)
-    expect(harness.ctx.sessionState.phase).toBe("scramble")
-    expect(harness.getHeatTimerStartCount()).toBe(1)
+    // Round 1 (Standard Warmup)
+    const r1 = createHarness(players, {
+      existingSession: sharedSession,
+      roundNumber: 1,
+    })
 
-    harness.ctx.sessionState.avatars.c1.distanceRun = 6.24
-    harness.ctx.sessionState.avatars.c2.distanceRun = 6.22
-    harness.ctx.sessionState.avatars.c1.closeCalls = 2
-    harness.ctx.sessionState.avatars.c2.closeCalls = 2
+    floorIsLavaServerPlugin.onRoundStart(r1.ctx)
+    expect(sharedSession.roundNumber).toBe(1)
+    expect(sharedSession.campaignTier).toBe(1)
+    expect(sharedSession.tierLabel).toBe("Standard Warmup")
+    expect(sharedSession.heatNumber).toBe(1)
+    expect(sharedSession.difficulty).toBe("standard")
+    expect(sharedSession.phase).toBe("countdown")
+    expect(r1.getHeatTimerStartCount()).toBe(0)
+    stepLoop(r1, COUNTDOWN_DURATION_SEC)
+    expect(sharedSession.phase).toBe("scramble")
+    expect(r1.getHeatTimerStartCount()).toBe(1)
 
-    harness.fireHeatTimer()
+    sharedSession.avatars.c1.distanceRun = 4.24
+    sharedSession.avatars.c2.distanceRun = 4.22
+    sharedSession.avatars.c1.closeCalls = 1
+    sharedSession.avatars.c2.closeCalls = 1
 
-    const heat1Clear = harness.getLatestFrame()
+    r1.fireHeatTimer()
+
+    const heat1Clear = r1.getLatestFrame()
 
     expect(heat1Clear?.phase).toBe("transition")
     expect(heat1Clear?.heatNumber).toBe(1)
-    expect(heat1Clear?.totalHeats).toBe(3)
-    expect(heat1Clear?.difficulty).toBe("standard")
-    expect(harness.timeouts[0]?.ms).toBe(TRANSITION_DURATION_SEC * 1000)
+    expect(heat1Clear?.totalHeats).toBe(2)
+    expect(heat1Clear?.roundNumber).toBe(1)
+    expect(r1.timeouts[0]?.ms).toBe(TRANSITION_DURATION_SEC * 1000)
 
-    harness.flushTimeoutAt(0)
+    r1.flushTimeoutAt(0)
 
-    expect(harness.ctx.sessionState.phase).toBe("countdown")
-    expect(harness.ctx.sessionState.heatNumber).toBe(2)
-    expect(harness.ctx.sessionState.difficulty).toBe("spicy")
-    expect(harness.getHeatTimerStartCount()).toBe(1)
-    expect(harness.ctx.sessionState.avatars.c1.heatsSurvived).toBe(1)
+    expect(sharedSession.phase).toBe("countdown")
+    expect(sharedSession.heatNumber).toBe(2)
+    expect(sharedSession.avatars.c1.heatsSurvived).toBe(1)
+    expect(sharedSession.avatars.c1.roundHeatsSurvived).toBe(1)
 
-    stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
-    expect(harness.ctx.sessionState.phaseDuration).toBe(SPICY_WARNING_SEC)
-    expect(harness.getHeatTimerStartCount()).toBe(2)
+    stepLoop(r1, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
+    expect(sharedSession.phaseDuration).toBe(STANDARD_WARNING_SEC)
+    expect(r1.getHeatTimerStartCount()).toBe(2)
 
-    const heat2SafePos = tileCenter(
-      findSafeTile(
-        harness.ctx.sessionState.barriers,
-        harness.ctx.sessionState.warningTiles,
-      ),
+    // Move survivors onto a safe tile before the final wave drops so survival assertions are deterministic
+    const r1SafePos = tileCenter(
+      findSafeTile(sharedSession.barriers, sharedSession.warningTiles),
     )
 
-    harness.ctx.sessionState.gems = []
-    harness.ctx.sessionState.avatars.c1.x = heat2SafePos.x
-    harness.ctx.sessionState.avatars.c1.y = heat2SafePos.y
-    harness.ctx.sessionState.avatars.c2.x = heat2SafePos.x
-    harness.ctx.sessionState.avatars.c2.y = heat2SafePos.y
+    sharedSession.avatars.c1.x = r1SafePos.x
+    sharedSession.avatars.c1.y = r1SafePos.y
+    sharedSession.avatars.c2.x = r1SafePos.x
+    sharedSession.avatars.c2.y = r1SafePos.y
 
-    stepLoop(harness, SPICY_WARNING_SEC + DROP_DURATION_SEC)
-    expect(harness.ctx.sessionState.wave).toBe(2)
+    r1.fireHeatTimer()
+    stepLoop(r1, STANDARD_WARNING_SEC + DROP_DURATION_SEC)
 
-    harness.fireHeatTimer()
+    expect(CELEBRATE_BEAT_MS).toBe(2500)
+    expect(ALL_ELIMINATED_FINALE_MS).toBe(2200)
+    expect(r1.getLatestFrame()?.phase).toBe("celebrate")
+    expect(r1.timeouts[1]?.ms).toBe(CELEBRATE_BEAT_MS)
 
-    const heat2Clear = harness.getLatestFrame()
+    r1.flushTimeoutAt(1)
 
-    expect(heat2Clear?.phase).toBe("transition")
-    expect(heat2Clear?.heatNumber).toBe(2)
-    expect(heat2Clear?.totalHeats).toBe(3)
-    expect(heat2Clear?.difficulty).toBe("spicy")
-    expect(harness.timeouts[1]?.ms).toBe(TRANSITION_DURATION_SEC * 1000)
+    const r1Result = r1.getEndedResult()
 
-    harness.flushTimeoutAt(1)
+    expect(r1Result).not.toBeNull()
+    expect(r1Result?.summaryTitle).toBe("Floor Is Lava · Round 1")
+    // Persistent rounds emit empty per-round awards and defer badges to getSessionAwards
+    expect(r1Result?.awards).toEqual([])
+    expect(sharedSession.totalHeatsCompleted).toBe(2)
+    expect(sharedSession.roundsCompleted).toBe(1)
 
-    expect(harness.ctx.sessionState.phase).toBe("countdown")
-    expect(harness.ctx.sessionState.heatNumber).toBe(3)
-    expect(harness.ctx.sessionState.difficulty).toBe("inferno")
-    expect(harness.getHeatTimerStartCount()).toBe(2)
-    expect(harness.ctx.sessionState.avatars.c1.heatsSurvived).toBe(2)
+    // Round 2 (Standard+) preserves cumulative stats and initializes late joiners
+    const latePlayer = makePlayer("p3", "c3", "Cara")
+    const r2 = createHarness([...players, latePlayer], {
+      existingSession: sharedSession,
+      roundNumber: 2,
+    })
 
-    stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
-    expect(harness.ctx.sessionState.phaseDuration).toBe(INFERNO_WARNING_SEC)
-    expect(harness.getHeatTimerStartCount()).toBe(3)
+    floorIsLavaServerPlugin.onRoundStart(r2.ctx)
+    expect(sharedSession.roundNumber).toBe(2)
+    expect(sharedSession.campaignTier).toBe(2)
+    expect(sharedSession.tierLabel).toBe("Standard+")
+    expect(sharedSession.avatars.c1.heatsSurvived).toBe(2)
+    expect(sharedSession.avatars.c1.roundHeatsSurvived).toBe(0)
+    expect(sharedSession.avatars.c1.distanceRun).toBeCloseTo(4.24, 2)
+    expect(sharedSession.avatars.c3.heatsSurvived).toBe(0)
 
-    const heat3SafePos = tileCenter(
-      findSafeTile(
-        harness.ctx.sessionState.barriers,
-        harness.ctx.sessionState.warningTiles,
-      ),
-    )
+    // Add 1 more heat for Ava only, then finish Heat 2
+    stepLoop(r2, COUNTDOWN_DURATION_SEC)
+    sharedSession.avatars.c1.distanceRun += 2.0
+    sharedSession.avatars.c1.closeCalls += 1
+    sharedSession.avatars.c1.gemPoints = 3
+    sharedSession.avatars.c3.alive = false
+    r2.fireHeatTimer()
+    r2.flushTimeoutAt(0)
+    stepLoop(r2, COUNTDOWN_DURATION_SEC)
+    r2.fireHeatTimer()
+    r2.flushTimeoutAt(1)
 
-    harness.ctx.sessionState.gems = []
-    harness.ctx.sessionState.avatars.c1.x = heat3SafePos.x
-    harness.ctx.sessionState.avatars.c1.y = heat3SafePos.y
-    harness.ctx.sessionState.avatars.c2.x = heat3SafePos.x
-    harness.ctx.sessionState.avatars.c2.y = heat3SafePos.y
+    const r2Result = r2.getEndedResult()
 
-    stepLoop(harness, INFERNO_WARNING_SEC + DROP_DURATION_SEC)
-    harness.fireHeatTimer()
+    expect(r2Result?.awards).toEqual([])
+    expect(sharedSession.totalHeatsCompleted).toBe(4)
+    expect(sharedSession.roundsCompleted).toBe(2)
+    expect(r2Result?.playerStats?.c1.heatsSurvived).toBe(4)
+    expect(r2Result?.playerStats?.c1.heatsPlayed).toBe(4)
+    expect(r2Result?.playerStats?.c1.roundsPlayed).toBe(2)
+    expect(r2Result?.playerStats?.c1.distanceMeters).toBe(6.2)
 
-    expect(CELEBRATE_BEAT_MS).toBe(3600)
-    expect(ALL_ELIMINATED_FINALE_MS).toBe(2500)
-    expect(harness.getLatestFrame()?.phase).toBe("celebrate")
-    expect(harness.timeouts[2]?.ms).toBe(CELEBRATE_BEAT_MS)
-
-    harness.flushTimeoutAt(2)
-
-    const result = harness.getEndedResult()
-
-    expect(result).not.toBeNull()
-    expect(result?.summaryTitle).toBe("Floor Is Lava")
-    expect(result?.leaderboard?.[0]?.rank).toBe(1)
-    expect(result?.leaderboard?.[1]?.rank).toBe(1)
-    expect(result?.leaderboard?.[0]?.scoreLabel).toBe("3/3 Rounds Finished")
-
-    const survivorAward = result?.awards.find(
-      (award) => award.id === "lava-survivor",
-    )
-    const closeCallAward = result?.awards.find(
-      (award) => award.id === "close-call",
-    )
-    const runnerAward = result?.awards.find(
-      (award) => award.id === "marathon-runner",
-    )
+    const awards =
+      floorIsLavaServerPlugin.getSessionAwards?.(sharedSession, [
+        ...players,
+        latePlayer,
+      ]) ?? []
+    const survivorAward = awards.find((award) => award.id === "lava-survivor")
+    const closeCallAward = awards.find((award) => award.id === "close-call")
+    const runnerAward = awards.find((award) => award.id === "marathon-runner")
+    const gemAward = awards.find((award) => award.id === "gem-hunter")
 
     expect(survivorAward?.icon).toBe("/images/floor-is-lava/lava-survivor.png")
-    expect(survivorAward?.subtitle).toBe("Stayed safe the longest!")
-    expect(survivorAward?.winners).toHaveLength(2)
-    expect(survivorAward?.winners[0]?.valueLabel).toBe("3/3 Rounds Finished")
+    expect(survivorAward?.winners[0]?.valueLabel).toBe("4/4 Heats Survived")
     expect(closeCallAward?.icon).toBe("/images/floor-is-lava/close-call.png")
-    expect(closeCallAward?.subtitle).toBe("Jumped away just in time!")
-    expect(closeCallAward?.winners).toHaveLength(2)
     expect(closeCallAward?.winners[0]?.valueLabel).toBe("2 close calls")
     expect(runnerAward?.icon).toBe("/images/floor-is-lava/marathon-runner.png")
-    expect(runnerAward?.subtitle).toBe("Ran the farthest!")
-    expect(runnerAward?.winners).toHaveLength(2)
     expect(runnerAward?.winners[0]?.valueLabel).toBe("6.2m")
-    expect(result?.playerStats?.c1.distanceMeters).toBe(6.2)
+    expect(gemAward?.icon).toBe("/images/floor-is-lava/gem-hunter.png")
+    expect(gemAward?.winners[0]?.valueLabel).toBe("3 gem pts")
 
     const allElimState = floorIsLavaServerPlugin.createSessionState()
 
     allElimState.avatars.c1 = {
-      ...harness.ctx.sessionState.avatars.c1,
+      ...sharedSession.avatars.c1,
       heatsSurvived: 0,
       totalSurvivalSec: 18.44,
       closeCalls: 1,
       distanceRun: 0,
     }
     allElimState.avatars.c2 = {
-      ...harness.ctx.sessionState.avatars.c2,
+      ...sharedSession.avatars.c2,
       heatsSurvived: 0,
       totalSurvivalSec: 18.36,
       closeCalls: 0,
@@ -921,27 +936,63 @@ describe("Floor Is Lava server plugin", () => {
     expect(
       fallbackAwards.find((award) => award.id === "marathon-runner"),
     ).toBeUndefined()
+  })
 
-    const twoHeatState = floorIsLavaServerPlugin.createSessionState()
+  it("scales smoothly across Rounds 1-6 without repeating maps and holds Tier 6 with variation on Round 7+", () => {
+    const tiers: readonly CampaignTier[] = [1, 2, 3, 4, 5, 6]
+    let prevWarn = Number.POSITIVE_INFINITY
+    let prevWave1Ratio = 0
 
-    twoHeatState.avatars.c1 = {
-      ...harness.ctx.sessionState.avatars.c1,
-      heatsSurvived: 2,
-      totalSurvivalSec: HEAT_DURATION_SEC * 2,
-      closeCalls: 0,
-      distanceRun: 0,
+    for (const tier of tiers) {
+      expect(resolveCampaignTier(tier)).toBe(tier)
+      const warn = getTierWarningDurationSec(tier, "normal")
+      const [ratio] = CAMPAIGN_TIERS[tier].dangerRatios
+
+      expect(warn).toBeLessThan(prevWarn)
+      expect(ratio).toBeGreaterThan(prevWave1Ratio)
+      prevWarn = warn
+      prevWave1Ratio = ratio
     }
-    twoHeatState.avatars.c2 = {
-      ...harness.ctx.sessionState.avatars.c2,
-      heatsSurvived: 1,
-      totalSurvivalSec: HEAT_DURATION_SEC + 12,
-      closeCalls: 0,
-      distanceRun: 0,
+
+    expect(resolveCampaignTier(7)).toBe(6)
+    expect(resolveCampaignTier(12)).toBe(6)
+
+    const session = floorIsLavaServerPlugin.createSessionState()
+    const seenMapsR1To6 = new Set<string>()
+
+    for (let round = 1; round <= 6; round += 1) {
+      session.roundNumber = round
+      session.campaignTier = resolveCampaignTier(round)
+
+      for (let heat = 0; heat < HEATS_PER_ROUND; heat += 1) {
+        const map = pickNextArenaForRound(session)
+
+        expect(seenMapsR1To6.has(map.id)).toBe(false)
+        seenMapsR1To6.add(map.id)
+      }
     }
 
-    expect(
-      buildFloorIsLavaAwards(twoHeatState, players)[0]?.winners[0]?.valueLabel,
-    ).toBe("2/3 Rounds Finished")
+    expect(seenMapsR1To6.size).toBe(12)
+
+    // Rounds 7-10 stay capped at Tier 6 and never repeat maps back-to-back
+    let lastId = session.recentMapIds.at(-1)
+    const r7To10Maps: string[] = []
+
+    for (let round = 7; round <= 10; round += 1) {
+      session.roundNumber = round
+      session.campaignTier = resolveCampaignTier(round)
+      expect(session.campaignTier).toBe(6)
+
+      for (let heat = 0; heat < HEATS_PER_ROUND; heat += 1) {
+        const map = pickNextArenaForRound(session)
+
+        expect(map.id).not.toBe(lastId)
+        lastId = map.id
+        r7To10Maps.push(map.id)
+      }
+    }
+
+    expect(new Set(r7To10Maps).size).toBe(8)
   })
 
   it("rate-limits text-only cheers to eliminated players and emits frame + timer on reconnect", () => {
@@ -1060,11 +1111,11 @@ describe("Floor Is Lava server plugin", () => {
     expect(harness.ctx.sessionState.avatars.c2.alive).toBe(false)
     expect(harness.getLatestFrame()?.timeLeft).toBe(0)
 
-    stepLoop(harness, DROP_DURATION_SEC - 0.1)
+    stepLoop(harness, DROP_DURATION_SEC - 0.15)
 
     expect(harness.ctx.sessionState.phase).toBe("drop")
 
-    stepLoop(harness, 0.15)
+    stepLoop(harness, 0.2)
 
     expect(harness.ctx.sessionState.phase).toBe("transition")
     expect(harness.ctx.sessionState.heatNumber).toBe(1)
@@ -1107,20 +1158,19 @@ describe("Floor Is Lava server plugin", () => {
     expect(harness.ctx.sessionState.avatars.c1.alive).toBe(true)
   })
 
-  it("enters celebrate for ALL_ELIMINATED_FINALE_MS (2.5s) when everyone falls in Heat 3", () => {
+  it("enters celebrate for ALL_ELIMINATED_FINALE_MS (2.2s) when everyone falls in Heat 2", () => {
     const players = [makePlayer("p1", "c1", "Ava")]
-    const harness = createHarness(players)
+    const harness = createHarness(players, { roundNumber: 5 })
 
     floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+    expect(harness.ctx.sessionState.campaignTier).toBe(5)
+    expect(harness.ctx.sessionState.difficulty).toBe("inferno")
+
     stepLoop(harness, COUNTDOWN_DURATION_SEC)
     harness.fireHeatTimer()
     harness.flushTimeoutAt(0)
 
-    stepLoop(harness, COUNTDOWN_DURATION_SEC)
-    harness.fireHeatTimer()
-    harness.flushTimeoutAt(1)
-
-    expect(harness.ctx.sessionState.heatNumber).toBe(3)
+    expect(harness.ctx.sessionState.heatNumber).toBe(2)
     expect(harness.ctx.sessionState.difficulty).toBe("inferno")
     expect(harness.ctx.sessionState.phase).toBe("countdown")
     expect(harness.ctx.sessionState.lastSafeTiles).toEqual([])
@@ -1138,9 +1188,9 @@ describe("Floor Is Lava server plugin", () => {
     stepLoop(harness, INFERNO_WARNING_SEC)
 
     expect(harness.ctx.sessionState.avatars.c1.alive).toBe(false)
-    expect(harness.timeouts[2]?.ms).toBe(ALL_ELIMINATED_BEAT_MS)
+    expect(harness.timeouts[1]?.ms).toBe(ALL_ELIMINATED_BEAT_MS)
 
-    harness.flushTimeoutAt(2)
+    harness.flushTimeoutAt(1)
 
     expect(harness.getEndedResult()).toBeNull()
     expect(harness.getLatestFrame()?.phase).toBe("celebrate")
@@ -1149,9 +1199,9 @@ describe("Floor Is Lava server plugin", () => {
     expect(harness.ctx.sessionState.phaseDuration).toBe(
       ALL_ELIMINATED_FINALE_MS / 1000,
     )
-    expect(harness.timeouts[3]?.ms).toBe(ALL_ELIMINATED_FINALE_MS)
+    expect(harness.timeouts[2]?.ms).toBe(ALL_ELIMINATED_FINALE_MS)
 
-    harness.flushTimeoutAt(3)
+    harness.flushTimeoutAt(2)
     expect(harness.getEndedResult()).not.toBeNull()
   })
 
@@ -1487,54 +1537,56 @@ describe("Floor Is Lava server plugin", () => {
     )
   })
 
-  it("ranks leaderboard by heats survived -> gem points -> survival seconds and awards Gem Hunter ties", () => {
+  it("ranks leaderboard by heats survived -> gem points -> survival seconds and awards Gem Hunter ties via getSessionAwards", () => {
     const players = [
       makePlayer("p1", "c1", "GemChamp"),
       makePlayer("p2", "c2", "GemTie"),
       makePlayer("p3", "c3", "SurvivorZero"),
     ]
-    const harness = createHarness(players)
+    const sharedSession = floorIsLavaServerPlugin.createSessionState()
+    const harness = createHarness(players, {
+      existingSession: sharedSession,
+      roundNumber: 1,
+    })
 
     floorIsLavaServerPlugin.onRoundStart(harness.ctx)
     stepLoop(harness, COUNTDOWN_DURATION_SEC)
     harness.fireHeatTimer()
     harness.flushTimeoutAt(0)
     stepLoop(harness, COUNTDOWN_DURATION_SEC)
+
+    sharedSession.avatars.c1.gemPoints = 3
+    sharedSession.avatars.c2.gemPoints = 3
+    sharedSession.avatars.c3.gemPoints = 0
+    sharedSession.avatars.c1.totalSurvivalSec = HEAT_DURATION_SEC
+    sharedSession.avatars.c2.totalSurvivalSec = HEAT_DURATION_SEC - 2
+    sharedSession.avatars.c3.totalSurvivalSec = HEAT_DURATION_SEC + 5
+
     harness.fireHeatTimer()
     harness.flushTimeoutAt(1)
-    stepLoop(harness, COUNTDOWN_DURATION_SEC)
-
-    harness.ctx.sessionState.avatars.c1.gemPoints = 3
-    harness.ctx.sessionState.avatars.c2.gemPoints = 3
-    harness.ctx.sessionState.avatars.c3.gemPoints = 0
-    harness.ctx.sessionState.avatars.c1.totalSurvivalSec = HEAT_DURATION_SEC * 2
-    harness.ctx.sessionState.avatars.c2.totalSurvivalSec =
-      HEAT_DURATION_SEC * 2 - 2
-    harness.ctx.sessionState.avatars.c3.totalSurvivalSec =
-      HEAT_DURATION_SEC * 2 + 5
-
-    harness.fireHeatTimer()
-    harness.flushTimeoutAt(2)
 
     const result = harness.getEndedResult()
 
     expect(result).not.toBeNull()
+    expect(result?.awards).toEqual([])
     expect(result?.leaderboard?.[0]?.clientId).toBe("c1")
     expect(result?.leaderboard?.[0]?.rank).toBe(1)
     expect(result?.leaderboard?.[0]?.scoreLabel).toBe(
-      "3/3 Rounds Finished · 3 pts",
+      "2/2 Heats Survived · 3 pts",
     )
     expect(result?.leaderboard?.[1]?.clientId).toBe("c2")
     expect(result?.leaderboard?.[1]?.rank).toBe(2)
     expect(result?.leaderboard?.[1]?.scoreLabel).toBe(
-      "3/3 Rounds Finished · 3 pts",
+      "2/2 Heats Survived · 3 pts",
     )
     expect(result?.leaderboard?.[2]?.clientId).toBe("c3")
     expect(result?.leaderboard?.[2]?.rank).toBe(3)
-    expect(result?.leaderboard?.[2]?.scoreLabel).toBe("3/3 Rounds Finished")
+    expect(result?.leaderboard?.[2]?.scoreLabel).toBe("2/2 Heats Survived")
     expect(result?.playerStats?.c1.gemPoints).toBe(3)
 
-    const gemAward = result?.awards.find((award) => award.id === "gem-hunter")
+    const awards =
+      floorIsLavaServerPlugin.getSessionAwards?.(sharedSession, players) ?? []
+    const gemAward = awards.find((award) => award.id === "gem-hunter")
 
     expect(gemAward?.title).toBe("Gem Hunter")
     expect(gemAward?.subtitle).toBe("Got the most gems!")
@@ -1545,7 +1597,7 @@ describe("Floor Is Lava server plugin", () => {
     const noGemsState = floorIsLavaServerPlugin.createSessionState()
 
     noGemsState.avatars.c1 = {
-      ...harness.ctx.sessionState.avatars.c1,
+      ...sharedSession.avatars.c1,
       gemPoints: 0,
     }
     expect(
@@ -1565,58 +1617,23 @@ describe("Floor Is Lava server plugin", () => {
     expect(resolveDifficultyPreset({ difficulty: "hard" })).toBe("hard")
   })
 
-  it("scales warning durations across all 3 heats for easy, normal, and hard presets", () => {
+  it("scales warning durations across Rounds 1-6 for easy, normal, and hard presets", () => {
     const presets: readonly DifficultyPreset[] = ["easy", "normal", "hard"]
+    const sampleRounds: readonly CampaignTier[] = [1, 3, 6]
 
     for (const preset of presets) {
-      const config = DIFFICULTY_CONFIGS[preset]
-      const harness = createHarness(
-        [makePlayer("p1", "c1", "Ava")],
-        undefined,
-        {
-          difficulty: preset,
-        },
-      )
+      for (const tier of sampleRounds) {
+        const harness = createHarness([makePlayer("p1", "c1", "Ava")], {
+          settings: { difficulty: preset },
+          roundNumber: tier,
+        })
 
-      floorIsLavaServerPlugin.onRoundStart(harness.ctx)
-      stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
-      expect(harness.ctx.sessionState.phaseDuration).toBe(
-        config.warningSec.standard,
-      )
-
-      const heat1SafePos = tileCenter(
-        findSafeTile(
-          harness.ctx.sessionState.barriers,
-          harness.ctx.sessionState.warningTiles,
-        ),
-      )
-
-      harness.ctx.sessionState.avatars.c1.x = heat1SafePos.x
-      harness.ctx.sessionState.avatars.c1.y = heat1SafePos.y
-      harness.fireHeatTimer()
-      stepLoop(harness, config.warningSec.standard + DROP_DURATION_SEC)
-      harness.flushTimeoutAt(0)
-      stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
-      expect(harness.ctx.sessionState.phaseDuration).toBe(
-        config.warningSec.spicy,
-      )
-
-      const heat2SafePos = tileCenter(
-        findSafeTile(
-          harness.ctx.sessionState.barriers,
-          harness.ctx.sessionState.warningTiles,
-        ),
-      )
-
-      harness.ctx.sessionState.avatars.c1.x = heat2SafePos.x
-      harness.ctx.sessionState.avatars.c1.y = heat2SafePos.y
-      harness.fireHeatTimer()
-      stepLoop(harness, config.warningSec.spicy + DROP_DURATION_SEC)
-      harness.flushTimeoutAt(1)
-      stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
-      expect(harness.ctx.sessionState.phaseDuration).toBe(
-        config.warningSec.inferno,
-      )
+        floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+        stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
+        expect(harness.ctx.sessionState.phaseDuration).toBe(
+          getTierWarningDurationSec(tier, preset),
+        )
+      }
     }
   })
 
@@ -1684,13 +1701,9 @@ describe("Floor Is Lava server plugin", () => {
     const presets: readonly DifficultyPreset[] = ["easy", "normal", "hard"]
 
     for (const preset of presets) {
-      const harness = createHarness(
-        [makePlayer("p1", "c1", "Ava")],
-        undefined,
-        {
-          difficulty: preset,
-        },
-      )
+      const harness = createHarness([makePlayer("p1", "c1", "Ava")], {
+        settings: { difficulty: preset },
+      })
 
       floorIsLavaServerPlugin.onRoundStart(harness.ctx)
       stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
@@ -1700,7 +1713,7 @@ describe("Floor Is Lava server plugin", () => {
       harness.ctx.sessionState.avatars.c1.x = 3.16
       harness.ctx.sessionState.avatars.c1.y = 2.5
 
-      stepLoop(harness, DIFFICULTY_CONFIGS[preset].warningSec.standard)
+      stepLoop(harness, getTierWarningDurationSec(1, preset))
 
       expect(harness.ctx.sessionState.phase).toBe("drop")
       expect(harness.ctx.sessionState.avatars.c1.alive).toBe(preset === "easy")
@@ -1712,13 +1725,9 @@ describe("Floor Is Lava server plugin", () => {
       preset: DifficultyPreset,
       exitWithRemainingSec: number,
     ): number => {
-      const harness = createHarness(
-        [makePlayer("p1", "c1", "Ava")],
-        undefined,
-        {
-          difficulty: preset,
-        },
-      )
+      const harness = createHarness([makePlayer("p1", "c1", "Ava")], {
+        settings: { difficulty: preset },
+      })
 
       floorIsLavaServerPlugin.onRoundStart(harness.ctx)
       stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
@@ -1727,7 +1736,7 @@ describe("Floor Is Lava server plugin", () => {
       const [hazardTile] = warningTiles
       const hazardPos = tileCenter(hazardTile)
       const safePos = tileCenter(findSafeTile(barriers, warningTiles))
-      const warningSec = DIFFICULTY_CONFIGS[preset].warningSec.standard
+      const warningSec = getTierWarningDurationSec(1, preset)
 
       harness.ctx.sessionState.avatars.c1.x = hazardPos.x
       harness.ctx.sessionState.avatars.c1.y = hazardPos.y
@@ -1748,13 +1757,251 @@ describe("Floor Is Lava server plugin", () => {
     expect(runEscapeTest("hard", 0.75)).toBe(1)
   })
 
-  it("completes a fast headless 3-bot simulation (random, greedy, careful) with no NaN or dead ends", () => {
+  it("blocks survivors from sliding into open lava during the 0.8s drop phase", () => {
+    expect(DROP_DURATION_SEC).toBe(0.8)
+
+    const players = [makePlayer("p1", "c1", "Ava")]
+    const harness = createHarness(players)
+
+    floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+    stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
+
+    const safeIsland = new Set<number>([16, 17])
+    const allOtherTiles: number[] = []
+
+    for (let tile = 0; tile < TILE_COUNT; tile += 1) {
+      if (!safeIsland.has(tile)) {
+        allOtherTiles.push(tile)
+      }
+    }
+
+    harness.ctx.sessionState.barriers = []
+    harness.ctx.sessionState.warningTiles = allOtherTiles
+    harness.ctx.sessionState.avatars.c1.x = 2.5
+    harness.ctx.sessionState.avatars.c1.y = 2.5
+
+    stepLoop(harness, STANDARD_WARNING_SEC)
+    expect(harness.ctx.sessionState.phase).toBe("drop")
+
+    floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, players[0], {
+      type: "move",
+      payload: { dx: 0, dy: -1 },
+    })
+    stepLoop(harness, 0.15)
+
+    expect(harness.ctx.sessionState.phase).toBe("drop")
+    expect(harness.ctx.sessionState.avatars.c1.alive).toBe(true)
+    expect(harness.ctx.sessionState.avatars.c1.y).toBeCloseTo(
+      2 + PLAYER_RADIUS,
+      6,
+    )
+    expect(harness.allEvents.some((event) => event.event === "splash")).toBe(
+      false,
+    )
+
+    floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, players[0], {
+      type: "move",
+      payload: { dx: 1, dy: 0 },
+    })
+    stepLoop(harness, 0.6)
+
+    expect(harness.ctx.sessionState.phase).toBe("drop")
+    expect(harness.ctx.sessionState.avatars.c1.alive).toBe(true)
+    expect(harness.ctx.sessionState.avatars.c1.x).toBeCloseTo(
+      4 - PLAYER_RADIUS,
+      6,
+    )
+    expect(harness.allEvents.some((event) => event.event === "splash")).toBe(
+      false,
+    )
+  })
+
+  it("nudges a grace-saved survivor onto the nearest safe tile without adding fake distance", () => {
+    const players = [makePlayer("p1", "c1", "Ava")]
+    const harness = createHarness(players)
+
+    floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+    stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
+
+    harness.ctx.sessionState.barriers = [10]
+    harness.ctx.sessionState.warningTiles = [9, 17]
+    harness.ctx.sessionState.avatars.c1.x = 3.12
+    harness.ctx.sessionState.avatars.c1.y = 2.08
+    harness.ctx.sessionState.avatars.c1.dx = 0
+    harness.ctx.sessionState.avatars.c1.dy = 0
+    harness.ctx.sessionState.avatars.c1.distanceRun = 0
+
+    stepLoop(harness, STANDARD_WARNING_SEC)
+
+    const avatar = harness.ctx.sessionState.avatars.c1
+
+    expect(harness.ctx.sessionState.phase).toBe("drop")
+    expect(avatar.alive).toBe(true)
+    expect(Math.floor(avatar.x)).toBe(2)
+    expect(Math.floor(avatar.y)).toBe(2)
+    expect(avatar.distanceRun).toBe(0)
+
+    floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, players[0], {
+      type: "move",
+      payload: { dx: 1, dy: 0 },
+    })
+    stepLoop(harness, 0.3)
+
+    expect(avatar.alive).toBe(true)
+    expect(avatar.x).toBeLessThanOrEqual(3 - PLAYER_RADIUS + 1e-6)
+  })
+
+  it("spawns late-joining players on safe tiles instead of active lava during drop", () => {
+    const firstPlayer = makePlayer("p1", "c1", "Ava")
+    const latePlayer = makePlayer("p2", "c2", "Ben")
+    const harness = createHarness([firstPlayer])
+
+    floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+    stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
+
+    const safeIsland = new Set<number>([16, 17])
+    const warningTiles: number[] = []
+
+    for (let tile = 0; tile < TILE_COUNT; tile += 1) {
+      if (!safeIsland.has(tile)) {
+        warningTiles.push(tile)
+      }
+    }
+
+    harness.ctx.sessionState.barriers = []
+    harness.ctx.sessionState.warningTiles = warningTiles
+    harness.ctx.sessionState.avatars.c1.x = 2.5
+    harness.ctx.sessionState.avatars.c1.y = 2.5
+    stepLoop(harness, STANDARD_WARNING_SEC)
+
+    expect(harness.ctx.sessionState.phase).toBe("drop")
+    floorIsLavaServerPlugin.onPlayerJoin?.(harness.ctx, latePlayer)
+
+    const lateAvatar = harness.ctx.sessionState.avatars.c2
+    const lateTile =
+      Math.floor(lateAvatar.y) * GRID_COLS + Math.floor(lateAvatar.x)
+
+    expect(safeIsland.has(lateTile)).toBe(true)
+  })
+
+  it("spawns late joiners as spectators during the all-eliminated heatEnding beat", () => {
+    const firstPlayer = makePlayer("p1", "c1", "Ava")
+    const latePlayer = makePlayer("p2", "c2", "Ben")
+    const harness = createHarness([firstPlayer])
+
+    floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+    stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
+
+    const [hazardTile] = harness.ctx.sessionState.warningTiles
+    const hazardPos = tileCenter(hazardTile)
+
+    harness.ctx.sessionState.avatars.c1.x = hazardPos.x
+    harness.ctx.sessionState.avatars.c1.y = hazardPos.y
+    stepLoop(harness, STANDARD_WARNING_SEC)
+
+    expect(harness.ctx.sessionState.avatars.c1.alive).toBe(false)
+    expect(harness.ctx.sessionState.heatEnding).toBe(true)
+
+    floorIsLavaServerPlugin.onPlayerJoin?.(harness.ctx, latePlayer)
+    expect(harness.ctx.sessionState.avatars.c2.alive).toBe(false)
+    expect(harness.ctx.sessionState.avatars.c2.eliminatedWave).toBe(
+      harness.ctx.sessionState.wave,
+    )
+
+    const endBeatIndex = harness.timeouts.length - 1
+    expect(harness.timeouts[endBeatIndex]?.ms).toBe(ALL_ELIMINATED_BEAT_MS)
+    harness.flushTimeoutAt(endBeatIndex)
+
+    expect(harness.ctx.sessionState.avatars.c1.heatsSurvived).toBe(0)
+    expect(harness.ctx.sessionState.avatars.c2.heatsSurvived).toBe(0)
+  })
+
+  it("prevents survival seconds past 100s from overflowing the leaderboard gemPoints bucket", () => {
+    const gemLeader = makePlayer("p1", "c1", "GemLeader")
+    const survivalGrinder = makePlayer("p2", "c2", "SurvivalGrinder")
+    const harness = createHarness([gemLeader, survivalGrinder])
+
+    floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+    stepLoop(harness, COUNTDOWN_DURATION_SEC)
+    harness.fireHeatTimer()
+    harness.flushTimeoutAt(0)
+    stepLoop(harness, COUNTDOWN_DURATION_SEC)
+
+    harness.ctx.sessionState.avatars.c1.heatsSurvived = 4
+    harness.ctx.sessionState.avatars.c1.gemPoints = 2
+    harness.ctx.sessionState.avatars.c1.totalSurvivalSec = 95
+    harness.ctx.sessionState.avatars.c1.alive = false
+    harness.ctx.sessionState.avatars.c2.heatsSurvived = 4
+    harness.ctx.sessionState.avatars.c2.gemPoints = 1
+    harness.ctx.sessionState.avatars.c2.totalSurvivalSec = 140
+    harness.ctx.sessionState.avatars.c2.alive = false
+    harness.fireHeatTimer()
+    harness.flushTimeoutAt(1)
+
+    const result = harness.getEndedResult()
+
+    expect(result).not.toBeNull()
+    expect(result?.leaderboard?.[0]?.clientId).toBe("c1")
+    expect(result?.leaderboard?.[1]?.clientId).toBe("c2")
+  })
+
+  it("keeps Easy-mode Wave 2+ safe islands separated and reachable", () => {
+    const preset = ARENA_PRESETS.find((map) => map.barriers.length === 6)
+
+    expect(preset).toBeDefined()
+
+    const barriers = preset?.barriers ?? []
+    const barrierSet = new Set(barriers)
+    const openCount = TILE_COUNT - barriers.length
+    const w1Warn = selectWarningTiles({
+      barriers,
+      wave: 1,
+      difficulty: "standard",
+      campaignTier: 1,
+      difficultyPreset: "easy",
+      pattern: "islands",
+    })
+    const w1WarnSet = new Set(w1Warn)
+    const w1Safe: number[] = []
+
+    for (let tile = 0; tile < TILE_COUNT; tile += 1) {
+      if (!barrierSet.has(tile) && !w1WarnSet.has(tile)) {
+        w1Safe.push(tile)
+      }
+    }
+
+    const w2Warn = selectWarningTiles({
+      barriers,
+      wave: 2,
+      difficulty: "standard",
+      campaignTier: 1,
+      difficultyPreset: "easy",
+      previousSafeTiles: w1Safe,
+      pattern: "islands",
+    })
+    const w2WarnSet = new Set(w2Warn)
+    const w2Safe = new Set<number>()
+
+    for (let tile = 0; tile < TILE_COUNT; tile += 1) {
+      if (!barrierSet.has(tile) && !w2WarnSet.has(tile)) {
+        w2Safe.add(tile)
+      }
+    }
+
+    expect(openCount - w2Warn.length).toBeGreaterThanOrEqual(
+      DIFFICULTY_CONFIGS.easy.minSafeTiles,
+    )
+    expect(countSafeComponents(w2Safe, barrierSet)).toBeGreaterThanOrEqual(2)
+    expect(getMaxBfsDistToSafe(barriers, w2Warn)).toBeLessThanOrEqual(5)
+  })
+
+  it("completes a fast multi-round headless 3-bot simulation (R1, R2, R3, R7) with no NaN or dead ends", () => {
     const botPlayers = [
       makePlayer("p-rand", "bot-random", "RandomBot"),
       makePlayer("p-greed", "bot-greedy", "GreedyBot"),
       makePlayer("p-care", "bot-careful", "CarefulBot"),
     ]
-    const harness = createHarness(botPlayers)
+    const sharedSession = floorIsLavaServerPlugin.createSessionState()
     let seed = 42
 
     const nextRand = (): number => {
@@ -1807,140 +2054,166 @@ describe("Floor Is Lava server plugin", () => {
       return best
     }
 
-    floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+    const simRounds = [1, 2, 3, 7]
 
-    let firedTimerHeat = 0
-    let flushedTimeoutCount = 0
-    let ticks = 0
-    const maxTicks = 4000
+    for (const roundNumber of simRounds) {
+      const harness = createHarness(botPlayers, {
+        existingSession: sharedSession,
+        roundNumber,
+      })
 
-    while (harness.getEndedResult() === null && ticks < maxTicks) {
-      ticks += 1
-      const state = harness.ctx.sessionState
+      floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+      expect(sharedSession.campaignTier).toBe(resolveCampaignTier(roundNumber))
 
-      if (state.phase === "transition" || state.phase === "celebrate") {
-        while (flushedTimeoutCount < harness.timeouts.length) {
+      let firedTimerHeat = 0
+      let flushedTimeoutCount = 0
+      let ticks = 0
+      const maxTicks = 4000
+
+      while (harness.getEndedResult() === null && ticks < maxTicks) {
+        ticks += 1
+        const state = harness.ctx.sessionState
+
+        if (state.phase === "transition" || state.phase === "celebrate") {
+          while (flushedTimeoutCount < harness.timeouts.length) {
+            const entry = harness.timeouts[flushedTimeoutCount]
+            flushedTimeoutCount += 1
+
+            if (!entry.cancelled) {
+              entry.fn()
+
+              break
+            }
+          }
+
+          continue
+        }
+
+        if (
+          state.heatElapsedSec >= HEAT_DURATION_SEC &&
+          firedTimerHeat < state.heatNumber &&
+          !state.heatEnding
+        ) {
+          firedTimerHeat = state.heatNumber
+          harness.fireHeatTimer()
+
+          continue
+        }
+
+        const randAv = state.avatars["bot-random"]
+
+        if (randAv.alive) {
+          const roll = nextRand()
+          let payload = { dx: nextRand() * 2 - 1, dy: nextRand() * 2 - 1 }
+
+          if (roll < 0.05) {
+            payload = { dx: Number.NaN, dy: 0 }
+          } else if (roll < 0.1) {
+            payload = { dx: 99, dy: -99 }
+          }
+
+          floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, botPlayers[0], {
+            type: "move",
+            payload,
+          })
+        } else {
+          floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, botPlayers[0], {
+            type: "cheer",
+            payload: { label: "GO!" },
+          })
+        }
+
+        const greedAv = state.avatars["bot-greedy"]
+
+        if (greedAv.alive) {
+          const gold = state.gems.find((gem) => gem.kind === "gold")
+          const targetGem = gold ?? state.gems.at(0)
+          const target =
+            targetGem !== undefined
+              ? { x: targetGem.x, y: targetGem.y }
+              : pickNearestSafe(state, greedAv)
+          const vec = vectorToward(greedAv, target)
+
+          floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, botPlayers[1], {
+            type: "move",
+            payload: vec,
+          })
+        }
+
+        const careAv = state.avatars["bot-careful"]
+
+        if (careAv.alive) {
+          const ruby = state.gems.find(
+            (gem) =>
+              gem.kind === "ruby" && !state.warningTiles.includes(gem.tile),
+          )
+          const safeTarget =
+            state.phase === "warning" || state.phase === "drop" || !ruby
+              ? pickNearestSafe(state, careAv)
+              : { x: ruby.x, y: ruby.y }
+          const vec = vectorToward(careAv, safeTarget)
+
+          floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, botPlayers[2], {
+            type: "move",
+            payload: vec,
+          })
+        }
+
+        harness.tick(1 / SERVER_HZ)
+
+        if (state.heatEnding && flushedTimeoutCount < harness.timeouts.length) {
           const entry = harness.timeouts[flushedTimeoutCount]
           flushedTimeoutCount += 1
 
           if (!entry.cancelled) {
             entry.fn()
-
-            break
           }
         }
 
-        continue
-      }
+        const barrierSet = new Set(state.barriers)
+        const lavaSet = new Set(state.lavaTiles)
 
-      if (
-        state.heatElapsedSec >= HEAT_DURATION_SEC &&
-        firedTimerHeat < state.heatNumber &&
-        !state.heatEnding
-      ) {
-        firedTimerHeat = state.heatNumber
-        harness.fireHeatTimer()
+        for (const player of botPlayers) {
+          const avatar = state.avatars[player.clientId]
 
-        continue
-      }
+          expect(Number.isFinite(avatar.x)).toBe(true)
+          expect(Number.isFinite(avatar.y)).toBe(true)
+          expect(Number.isFinite(avatar.distanceRun)).toBe(true)
+          expect(Number.isFinite(avatar.totalSurvivalSec)).toBe(true)
+          expect(avatar.x).toBeGreaterThanOrEqual(PLAYER_RADIUS - 1e-6)
+          expect(avatar.x).toBeLessThanOrEqual(GRID_COLS - PLAYER_RADIUS + 1e-6)
+          expect(avatar.y).toBeGreaterThanOrEqual(PLAYER_RADIUS - 1e-6)
+          expect(avatar.y).toBeLessThanOrEqual(GRID_ROWS - PLAYER_RADIUS + 1e-6)
 
-      const randAv = state.avatars["bot-random"]
+          if (avatar.alive) {
+            const tile = Math.floor(avatar.y) * GRID_COLS + Math.floor(avatar.x)
 
-      if (randAv.alive) {
-        const roll = nextRand()
-        let payload = { dx: nextRand() * 2 - 1, dy: nextRand() * 2 - 1 }
+            expect(barrierSet.has(tile)).toBe(false)
 
-        if (roll < 0.05) {
-          payload = { dx: Number.NaN, dy: 0 }
-        } else if (roll < 0.1) {
-          payload = { dx: 99, dy: -99 }
-        }
-
-        floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, botPlayers[0], {
-          type: "move",
-          payload,
-        })
-      } else {
-        floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, botPlayers[0], {
-          type: "cheer",
-          payload: { label: "GO!" },
-        })
-      }
-
-      const greedAv = state.avatars["bot-greedy"]
-
-      if (greedAv.alive) {
-        const gold = state.gems.find((gem) => gem.kind === "gold")
-        const targetGem = gold ?? state.gems.at(0)
-        const target =
-          targetGem !== undefined
-            ? { x: targetGem.x, y: targetGem.y }
-            : pickNearestSafe(state, greedAv)
-        const vec = vectorToward(greedAv, target)
-
-        floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, botPlayers[1], {
-          type: "move",
-          payload: vec,
-        })
-      }
-
-      const careAv = state.avatars["bot-careful"]
-
-      if (careAv.alive) {
-        const ruby = state.gems.find(
-          (gem) =>
-            gem.kind === "ruby" && !state.warningTiles.includes(gem.tile),
-        )
-        const safeTarget =
-          state.phase === "warning" || state.phase === "drop" || !ruby
-            ? pickNearestSafe(state, careAv)
-            : { x: ruby.x, y: ruby.y }
-        const vec = vectorToward(careAv, safeTarget)
-
-        floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, botPlayers[2], {
-          type: "move",
-          payload: vec,
-        })
-      }
-
-      harness.tick(1 / SERVER_HZ)
-
-      if (state.heatEnding && flushedTimeoutCount < harness.timeouts.length) {
-        const entry = harness.timeouts[flushedTimeoutCount]
-        flushedTimeoutCount += 1
-
-        if (!entry.cancelled) {
-          entry.fn()
+            if (state.phase === "drop") {
+              expect(lavaSet.has(tile)).toBe(false)
+            }
+          }
         }
       }
 
-      const barrierSet = new Set(state.barriers)
+      const result = harness.getEndedResult()
 
-      for (const player of botPlayers) {
-        const avatar = state.avatars[player.clientId]
-
-        expect(Number.isFinite(avatar.x)).toBe(true)
-        expect(Number.isFinite(avatar.y)).toBe(true)
-        expect(Number.isFinite(avatar.distanceRun)).toBe(true)
-        expect(Number.isFinite(avatar.totalSurvivalSec)).toBe(true)
-        expect(avatar.x).toBeGreaterThanOrEqual(PLAYER_RADIUS - 1e-6)
-        expect(avatar.x).toBeLessThanOrEqual(GRID_COLS - PLAYER_RADIUS + 1e-6)
-        expect(avatar.y).toBeGreaterThanOrEqual(PLAYER_RADIUS - 1e-6)
-        expect(avatar.y).toBeLessThanOrEqual(GRID_ROWS - PLAYER_RADIUS + 1e-6)
-
-        if (avatar.alive) {
-          const tile = Math.floor(avatar.y) * GRID_COLS + Math.floor(avatar.x)
-
-          expect(barrierSet.has(tile)).toBe(false)
-        }
-      }
+      expect(ticks).toBeLessThan(maxTicks)
+      expect(result).not.toBeNull()
+      expect(result?.awards).toEqual([])
+      expect(result?.leaderboard).toHaveLength(3)
     }
 
-    const result = harness.getEndedResult()
+    expect(sharedSession.roundsCompleted).toBe(simRounds.length)
+    expect(sharedSession.totalHeatsCompleted).toBe(
+      simRounds.length * HEATS_PER_ROUND,
+    )
 
-    expect(ticks).toBeLessThan(maxTicks)
-    expect(result).not.toBeNull()
-    expect(result?.leaderboard).toHaveLength(3)
-    expect(result?.awards.length).toBeGreaterThan(0)
+    const sessionAwards =
+      floorIsLavaServerPlugin.getSessionAwards?.(sharedSession, botPlayers) ??
+      []
+
+    expect(sessionAwards.length).toBeGreaterThan(0)
   })
 })

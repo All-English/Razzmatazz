@@ -21,29 +21,31 @@ export const PLAYER_SPEED = 2.4
 
 export const LAVA_GRACE_MARGIN = 0.14
 
-export const HEAT_DURATION_SEC = 25
+export const HEAT_DURATION_SEC = 20
 
-export const TOTAL_HEATS = 3
+export const HEATS_PER_ROUND = 2
+
+export const MAX_CAMPAIGN_TIER = 6
 
 export const COUNTDOWN_DURATION_SEC = 3.0
 
 export const SCRAMBLE_DURATION_SEC = 0.6
 
-export const STANDARD_WARNING_SEC = 2.8
+export const STANDARD_WARNING_SEC = 2.85
 
 export const SPICY_WARNING_SEC = 2.55
 
 export const INFERNO_WARNING_SEC = 2.35
 
-export const DROP_DURATION_SEC = 1.0
+export const DROP_DURATION_SEC = 0.8
 
 export const TRANSITION_DURATION_SEC = 1.6
 
-export const ALL_ELIMINATED_BEAT_MS = 1500
+export const ALL_ELIMINATED_BEAT_MS = 1150
 
-export const ALL_ELIMINATED_FINALE_MS = 2500
+export const ALL_ELIMINATED_FINALE_MS = 2200
 
-export const CELEBRATE_BEAT_MS = 3600
+export const CELEBRATE_BEAT_MS = 2500
 
 export const CLOSE_CALL_WINDOW_SEC = 1.0
 
@@ -68,9 +70,7 @@ const SPAWN_JITTER = 0.18
 const MIN_SAFE_TILES = 5
 const MAX_BFS_DIST = 5
 const MAX_WAVE_SHUFFLE_RETRIES = 24
-const STANDARD_DANGER_RATIOS = [0.48, 0.6, 0.7, 0.78] as const
-const SPICY_DANGER_RATIOS = [0.52, 0.64, 0.74, 0.8] as const
-const INFERNO_DANGER_RATIOS = [0.55, 0.68, 0.76, 0.82] as const
+const RECENT_MAP_HISTORY_LIMIT = 2
 const ALLOWED_CHEERS = ["GO!", "NICE!", "RUN!", "WOO!"] as const
 const ALLOWED_CHEER_SET = new Set<string>(ALLOWED_CHEERS)
 const ORTHO_DIRS = [
@@ -82,10 +82,93 @@ const ORTHO_DIRS = [
 
 export type MapDifficulty = "standard" | "spicy" | "inferno"
 
+export type CampaignTier = 1 | 2 | 3 | 4 | 5 | 6
+
+export interface CampaignTierConfig {
+  tier: CampaignTier
+  label: string
+  difficulty: MapDifficulty
+  warningSec: number
+  dangerRatios: readonly [number, number, number, number]
+}
+
+export const CAMPAIGN_TIERS: Readonly<
+  Record<CampaignTier, CampaignTierConfig>
+> = {
+  1: {
+    tier: 1,
+    label: "Standard Warmup",
+    difficulty: "standard",
+    warningSec: STANDARD_WARNING_SEC,
+    dangerRatios: [0.44, 0.56, 0.66, 0.74],
+  },
+  2: {
+    tier: 2,
+    label: "Standard+",
+    difficulty: "standard",
+    warningSec: 2.7,
+    dangerRatios: [0.48, 0.6, 0.7, 0.78],
+  },
+  3: {
+    tier: 3,
+    label: "Spicy",
+    difficulty: "spicy",
+    warningSec: SPICY_WARNING_SEC,
+    dangerRatios: [0.52, 0.64, 0.74, 0.8],
+  },
+  4: {
+    tier: 4,
+    label: "Spicy+",
+    difficulty: "spicy",
+    warningSec: 2.45,
+    dangerRatios: [0.54, 0.66, 0.75, 0.81],
+  },
+  5: {
+    tier: 5,
+    label: "Inferno",
+    difficulty: "inferno",
+    warningSec: INFERNO_WARNING_SEC,
+    dangerRatios: [0.56, 0.68, 0.77, 0.82],
+  },
+  6: {
+    tier: 6,
+    label: "Magma Finale",
+    difficulty: "inferno",
+    warningSec: 2.25,
+    dangerRatios: [0.58, 0.7, 0.78, 0.84],
+  },
+}
+
+export function resolveCampaignTier(roundNumber: number): CampaignTier {
+  if (!Number.isFinite(roundNumber) || roundNumber <= 1) {
+    return 1
+  }
+
+  const clamped = Math.min(MAX_CAMPAIGN_TIER, Math.floor(roundNumber))
+
+  if (clamped === 2) {
+    return 2
+  }
+
+  if (clamped === 3) {
+    return 3
+  }
+
+  if (clamped === 4) {
+    return 4
+  }
+
+  if (clamped === 5) {
+    return 5
+  }
+
+  return 6
+}
+
 export type DifficultyPreset = "easy" | "normal" | "hard"
 
 export interface DifficultyConfig {
-  warningSec: Readonly<Record<MapDifficulty, number>>
+  warningSecOffset: number
   dangerRatioOffset: number
   maxDangerRatio: number
   minSafeTiles: number
@@ -97,11 +180,7 @@ export const DIFFICULTY_CONFIGS: Readonly<
   Record<DifficultyPreset, DifficultyConfig>
 > = {
   easy: {
-    warningSec: {
-      standard: 3.5,
-      spicy: 3.2,
-      inferno: 2.95,
-    },
+    warningSecOffset: 0.65,
     dangerRatioOffset: -0.12,
     maxDangerRatio: 0.72,
     minSafeTiles: 7,
@@ -109,11 +188,7 @@ export const DIFFICULTY_CONFIGS: Readonly<
     lavaGraceMargin: 0.18,
   },
   normal: {
-    warningSec: {
-      standard: STANDARD_WARNING_SEC,
-      spicy: SPICY_WARNING_SEC,
-      inferno: INFERNO_WARNING_SEC,
-    },
+    warningSecOffset: 0,
     dangerRatioOffset: 0,
     maxDangerRatio: 0.85,
     minSafeTiles: MIN_SAFE_TILES,
@@ -121,11 +196,7 @@ export const DIFFICULTY_CONFIGS: Readonly<
     lavaGraceMargin: LAVA_GRACE_MARGIN,
   },
   hard: {
-    warningSec: {
-      standard: 2.4,
-      spicy: 2.2,
-      inferno: 2.05,
-    },
+    warningSecOffset: -0.35,
     dangerRatioOffset: 0.06,
     maxDangerRatio: 0.85,
     minSafeTiles: 4,
@@ -133,6 +204,19 @@ export const DIFFICULTY_CONFIGS: Readonly<
     lavaGraceMargin: LAVA_GRACE_MARGIN,
   },
 }
+
+export const getTierWarningDurationSec = (
+  tier: CampaignTier,
+  preset: DifficultyPreset = "normal",
+): number =>
+  Math.max(
+    1.5,
+    roundTenth(
+      (CAMPAIGN_TIERS[tier].warningSec +
+        DIFFICULTY_CONFIGS[preset].warningSecOffset) *
+        10,
+    ) / 10,
+  )
 
 export function resolveDifficultyPreset(
   settings?: Readonly<MinigameSettingsValues>,
@@ -178,12 +262,18 @@ export interface FloorIsLavaFrameAvatar {
   stumbleProgress: number | null
   eliminatedWave: number | null
   heatsSurvived: number
+  roundHeatsSurvived: number
   gemPoints: number
+  roundGemPoints: number
 }
 
 export interface FloorIsLavaFrame {
-  heatNumber: 1 | 2 | 3
-  totalHeats: 3
+  roundNumber: number
+  campaignTier: CampaignTier
+  tierLabel: string
+  heatNumber: 1 | 2
+  totalHeats: 2
+  totalHeatsCompleted: number
   mapId: string
   mapName: string
   difficulty: MapDifficulty
@@ -210,10 +300,12 @@ export interface FloorIsLavaAvatarState {
   stumbleUntilSec: number | null
   eliminatedWave: number | null
   heatsSurvived: number
+  roundHeatsSurvived: number
   totalSurvivalSec: number
   distanceRun: number
   closeCalls: number
   gemPoints: number
+  roundGemPoints: number
   wasOnWarningTile: boolean
   pendingCloseCallWave: number | null
   lastCheerSec: number
@@ -223,7 +315,15 @@ export interface FloorIsLavaSession {
   usedStandardIds: string[]
   usedSpicyIds: string[]
   usedInfernoIds: string[]
-  heatNumber: 1 | 2 | 3
+  usedEndlessIds: string[]
+  recentMapIds: string[]
+  lastWavePattern: WarningPattern | null
+  roundNumber: number
+  campaignTier: CampaignTier
+  tierLabel: string
+  heatNumber: 1 | 2
+  totalHeatsCompleted: number
+  roundsCompleted: number
   mapId: string
   mapName: string
   difficulty: MapDifficulty
@@ -249,6 +349,15 @@ export interface FloorIsLavaSession {
   heatResolved: boolean
   roundFinished: boolean
   nextEventSeq: number
+  cachedBarriersRef: number[] | null
+  cachedWarningRef: number[] | null
+  cachedLavaRef: number[] | null
+  cachedSolidBarriersRef: number[] | null
+  cachedSolidLavaRef: number[] | null
+  cachedBarrierSet: Set<number>
+  cachedWarningSet: Set<number>
+  cachedLavaSet: Set<number>
+  cachedSolidTiles: number[]
   stopLoop: (() => void) | null
   stopHeatTimer: (() => void) | null
   stopPhaseTimeout: (() => void) | null
@@ -355,35 +464,19 @@ const manhattanDist = (left: number, right: number): number =>
 
 const roundTenth = (value: number): number => Math.round(value * 10) / 10
 
-const getWarningDurationSec = (
-  difficulty: MapDifficulty,
-  preset: DifficultyPreset = "normal",
-): number => DIFFICULTY_CONFIGS[preset].warningSec[difficulty]
+const getDangerRatiosForTier = (tier: CampaignTier): readonly number[] =>
+  CAMPAIGN_TIERS[tier].dangerRatios
 
-const getDangerRatios = (difficulty: MapDifficulty): readonly number[] => {
+const tierFromDifficulty = (difficulty: MapDifficulty): CampaignTier => {
   if (difficulty === "inferno") {
-    return INFERNO_DANGER_RATIOS
+    return 5
   }
 
   if (difficulty === "spicy") {
-    return SPICY_DANGER_RATIOS
+    return 3
   }
 
-  return STANDARD_DANGER_RATIOS
-}
-
-const getNextHeatNumber = (current: 1 | 2 | 3): 2 | 3 => (current === 1 ? 2 : 3)
-
-const getHeatDifficulty = (heatNumber: 1 | 2 | 3): MapDifficulty => {
-  if (heatNumber === 3) {
-    return "inferno"
-  }
-
-  if (heatNumber === 2) {
-    return "spicy"
-  }
-
-  return "standard"
+  return 1
 }
 
 const getDeckForDifficulty = (
@@ -399,6 +492,33 @@ const getDeckForDifficulty = (
   }
 
   return state.usedStandardIds
+}
+
+const getCachedBarrierSet = (state: FloorIsLavaSession): Set<number> => {
+  if (state.cachedBarriersRef !== state.barriers) {
+    state.cachedBarrierSet = new Set(state.barriers)
+    state.cachedBarriersRef = state.barriers
+  }
+
+  return state.cachedBarrierSet
+}
+
+const getCachedWarningSet = (state: FloorIsLavaSession): Set<number> => {
+  if (state.cachedWarningRef !== state.warningTiles) {
+    state.cachedWarningSet = new Set(state.warningTiles)
+    state.cachedWarningRef = state.warningTiles
+  }
+
+  return state.cachedWarningSet
+}
+
+const getCachedLavaSet = (state: FloorIsLavaSession): Set<number> => {
+  if (state.cachedLavaRef !== state.lavaTiles) {
+    state.cachedLavaSet = new Set(state.lavaTiles)
+    state.cachedLavaRef = state.lavaTiles
+  }
+
+  return state.cachedLavaSet
 }
 
 const getOpenTiles = (barriers: readonly number[]): number[] => {
@@ -811,10 +931,43 @@ const pickOpenTileSpawn = (
   )
 }
 
+const pickSafeOpenTileSpawn = (
+  state: FloorIsLavaSession,
+): { x: number; y: number } => {
+  if (state.lavaTiles.length === 0) {
+    return pickOpenTileSpawn(state.barriers)
+  }
+
+  const hazardSet = new Set<number>([...state.barriers, ...state.lavaTiles])
+  const safeTiles: number[] = []
+
+  for (let index = 0; index < TILE_COUNT; index += 1) {
+    if (!hazardSet.has(index)) {
+      safeTiles.push(index)
+    }
+  }
+
+  if (safeTiles.length === 0) {
+    return pickOpenTileSpawn(state.barriers)
+  }
+
+  const chosenTile = safeTiles[Math.floor(Math.random() * safeTiles.length)]
+  const col = tileCol(chosenTile)
+  const row = tileRow(chosenTile)
+  const jitterX = (Math.random() * 2 - 1) * SPAWN_JITTER
+  const jitterY = (Math.random() * 2 - 1) * SPAWN_JITTER
+
+  return resolveArenaCollision(
+    { x: col + 0.5 + jitterX, y: row + 0.5 + jitterY },
+    getSolidTiles(state),
+  )
+}
+
 const createFreshAvatar = (
   barriers: readonly number[],
+  spawnOverride?: { x: number; y: number },
 ): FloorIsLavaAvatarState => {
-  const spawn = pickOpenTileSpawn(barriers)
+  const spawn = spawnOverride ?? pickOpenTileSpawn(barriers)
 
   return {
     x: spawn.x,
@@ -827,10 +980,12 @@ const createFreshAvatar = (
     stumbleUntilSec: null,
     eliminatedWave: null,
     heatsSurvived: 0,
+    roundHeatsSurvived: 0,
     totalSurvivalSec: 0,
     distanceRun: 0,
     closeCalls: 0,
     gemPoints: 0,
+    roundGemPoints: 0,
     wasOnWarningTile: false,
     pendingCloseCallWave: null,
     lastCheerSec: -CHEER_COOLDOWN_SEC,
@@ -853,7 +1008,19 @@ const ensureAvatar = (
     return existing
   }
 
-  const created = createFreshAvatar(state.barriers)
+  const created = createFreshAvatar(
+    state.barriers,
+    pickSafeOpenTileSpawn(state),
+  )
+
+  if (
+    state.heatEnding ||
+    state.phase === "transition" ||
+    state.phase === "celebrate"
+  ) {
+    created.alive = false
+    created.eliminatedWave = state.wave
+  }
 
   state.avatars[clientId] = created
 
@@ -946,21 +1113,44 @@ export function resolveArenaCollision(
 export function pickNextMap(
   usedIds: string[],
   difficulty: MapDifficulty,
+  excludeIds: readonly string[] = [],
 ): ArenaPreset {
   const pool = ARENA_PRESETS.filter(
     (preset) => preset.difficulty === difficulty,
   )
+
+  return pickFromPool(usedIds, pool, excludeIds)
+}
+
+const pickFromPool = (
+  usedIds: string[],
+  pool: readonly ArenaPreset[],
+  excludeIds: readonly string[],
+): ArenaPreset => {
   const usedSet = new Set(usedIds)
-  let available = pool.filter((preset) => !usedSet.has(preset.id))
+  const excludeSet = new Set(excludeIds)
+  let available = pool.filter(
+    (preset) => !usedSet.has(preset.id) && !excludeSet.has(preset.id),
+  )
+
+  if (available.length === 0) {
+    available = pool.filter((preset) => !usedSet.has(preset.id))
+  }
 
   if (available.length === 0) {
     const lastId = usedIds.at(-1)
 
     usedIds.length = 0
-    available = pool.filter((preset) => preset.id !== lastId)
+    available = pool.filter(
+      (preset) => preset.id !== lastId && !excludeSet.has(preset.id),
+    )
 
     if (available.length === 0) {
-      available = pool
+      available = pool.filter((preset) => preset.id !== lastId)
+    }
+
+    if (available.length === 0) {
+      available = [...pool]
     }
   }
 
@@ -971,10 +1161,58 @@ export function pickNextMap(
   return selected
 }
 
+const recordRecentMap = (state: FloorIsLavaSession, mapId: string): void => {
+  state.recentMapIds.push(mapId)
+
+  while (state.recentMapIds.length > RECENT_MAP_HISTORY_LIMIT) {
+    state.recentMapIds.shift()
+  }
+}
+
+export function pickNextArenaForRound(state: FloorIsLavaSession): ArenaPreset {
+  const selected =
+    state.roundNumber > MAX_CAMPAIGN_TIER
+      ? pickFromPool(state.usedEndlessIds, ARENA_PRESETS, state.recentMapIds)
+      : pickNextMap(
+          getDeckForDifficulty(
+            state,
+            CAMPAIGN_TIERS[state.campaignTier].difficulty,
+          ),
+          CAMPAIGN_TIERS[state.campaignTier].difficulty,
+          state.recentMapIds,
+        )
+
+  recordRecentMap(state, selected.id)
+
+  return selected
+}
+
+const pickNextWavePattern = (state: FloorIsLavaSession): WarningPattern => {
+  if (state.lastWavePattern === null) {
+    const initial: WarningPattern = Math.random() < 0.5 ? "islands" : "scatter"
+
+    state.lastWavePattern = initial
+
+    return initial
+  }
+
+  const alternate: WarningPattern =
+    state.lastWavePattern === "islands" ? "scatter" : "islands"
+  const next: WarningPattern =
+    state.roundNumber > MAX_CAMPAIGN_TIER || Math.random() < 0.72
+      ? alternate
+      : state.lastWavePattern
+
+  state.lastWavePattern = next
+
+  return next
+}
+
 export function selectWarningTiles(options: {
   barriers: readonly number[]
   wave: number
   difficulty: MapDifficulty
+  campaignTier?: CampaignTier
   difficultyPreset?: DifficultyPreset
   previousSafeTiles?: readonly number[]
   pattern?: WarningPattern
@@ -983,18 +1221,20 @@ export function selectWarningTiles(options: {
     barriers,
     wave,
     difficulty,
+    campaignTier,
     difficultyPreset,
     previousSafeTiles,
     pattern,
   } = options
   const config = DIFFICULTY_CONFIGS[difficultyPreset ?? "normal"]
+  const resolvedTier = campaignTier ?? tierFromDifficulty(difficulty)
   const openTiles = getOpenTiles(barriers)
 
   if (openTiles.length <= config.minSafeTiles) {
     return []
   }
 
-  const ratios = getDangerRatios(difficulty)
+  const ratios = getDangerRatiosForTier(resolvedTier)
   const ratioIndex = clamp(Math.floor(wave) - 1, 0, ratios.length - 1)
   const ratio = clamp(
     ratios[ratioIndex] + config.dangerRatioOffset,
@@ -1016,37 +1256,20 @@ export function selectWarningTiles(options: {
     ? openTiles.filter((tile) => !prevSafeSet.has(tile))
     : openTiles
 
-  if (eligibleSafePool.length < safeCount) {
-    const safeSet = new Set<number>(eligibleSafePool)
-    const prevCandidates = shuffleTiles(
-      openTiles.filter((tile) => prevSafeSet.has(tile)),
-    )
-
-    for (const tile of prevCandidates) {
-      if (safeSet.size >= safeCount) {
-        break
-      }
-
-      safeSet.add(tile)
-    }
-
-    return openTiles
-      .filter((tile) => !safeSet.has(tile))
-      .sort((left, right) => left - right)
-  }
-
   const mode: WarningPattern =
     pattern ?? (Math.random() < 0.5 ? "islands" : "scatter")
+  const safePool =
+    eligibleSafePool.length >= safeCount ? eligibleSafePool : openTiles
 
   for (let attempt = 0; attempt < MAX_WAVE_SHUFFLE_RETRIES; attempt += 1) {
     const safeSet =
       mode === "islands"
         ? tryBuildIslandsSafeSet({
-            candidatePool: eligibleSafePool,
+            candidatePool: safePool,
             safeCount,
             barrierSet,
           })
-        : new Set(shuffleTiles(eligibleSafePool).slice(0, safeCount))
+        : new Set(shuffleTiles(safePool).slice(0, safeCount))
 
     if (
       safeSet !== null &&
@@ -1060,7 +1283,7 @@ export function selectWarningTiles(options: {
 
   return buildFallbackWarningTiles({
     openTiles,
-    candidatePool: eligibleSafePool,
+    candidatePool: safePool,
     safeCount,
     barrierSet,
   })
@@ -1097,6 +1320,52 @@ export function isFootInLava(options: {
   }
 
   return true
+}
+
+const nudgeOntoNearestSafeTile = (options: {
+  x: number
+  y: number
+  lavaTiles: ReadonlySet<number>
+  barriers: ReadonlySet<number>
+}): { x: number; y: number } => {
+  const { x, y, lavaTiles, barriers } = options
+
+  if (!lavaTiles.has(tileIndexOf(x, y))) {
+    return { x, y }
+  }
+
+  let bestCol = -1
+  let bestRow = -1
+  let bestDistSq = Number.POSITIVE_INFINITY
+
+  for (let index = 0; index < TILE_COUNT; index += 1) {
+    if (barriers.has(index) || lavaTiles.has(index)) {
+      continue
+    }
+
+    const col = tileCol(index)
+    const row = tileRow(index)
+    const closestX = clamp(x, col, col + 1)
+    const closestY = clamp(y, row, row + 1)
+    const diffX = x - closestX
+    const diffY = y - closestY
+    const distSq = diffX * diffX + diffY * diffY
+
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq
+      bestCol = col
+      bestRow = row
+    }
+  }
+
+  if (bestCol === -1) {
+    return { x, y }
+  }
+
+  return {
+    x: clamp(x, bestCol + PLAYER_RADIUS, bestCol + 1 - PLAYER_RADIUS),
+    y: clamp(y, bestRow + PLAYER_RADIUS, bestRow + 1 - PLAYER_RADIUS),
+  }
 }
 
 const buildSafeComponentMap = (
@@ -1237,7 +1506,17 @@ export function spawnWaveGems(options: {
     const unoccupiedSafe = remainingSafe.filter(
       (tile) => !occupiedTiles.has(tile),
     )
-    const rubyPool = unoccupiedSafe.length > 0 ? unoccupiedSafe : remainingSafe
+    const clearOfBarriersSafe = unoccupiedSafe.filter(
+      (tile) => !barrierSet.has(tile + GRID_COLS),
+    )
+    let rubyPool = remainingSafe
+
+    if (clearOfBarriersSafe.length > 0) {
+      rubyPool = clearOfBarriersSafe
+    } else if (unoccupiedSafe.length > 0) {
+      rubyPool = unoccupiedSafe
+    }
+
     const scored = rubyPool.map((tile) => {
       const compId = componentByTile.get(tile)
       const newComponentBonus =
@@ -1276,7 +1555,17 @@ export function spawnWaveGems(options: {
     const unoccupiedGold = goldBasePool.filter(
       (tile) => !occupiedTiles.has(tile),
     )
-    const goldPool = unoccupiedGold.length > 0 ? unoccupiedGold : goldBasePool
+    const clearOfBarriersGold = unoccupiedGold.filter(
+      (tile) => !barrierSet.has(tile + GRID_COLS),
+    )
+    let goldPool = goldBasePool
+
+    if (clearOfBarriersGold.length > 0) {
+      goldPool = clearOfBarriersGold
+    } else if (unoccupiedGold.length > 0) {
+      goldPool = unoccupiedGold
+    }
+
     const scoredGold = goldPool.map((tile) => {
       const farFromPrev = distanceFromTargets(tile, previousSafeTiles)
       const spreadFromChosen =
@@ -1337,7 +1626,11 @@ export function buildFloorIsLavaAwards(
   }
 
   if (maxHeatsSurvived > 0) {
-    const label = `${Math.min(maxHeatsSurvived, TOTAL_HEATS)}/${TOTAL_HEATS} Rounds Finished`
+    const totalHeats = Math.max(
+      sessionState.totalHeatsCompleted,
+      maxHeatsSurvived,
+    )
+    const label = `${Math.min(maxHeatsSurvived, totalHeats)}/${totalHeats} Heats Survived`
     const survivorWinners = players
       .filter(
         (player) =>
@@ -1500,13 +1793,19 @@ const buildFrame = (state: FloorIsLavaSession): FloorIsLavaFrame => {
       stumbleProgress,
       eliminatedWave: avatar.eliminatedWave,
       heatsSurvived: avatar.heatsSurvived,
+      roundHeatsSurvived: avatar.roundHeatsSurvived,
       gemPoints: avatar.gemPoints,
+      roundGemPoints: avatar.roundGemPoints,
     }
   }
 
   return {
+    roundNumber: state.roundNumber,
+    campaignTier: state.campaignTier,
+    tierLabel: state.tierLabel,
     heatNumber: state.heatNumber,
-    totalHeats: TOTAL_HEATS,
+    totalHeats: HEATS_PER_ROUND,
+    totalHeatsCompleted: state.totalHeatsCompleted,
     mapId: state.mapId,
     mapName: state.mapName,
     difficulty: state.difficulty,
@@ -1531,12 +1830,30 @@ const nextEventId = (state: FloorIsLavaSession): number => {
   return id
 }
 
+const getSolidTiles = (state: FloorIsLavaSession): readonly number[] => {
+  if (state.phase === "drop" && state.lavaTiles.length > 0) {
+    if (
+      state.cachedSolidBarriersRef !== state.barriers ||
+      state.cachedSolidLavaRef !== state.lavaTiles
+    ) {
+      state.cachedSolidTiles = [...state.barriers, ...state.lavaTiles]
+      state.cachedSolidBarriersRef = state.barriers
+      state.cachedSolidLavaRef = state.lavaTiles
+    }
+
+    return state.cachedSolidTiles
+  }
+
+  return state.barriers
+}
+
 const moveAlivePlayers = (
   ctx: MinigameServerContext<FloorIsLavaSession>,
   dtSec: number,
   players: readonly MinigamePlayer[],
 ): void => {
   const { sessionState } = ctx
+  const solidTiles = getSolidTiles(sessionState)
 
   for (const player of players) {
     const avatar = ensureAvatar(sessionState, player.clientId)
@@ -1560,14 +1877,18 @@ const moveAlivePlayers = (
         x: prevX + avatar.dx * PLAYER_SPEED * dtSec,
         y: prevY + avatar.dy * PLAYER_SPEED * dtSec,
       },
-      sessionState.barriers,
+      solidTiles,
     )
     const movedDist = Math.hypot(nextPos.x - prevX, nextPos.y - prevY)
+    const isMoving = Math.hypot(avatar.dx, avatar.dy) >= MOVE_DEADZONE
 
     avatar.x = nextPos.x
     avatar.y = nextPos.y
-    avatar.distanceRun += movedDist
-    avatar.moving = Math.hypot(avatar.dx, avatar.dy) >= MOVE_DEADZONE
+    avatar.moving = isMoving
+
+    if (isMoving) {
+      avatar.distanceRun += movedDist
+    }
   }
 }
 
@@ -1614,6 +1935,7 @@ const collectWaveGems = (
 
     if (winnerPlayer !== null && winnerAvatar !== null) {
       winnerAvatar.gemPoints += gem.value
+      winnerAvatar.roundGemPoints += gem.value
       ctx.emitToAll("gemPickup", {
         id: nextEventId(sessionState),
         gemId: gem.id,
@@ -1633,14 +1955,14 @@ const collectWaveGems = (
 }
 
 const updateCloseCallFlags = (
-  ctx: MinigameServerContext<FloorIsLavaSession>,
+  sessionState: FloorIsLavaSession,
+  players: readonly MinigamePlayer[],
   warningSet: ReadonlySet<number>,
 ): void => {
-  const { sessionState } = ctx
   const closeCallWindow =
     DIFFICULTY_CONFIGS[sessionState.difficultyPreset].closeCallWindowSec
 
-  for (const player of ctx.players) {
+  for (const player of players) {
     const avatar = getAvatar(sessionState, player.clientId)
 
     if (avatar === undefined || !avatar.alive) {
@@ -1690,14 +2012,15 @@ const eliminatePlayer = (
 
 const checkLavaAndCloseCalls = (
   ctx: MinigameServerContext<FloorIsLavaSession>,
+  players: readonly MinigamePlayer[],
   confirmCloseCalls: boolean,
 ): number => {
   const { sessionState } = ctx
-  const lavaSet = new Set(sessionState.lavaTiles)
-  const barrierSet = new Set(sessionState.barriers)
+  const lavaSet = getCachedLavaSet(sessionState)
+  const barrierSet = getCachedBarrierSet(sessionState)
   let aliveCount = 0
 
-  for (const player of ctx.players) {
+  for (const player of players) {
     const avatar = getAvatar(sessionState, player.clientId)
 
     if (avatar === undefined || !avatar.alive) {
@@ -1749,14 +2072,18 @@ const resetWaveFlags = (state: FloorIsLavaSession): void => {
 
 const buildScoreLabel = (options: {
   heatsSurvived: number
+  totalHeatsCompleted: number
   totalSurvivalSec: number
   gemPoints: number
 }): string => {
-  const { heatsSurvived, totalSurvivalSec, gemPoints } = options
+  const { heatsSurvived, totalHeatsCompleted, totalSurvivalSec, gemPoints } =
+    options
   let baseLabel = `${roundTenth(totalSurvivalSec).toFixed(1)}s safe`
 
   if (heatsSurvived > 0) {
-    baseLabel = `${Math.min(heatsSurvived, TOTAL_HEATS)}/${TOTAL_HEATS} Rounds Finished`
+    const total = Math.max(totalHeatsCompleted, heatsSurvived)
+
+    baseLabel = `${Math.min(heatsSurvived, total)}/${total} Heats Survived`
   }
 
   if (gemPoints > 0) {
@@ -1785,15 +2112,16 @@ const finishRound = (ctx: MinigameServerContext<FloorIsLavaSession>): void => {
       const gemPoints = avatar?.gemPoints ?? 0
       const totalSurvivalSec = avatar?.totalSurvivalSec ?? 0
       const score =
-        heatsSurvived * 1_000_000 +
-        gemPoints * 1_000 +
-        Math.round(totalSurvivalSec * 10)
+        heatsSurvived * 1_000_000_000 +
+        gemPoints * 100_000 +
+        Math.min(99_999, Math.round(totalSurvivalSec * 10))
 
       return {
         player,
         score,
         scoreLabel: buildScoreLabel({
           heatsSurvived,
+          totalHeatsCompleted: sessionState.totalHeatsCompleted,
           totalSurvivalSec,
           gemPoints,
         }),
@@ -1827,6 +2155,8 @@ const finishRound = (ctx: MinigameServerContext<FloorIsLavaSession>): void => {
 
     playerStats[player.clientId] = {
       heatsSurvived: avatar?.heatsSurvived ?? 0,
+      heatsPlayed: sessionState.totalHeatsCompleted,
+      roundsPlayed: sessionState.roundsCompleted,
       survivalSec: roundTenth(avatar?.totalSurvivalSec ?? 0),
       closeCalls: avatar?.closeCalls ?? 0,
       gemPoints: avatar?.gemPoints ?? 0,
@@ -1835,9 +2165,9 @@ const finishRound = (ctx: MinigameServerContext<FloorIsLavaSession>): void => {
   }
 
   ctx.endRound({
-    summaryTitle: "Floor Is Lava",
+    summaryTitle: `Floor Is Lava · Round ${sessionState.roundNumber}`,
     leaderboard,
-    awards: buildFloorIsLavaAwards(sessionState, players),
+    awards: [],
     playerStats,
   })
 }
@@ -1851,18 +2181,13 @@ const beginNextHeat = (
     return
   }
 
-  const nextHeat = getNextHeatNumber(sessionState.heatNumber)
-  const nextDifficulty = getHeatDifficulty(nextHeat)
-  const nextMap = pickNextMap(
-    getDeckForDifficulty(sessionState, nextDifficulty),
-    nextDifficulty,
-  )
+  const nextMap = pickNextArenaForRound(sessionState)
 
   sessionState.stopPhaseTimeout = null
-  sessionState.heatNumber = nextHeat
+  sessionState.heatNumber = 2
   sessionState.mapId = nextMap.id
   sessionState.mapName = nextMap.name
-  sessionState.difficulty = nextMap.difficulty
+  sessionState.difficulty = CAMPAIGN_TIERS[sessionState.campaignTier].difficulty
   sessionState.barriers = [...nextMap.barriers]
   sessionState.heatTimeExpired = false
   sessionState.heatResolved = false
@@ -1880,7 +2205,9 @@ const beginNextHeat = (
   sessionState.lastSafeTiles = []
   sessionState.gems = []
 
-  for (const player of ctx.players) {
+  const { players } = ctx
+
+  for (const player of players) {
     const avatar = ensureAvatar(sessionState, player.clientId)
     const spawn = pickOpenTileSpawn(sessionState.barriers)
 
@@ -1911,6 +2238,7 @@ const completeHeat = (
   }
 
   sessionState.heatResolved = true
+  sessionState.totalHeatsCompleted += 1
   stopHeatTimer(sessionState)
   stopPhaseTimeout(sessionState)
 
@@ -1918,13 +2246,15 @@ const completeHeat = (
     ? HEAT_DURATION_SEC
     : sessionState.heatElapsedSec
   let anyAlive = false
+  const { players } = ctx
 
-  for (const player of ctx.players) {
+  for (const player of players) {
     const avatar = getAvatar(sessionState, player.clientId)
 
     if (avatar?.alive) {
       anyAlive = true
       avatar.heatsSurvived += 1
+      avatar.roundHeatsSurvived += 1
       avatar.totalSurvivalSec += survivalToAdd
       avatar.dx = 0
       avatar.dy = 0
@@ -1932,7 +2262,7 @@ const completeHeat = (
     }
   }
 
-  if (sessionState.heatNumber < TOTAL_HEATS) {
+  if (sessionState.heatNumber < HEATS_PER_ROUND) {
     sessionState.phase = "transition"
     sessionState.phaseDuration = TRANSITION_DURATION_SEC
     sessionState.phaseElapsedSec = 0
@@ -1957,6 +2287,7 @@ const completeHeat = (
     return
   }
 
+  sessionState.roundsCompleted += 1
   const finaleMs = anyAlive ? CELEBRATE_BEAT_MS : ALL_ELIMINATED_FINALE_MS
 
   sessionState.phase = "celebrate"
@@ -2030,8 +2361,8 @@ const advanceActivePhase = (
       return
     }
 
-    const warningDuration = getWarningDurationSec(
-      sessionState.difficulty,
+    const warningDuration = getTierWarningDurationSec(
+      sessionState.campaignTier,
       sessionState.difficultyPreset,
     )
 
@@ -2040,14 +2371,18 @@ const advanceActivePhase = (
     sessionState.phaseElapsedSec = 0
     sessionState.phaseTimeLeft = warningDuration
     const previousSafeTiles = sessionState.lastSafeTiles
+    const wavePattern = pickNextWavePattern(sessionState)
     const warningTiles = selectWarningTiles({
       barriers: sessionState.barriers,
       wave: sessionState.wave,
       difficulty: sessionState.difficulty,
+      campaignTier: sessionState.campaignTier,
       difficultyPreset: sessionState.difficultyPreset,
       previousSafeTiles,
+      pattern: wavePattern,
     })
-    const warningSet = new Set(warningTiles)
+    sessionState.warningTiles = warningTiles
+    const warningSet = getCachedWarningSet(sessionState)
     const occupiedTiles = new Set<number>()
 
     for (const player of players) {
@@ -2071,7 +2406,6 @@ const advanceActivePhase = (
       nextGemId: sessionState.nextGemId,
     })
 
-    sessionState.warningTiles = warningTiles
     sessionState.lastSafeTiles = getOpenTiles(sessionState.barriers).filter(
       (tile) => !warningSet.has(tile),
     )
@@ -2093,7 +2427,11 @@ const advanceActivePhase = (
   }
 
   if (sessionState.phase === "warning") {
-    updateCloseCallFlags(ctx, new Set(sessionState.warningTiles))
+    updateCloseCallFlags(
+      sessionState,
+      players,
+      getCachedWarningSet(sessionState),
+    )
 
     if (sessionState.phaseTimeLeft > PHASE_EPSILON_SEC) {
       return
@@ -2106,7 +2444,7 @@ const advanceActivePhase = (
     sessionState.phaseElapsedSec = 0
     sessionState.phaseTimeLeft = DROP_DURATION_SEC
 
-    const dropLavaSet = new Set(sessionState.lavaTiles)
+    const dropLavaSet = getCachedLavaSet(sessionState)
     const survivingGems: FloorIsLavaGem[] = []
 
     for (const gem of sessionState.gems) {
@@ -2125,9 +2463,33 @@ const advanceActivePhase = (
 
     sessionState.gems = survivingGems
 
-    const aliveCount = checkLavaAndCloseCalls(ctx, true)
+    const aliveCount = checkLavaAndCloseCalls(ctx, players, true)
 
     resetWaveFlags(sessionState)
+
+    if (aliveCount > 0) {
+      const barrierSet = getCachedBarrierSet(sessionState)
+      const solidTiles = getSolidTiles(sessionState)
+
+      for (const player of players) {
+        const avatar = getAvatar(sessionState, player.clientId)
+
+        if (avatar === undefined || !avatar.alive) {
+          continue
+        }
+
+        const safePos = nudgeOntoNearestSafeTile({
+          x: avatar.x,
+          y: avatar.y,
+          lavaTiles: dropLavaSet,
+          barriers: barrierSet,
+        })
+        const clampedPos = resolveArenaCollision(safePos, solidTiles)
+
+        avatar.x = clampedPos.x
+        avatar.y = clampedPos.y
+      }
+    }
 
     if (players.length > 0 && aliveCount === 0 && !sessionState.heatEnding) {
       sessionState.heatEnding = true
@@ -2144,21 +2506,6 @@ const advanceActivePhase = (
   }
 
   if (sessionState.phase === "drop") {
-    const aliveCount = checkLavaAndCloseCalls(ctx, false)
-
-    if (players.length > 0 && aliveCount === 0 && !sessionState.heatEnding) {
-      sessionState.heatEnding = true
-      stopHeatTimer(sessionState)
-      sessionState.stopPhaseTimeout = ctx.setTimeout(
-        ALL_ELIMINATED_BEAT_MS,
-        () => {
-          completeHeat(ctx, false)
-        },
-      )
-
-      return
-    }
-
     if (sessionState.phaseTimeLeft > PHASE_EPSILON_SEC) {
       return
     }
@@ -2270,7 +2617,15 @@ export const floorIsLavaServerPlugin: MinigameServerPlugin<FloorIsLavaSession> =
       usedStandardIds: [],
       usedSpicyIds: [],
       usedInfernoIds: [],
+      usedEndlessIds: [],
+      recentMapIds: [],
+      lastWavePattern: null,
+      roundNumber: 1,
+      campaignTier: 1,
+      tierLabel: CAMPAIGN_TIERS[1].label,
       heatNumber: 1,
+      totalHeatsCompleted: 0,
+      roundsCompleted: 0,
       mapId: ARENA_PRESETS[0].id,
       mapName: ARENA_PRESETS[0].name,
       difficulty: ARENA_PRESETS[0].difficulty,
@@ -2296,6 +2651,15 @@ export const floorIsLavaServerPlugin: MinigameServerPlugin<FloorIsLavaSession> =
       heatResolved: false,
       roundFinished: false,
       nextEventSeq: 1,
+      cachedBarriersRef: null,
+      cachedWarningRef: null,
+      cachedLavaRef: null,
+      cachedSolidBarriersRef: null,
+      cachedSolidLavaRef: null,
+      cachedBarrierSet: new Set(),
+      cachedWarningSet: new Set(),
+      cachedLavaSet: new Set(),
+      cachedSolidTiles: [],
       stopLoop: null,
       stopHeatTimer: null,
       stopPhaseTimeout: null,
@@ -2305,13 +2669,21 @@ export const floorIsLavaServerPlugin: MinigameServerPlugin<FloorIsLavaSession> =
 
       stopAllTimers(sessionState)
 
-      const firstMap = pickNextMap(sessionState.usedStandardIds, "standard")
+      const roundNumber = Math.max(1, Math.floor(ctx.roundNumber))
+      const campaignTier = resolveCampaignTier(roundNumber)
+      const tierConfig = CAMPAIGN_TIERS[campaignTier]
+
+      sessionState.roundNumber = roundNumber
+      sessionState.campaignTier = campaignTier
+      sessionState.tierLabel = tierConfig.label
+      sessionState.difficulty = tierConfig.difficulty
+      sessionState.difficultyPreset = resolveDifficultyPreset(ctx.settings)
+
+      const firstMap = pickNextArenaForRound(sessionState)
 
       sessionState.heatNumber = 1
       sessionState.mapId = firstMap.id
       sessionState.mapName = firstMap.name
-      sessionState.difficulty = firstMap.difficulty
-      sessionState.difficultyPreset = resolveDifficultyPreset(ctx.settings)
       sessionState.barriers = [...firstMap.barriers]
       sessionState.phase = "countdown"
       sessionState.wave = 1
@@ -2321,23 +2693,35 @@ export const floorIsLavaServerPlugin: MinigameServerPlugin<FloorIsLavaSession> =
       sessionState.heatElapsedSec = 0
       sessionState.heatTimeLeft = HEAT_DURATION_SEC
       sessionState.lastTimerSec = HEAT_DURATION_SEC
-      sessionState.sessionElapsedSec = 0
       sessionState.warningTiles = []
       sessionState.lavaTiles = []
       sessionState.lastSafeTiles = []
       sessionState.gems = []
-      sessionState.nextGemId = 1
-      sessionState.avatars = {}
       sessionState.heatTimeExpired = false
       sessionState.heatEnding = false
       sessionState.heatResolved = false
       sessionState.roundFinished = false
-      sessionState.nextEventSeq = 1
 
-      for (const player of ctx.players) {
-        sessionState.avatars[player.clientId] = createFreshAvatar(
-          sessionState.barriers,
-        )
+      const { players } = ctx
+
+      for (const player of players) {
+        const avatar = ensureAvatar(sessionState, player.clientId)
+        const spawn = pickOpenTileSpawn(sessionState.barriers)
+
+        avatar.x = spawn.x
+        avatar.y = spawn.y
+        avatar.dx = 0
+        avatar.dy = 0
+        avatar.moving = false
+        avatar.alive = true
+        avatar.stumbleUntilSec = null
+        avatar.eliminatedWave = null
+        avatar.roundHeatsSurvived = 0
+        avatar.roundGemPoints = 0
+        avatar.wasOnWarningTile = false
+        avatar.pendingCloseCallWave = null
+        avatar.lastCheerSec =
+          sessionState.sessionElapsedSec - CHEER_COOLDOWN_SEC
       }
 
       ctx.emitToAll("frame", buildFrame(sessionState))
@@ -2423,6 +2807,7 @@ export const floorIsLavaServerPlugin: MinigameServerPlugin<FloorIsLavaSession> =
       }
     },
     onPlayerReconnect: (ctx, player) => {
+      ensureAvatar(ctx.sessionState, player.clientId)
       ctx.emitToPlayer(player.id, "frame", buildFrame(ctx.sessionState))
       ctx.emitToPlayer(player.id, "timer", {
         timeLeft: ctx.sessionState.lastTimerSec,
@@ -2432,4 +2817,6 @@ export const floorIsLavaServerPlugin: MinigameServerPlugin<FloorIsLavaSession> =
       ctx.emitToHost("frame", buildFrame(ctx.sessionState))
       ctx.emitToHost("timer", { timeLeft: ctx.sessionState.lastTimerSec })
     },
+    getSessionAwards: (sessionState, players) =>
+      buildFloorIsLavaAwards(sessionState, players),
   }
