@@ -915,11 +915,56 @@ const resolveCircleAgainstTile = (
   return { x: pos.x, y: row + 1 + PLAYER_RADIUS }
 }
 
+const pickSpacedTile = (
+  candidates: readonly number[],
+  occupied?: ReadonlyArray<{ x: number; y: number }>,
+): number => {
+  if (!occupied || occupied.length === 0 || candidates.length <= 1) {
+    return candidates[Math.floor(Math.random() * candidates.length)]
+  }
+
+  const preferredMinDistSq = 1.5 * 1.5
+  const scored: Array<{ tile: number; minDistSq: number }> = []
+  const preferred: number[] = []
+
+  for (const tile of candidates) {
+    const cx = tileCol(tile) + 0.5
+    const cy = tileRow(tile) + 0.5
+    let minDistSq = Number.POSITIVE_INFINITY
+
+    for (const pos of occupied) {
+      const dx = cx - pos.x
+      const dy = cy - pos.y
+      const distSq = dx * dx + dy * dy
+
+      if (distSq < minDistSq) {
+        minDistSq = distSq
+      }
+    }
+
+    scored.push({ tile, minDistSq })
+
+    if (minDistSq >= preferredMinDistSq) {
+      preferred.push(tile)
+    }
+  }
+
+  if (preferred.length > 0) {
+    return preferred[Math.floor(Math.random() * preferred.length)]
+  }
+
+  scored.sort((a, b) => b.minDistSq - a.minDistSq)
+  const topCount = Math.max(1, Math.ceil(scored.length * 0.3))
+
+  return scored[Math.floor(Math.random() * topCount)].tile
+}
+
 const pickOpenTileSpawn = (
   barriers: readonly number[],
+  occupied?: ReadonlyArray<{ x: number; y: number }>,
 ): { x: number; y: number } => {
   const openTiles = getOpenTiles(barriers)
-  const chosenTile = openTiles[Math.floor(Math.random() * openTiles.length)]
+  const chosenTile = pickSpacedTile(openTiles, occupied)
   const col = tileCol(chosenTile)
   const row = tileRow(chosenTile)
   const jitterX = (Math.random() * 2 - 1) * SPAWN_JITTER
@@ -934,24 +979,38 @@ const pickOpenTileSpawn = (
 const pickSafeOpenTileSpawn = (
   state: FloorIsLavaSession,
 ): { x: number; y: number } => {
-  if (state.lavaTiles.length === 0) {
-    return pickOpenTileSpawn(state.barriers)
+  const occupied = Object.values(state.avatars).filter((av) => av.alive)
+
+  if (state.lavaTiles.length === 0 && state.warningTiles.length === 0) {
+    return pickOpenTileSpawn(state.barriers, occupied)
   }
 
-  const hazardSet = new Set<number>([...state.barriers, ...state.lavaTiles])
-  const safeTiles: number[] = []
+  const baseHazardSet = new Set<number>([...state.barriers, ...state.lavaTiles])
+  const strictHazardSet = new Set<number>([
+    ...baseHazardSet,
+    ...state.warningTiles,
+  ])
+  const strictSafeTiles: number[] = []
+  const fallbackSafeTiles: number[] = []
 
   for (let index = 0; index < TILE_COUNT; index += 1) {
-    if (!hazardSet.has(index)) {
-      safeTiles.push(index)
+    if (!strictHazardSet.has(index)) {
+      strictSafeTiles.push(index)
+    }
+
+    if (!baseHazardSet.has(index)) {
+      fallbackSafeTiles.push(index)
     }
   }
 
+  const safeTiles =
+    strictSafeTiles.length > 0 ? strictSafeTiles : fallbackSafeTiles
+
   if (safeTiles.length === 0) {
-    return pickOpenTileSpawn(state.barriers)
+    return pickOpenTileSpawn(state.barriers, occupied)
   }
 
-  const chosenTile = safeTiles[Math.floor(Math.random() * safeTiles.length)]
+  const chosenTile = pickSpacedTile(safeTiles, occupied)
   const col = tileCol(chosenTile)
   const row = tileRow(chosenTile)
   const jitterX = (Math.random() * 2 - 1) * SPAWN_JITTER
@@ -1008,16 +1067,18 @@ const ensureAvatar = (
     return existing
   }
 
-  const created = createFreshAvatar(
-    state.barriers,
-    pickSafeOpenTileSpawn(state),
-  )
-
-  if (
+  const joinAsSpectator =
     state.heatEnding ||
     state.phase === "transition" ||
     state.phase === "celebrate"
-  ) {
+  const created = createFreshAvatar(
+    state.barriers,
+    joinAsSpectator
+      ? { x: GRID_COLS / 2, y: GRID_ROWS / 2 }
+      : pickSafeOpenTileSpawn(state),
+  )
+
+  if (joinAsSpectator) {
     created.alive = false
     created.eliminatedWave = state.wave
   }
@@ -1050,11 +1111,11 @@ const parseCheerText = (payload: unknown): string => {
     }
 
     if (
-      "emoji" in payload &&
-      typeof payload.emoji === "string" &&
-      ALLOWED_CHEER_SET.has(payload.emoji)
+      "text" in payload &&
+      typeof payload.text === "string" &&
+      ALLOWED_CHEER_SET.has(payload.text)
     ) {
-      return payload.emoji
+      return payload.text
     }
   }
 
@@ -2206,11 +2267,13 @@ const beginNextHeat = (
   sessionState.gems = []
 
   const { players } = ctx
+  const placedSpawns: Array<{ x: number; y: number }> = []
 
   for (const player of players) {
     const avatar = ensureAvatar(sessionState, player.clientId)
-    const spawn = pickOpenTileSpawn(sessionState.barriers)
+    const spawn = pickOpenTileSpawn(sessionState.barriers, placedSpawns)
 
+    placedSpawns.push(spawn)
     avatar.x = spawn.x
     avatar.y = spawn.y
     avatar.dx = 0
@@ -2703,11 +2766,13 @@ export const floorIsLavaServerPlugin: MinigameServerPlugin<FloorIsLavaSession> =
       sessionState.roundFinished = false
 
       const { players } = ctx
+      const placedSpawns: Array<{ x: number; y: number }> = []
 
       for (const player of players) {
         const avatar = ensureAvatar(sessionState, player.clientId)
-        const spawn = pickOpenTileSpawn(sessionState.barriers)
+        const spawn = pickOpenTileSpawn(sessionState.barriers, placedSpawns)
 
+        placedSpawns.push(spawn)
         avatar.x = spawn.x
         avatar.y = spawn.y
         avatar.dx = 0
@@ -2786,7 +2851,7 @@ export const floorIsLavaServerPlugin: MinigameServerPlugin<FloorIsLavaSession> =
           id: nextEventId(sessionState),
           clientId: player.clientId,
           username: player.username,
-          emoji: parseCheerText(action.payload),
+          label: parseCheerText(action.payload),
         })
       }
     },

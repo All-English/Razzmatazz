@@ -32,12 +32,16 @@ export const floorIsLavaManifest: MinigameManifest = {
       image: "/images/floor-is-lava/tutorial-1.webp",
     },
     {
-      text: "Move off shaking orange tiles before they melt into glowing lava!",
+      text: "Move off shaking orange tiles before they crack and shrink!",
       image: "/images/floor-is-lava/tutorial-2.webp",
     },
     {
-      text: "Grab Ruby (+1) and Gold (+2) gems and survive as the volcano heats up!",
+      text: "Stay on safe stone tiles when the floor melts into glowing lava!",
       image: "/images/floor-is-lava/tutorial-3.webp",
+    },
+    {
+      text: "Grab Ruby (+1) and Gold (+2) gems as each new arena heats up!",
+      image: "/images/floor-is-lava/tutorial-4.webp",
     },
   ],
   devOnly: false,

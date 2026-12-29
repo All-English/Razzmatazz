@@ -370,12 +370,16 @@ describe("Floor Is Lava server plugin", () => {
           image: "/images/floor-is-lava/tutorial-1.webp",
         },
         {
-          text: "Move off shaking orange tiles before they melt into glowing lava!",
+          text: "Move off shaking orange tiles before they crack and shrink!",
           image: "/images/floor-is-lava/tutorial-2.webp",
         },
         {
-          text: "Grab Ruby (+1) and Gold (+2) gems and survive as the volcano heats up!",
+          text: "Stay on safe stone tiles when the floor melts into glowing lava!",
           image: "/images/floor-is-lava/tutorial-3.webp",
+        },
+        {
+          text: "Grab Ruby (+1) and Gold (+2) gems as each new arena heats up!",
+          image: "/images/floor-is-lava/tutorial-4.webp",
         },
       ],
       devOnly: false,
@@ -1005,7 +1009,7 @@ describe("Floor Is Lava server plugin", () => {
 
     floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, players[0], {
       type: "cheer",
-      payload: { emoji: "NICE!" },
+      payload: { label: "NICE!" },
     })
     expect(
       harness.hostEvents.filter((event) => event.event === "cheer"),
@@ -1015,7 +1019,7 @@ describe("Floor Is Lava server plugin", () => {
 
     floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, players[0], {
       type: "cheer",
-      payload: { emoji: "NICE!" },
+      payload: { label: "NICE!" },
     })
     floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, players[0], {
       type: "cheer",
@@ -1025,17 +1029,17 @@ describe("Floor Is Lava server plugin", () => {
     let cheers = harness.hostEvents.filter((event) => event.event === "cheer")
 
     expect(cheers).toHaveLength(1)
-    expect((cheers[0].payload as { emoji: string }).emoji).toBe("NICE!")
+    expect((cheers[0].payload as { label: string }).label).toBe("NICE!")
 
     stepLoop(harness, CHEER_COOLDOWN_SEC + 0.05)
     floorIsLavaServerPlugin.onPlayerAction?.(harness.ctx, players[0], {
       type: "cheer",
-      payload: { emoji: "INVALID" },
+      payload: { label: "INVALID" },
     })
 
     cheers = harness.hostEvents.filter((event) => event.event === "cheer")
     expect(cheers).toHaveLength(2)
-    expect((cheers[1].payload as { emoji: string }).emoji).toBe("GO!")
+    expect((cheers[1].payload as { label: string }).label).toBe("GO!")
     expect(harness.allEvents.some((event) => event.event === "cheer")).toBe(
       false,
     )
@@ -1048,7 +1052,7 @@ describe("Floor Is Lava server plugin", () => {
 
     cheers = harness.hostEvents.filter((event) => event.event === "cheer")
     expect(cheers).toHaveLength(3)
-    expect((cheers[2].payload as { emoji: string }).emoji).toBe("WOO!")
+    expect((cheers[2].payload as { label: string }).label).toBe("WOO!")
 
     harness.playerEvents.length = 0
     harness.hostEvents.length = 0
@@ -1882,6 +1886,63 @@ describe("Floor Is Lava server plugin", () => {
       Math.floor(lateAvatar.y) * GRID_COLS + Math.floor(lateAvatar.x)
 
     expect(safeIsland.has(lateTile)).toBe(true)
+  })
+
+  it("spawns late-joining players off warning tiles during active warning", () => {
+    const firstPlayer = makePlayer("p1", "c1", "Ava")
+    const latePlayer = makePlayer("p2", "c2", "Ben")
+    const harness = createHarness([firstPlayer])
+
+    floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+    stepLoop(harness, COUNTDOWN_DURATION_SEC + SCRAMBLE_DURATION_SEC)
+
+    expect(harness.ctx.sessionState.phase).toBe("warning")
+
+    const warningSet = new Set(harness.ctx.sessionState.warningTiles)
+    const barrierSet = new Set(harness.ctx.sessionState.barriers)
+
+    floorIsLavaServerPlugin.onPlayerJoin?.(harness.ctx, latePlayer)
+
+    const lateAvatar = harness.ctx.sessionState.avatars.c2
+    const lateTile =
+      Math.floor(lateAvatar.y) * GRID_COLS + Math.floor(lateAvatar.x)
+
+    expect(warningSet.has(lateTile)).toBe(false)
+    expect(barrierSet.has(lateTile)).toBe(false)
+  })
+
+  it("spawns late joiners as spectators during transition and celebrate phases", () => {
+    for (const phase of ["transition", "celebrate"] as const) {
+      const firstPlayer = makePlayer("p1", "c1", "Ava")
+      const latePlayer = makePlayer("p2", "c2", "Ben")
+      const harness = createHarness([firstPlayer])
+
+      floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+      harness.ctx.sessionState.phase = phase
+      harness.ctx.sessionState.wave = 2
+      floorIsLavaServerPlugin.onPlayerJoin?.(harness.ctx, latePlayer)
+
+      expect(harness.ctx.sessionState.avatars.c2.alive).toBe(false)
+      expect(harness.ctx.sessionState.avatars.c2.eliminatedWave).toBe(2)
+    }
+  })
+
+  it("spreads 6 starting players onto distinct spaced open tiles on round start", () => {
+    const players = Array.from({ length: 6 }, (_, i) =>
+      makePlayer(`p${i + 1}`, `c${i + 1}`, `Bot ${i + 1}`),
+    )
+    const harness = createHarness(players)
+
+    floorIsLavaServerPlugin.onRoundStart(harness.ctx)
+
+    const spawnTiles = new Set<number>()
+
+    for (const player of players) {
+      const av = harness.ctx.sessionState.avatars[player.clientId]
+      spawnTiles.add(Math.floor(av.y) * GRID_COLS + Math.floor(av.x))
+    }
+
+    expect(spawnTiles.size).toBe(6)
   })
 
   it("spawns late joiners as spectators during the all-eliminated heatEnding beat", () => {

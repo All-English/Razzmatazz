@@ -111,7 +111,7 @@ interface CheerEvent {
   id: number
   clientId: string
   username: string
-  emoji: string
+  label: string
 }
 
 interface AudioSettings {
@@ -777,7 +777,7 @@ const isCheerEvent = (payload: unknown): payload is CheerEvent =>
   typeof payload.id === "number" &&
   typeof payload.clientId === "string" &&
   typeof payload.username === "string" &&
-  typeof payload.emoji === "string"
+  typeof payload.label === "string"
 
 const isGemPickupEvent = (payload: unknown): payload is GemPickupEvent =>
   isRecord(payload) &&
@@ -959,6 +959,9 @@ const useHostAudio = (campaignTier: CampaignTier) => {
       }
 
       isBgmDuckedRef.current = false
+      bgmDuckEndMsRef.current = 0
+      lastPlayedRef.current.clear()
+      lastPriorityRef.current = { priority: 0, timeMs: -Infinity }
       bgm.pause()
       bgm.currentTime = 0
       bgm.src = ""
@@ -1064,7 +1067,8 @@ const useHostAudio = (campaignTier: CampaignTier) => {
         const bgm = bgmRef.current
 
         if (bgm) {
-          const targetEndMs = now + BGM_DUCK_DURATIONS[key]
+          const duckScale = 1 / Math.max(0.5, options?.playbackRate ?? 1)
+          const targetEndMs = now + BGM_DUCK_DURATIONS[key] * duckScale
 
           if (targetEndMs > bgmDuckEndMsRef.current) {
             bgmDuckEndMsRef.current = targetEndMs
@@ -1240,26 +1244,37 @@ const pushDestackedBadge = (world: CanvasWorld, badge: FloatingBadge): void => {
   let { x, y, vy } = badge
   const minY = ORIGIN_Y - 14
   const maxY = ORIGIN_Y + BOARD_H - 36
+  const stepY = 46
   let bumpedCeiling = false
 
-  for (const existing of world.badges) {
-    if (
-      existing.life < 0.7 &&
-      Math.abs(existing.x - x) < 126 &&
-      Math.abs(existing.y - y) < 38
-    ) {
-      if (existing.y - 38 >= minY) {
-        y = existing.y - 38
-      } else {
-        bumpedCeiling = true
-        y = Math.min(maxY, existing.y + 38)
-        vy = Math.abs(vy) * 0.25
-        x = clamp(
-          existing.x < CANVAS_WIDTH / 2 ? existing.x + 118 : existing.x - 118,
-          96,
-          CANVAS_WIDTH - 96,
-        )
+  for (let pass = 0; pass < 3; pass += 1) {
+    let collided = false
+
+    for (const existing of world.badges) {
+      if (
+        existing.life < 0.7 &&
+        Math.abs(existing.x - x) < 126 &&
+        Math.abs(existing.y - y) < stepY
+      ) {
+        collided = true
+
+        if (existing.y - stepY >= minY) {
+          y = existing.y - stepY
+        } else {
+          bumpedCeiling = true
+          y = Math.min(maxY, existing.y + stepY)
+          vy = Math.abs(vy) * 0.25
+          x = clamp(
+            existing.x < CANVAS_WIDTH / 2 ? existing.x + 118 : existing.x - 118,
+            96,
+            CANVAS_WIDTH - 96,
+          )
+        }
       }
+    }
+
+    if (!collided) {
+      break
     }
   }
 
@@ -1488,7 +1503,7 @@ const spawnCheerPill = (world: CanvasWorld, ev: CheerEvent): void => {
   const baseX = side === -1 ? 82 + laneOffset : CANVAS_WIDTH - 82 - laneOffset
   world.cheers.push({
     id: ev.id,
-    text: `${ev.emoji} · ${ev.username}`,
+    text: `${ev.label} · ${ev.username}`,
     side,
     baseX,
     y: CANVAS_HEIGHT - 60,
@@ -2150,6 +2165,7 @@ const drawMeltingWarningTile = (
   } = opts
   const heat = clamp(1 - warnProgress, 0, 1)
   const pulse = 0.5 + 0.5 * Math.sin(timeSec * (9 + heat * 20) + index)
+  const wavePulse = 0.5 + 0.5 * Math.sin(timeSec * (9 + heat * 20))
   const melt = heat * heat * heat * 0.72 + heat * 0.22
   const scale = Math.max(0.16, 1 - melt * 0.84)
   const lateUrgency = heat > 0.65 ? (heat - 0.65) / 0.35 : 0
@@ -2183,16 +2199,16 @@ const drawMeltingWarningTile = (
   // Crisp danger flash halo around shrinking slab
   let borderColor = "#ef4444"
 
-  if (lateUrgency > 0.25 && pulse > 0.5) {
+  if (lateUrgency > 0.25 && wavePulse > 0.5) {
     borderColor = "#ffffff"
-  } else if (pulse > 0.45) {
+  } else if (wavePulse > 0.45) {
     borderColor = "#fef08a"
   }
 
   ctx.save()
   ctx.strokeStyle = borderColor
   ctx.lineWidth = 4.5 + heat * 3.5
-  ctx.globalAlpha = 0.78 + pulse * 0.22
+  ctx.globalAlpha = 0.78 + wavePulse * 0.22
   ctx.beginPath()
   ctx.roundRect(sx - 2, sy - 2, sw + 4, sh + 4, Math.min(8, radius + 1))
   ctx.stroke()
@@ -2222,7 +2238,7 @@ const drawMeltingWarningTile = (
   ctx.roundRect(sx, sy, sw, topH, radius)
   ctx.fill()
 
-  // Subtle dark magma warning cross-cracks so slab reads unmistakably as crumbling
+  // Bright pulsing magma warning cross-cracks so slab reads unmistakably as crumbling
   if (sw > 26 && topH > 20) {
     const cx = sx + sw / 2
     const cy = sy + topH / 2
@@ -3066,11 +3082,11 @@ const drawArenaGem = (
   ctx.strokeStyle = "#fb7185"
   ctx.lineWidth = 2
   ctx.beginPath()
-  ctx.roundRect(px - 14, cy - 37, 28, 17, 8.5)
+  ctx.roundRect(px - 14, cy - 33, 28, 17, 8.5)
   ctx.fill()
   ctx.stroke()
   ctx.fillStyle = "#ffe4e6"
-  ctx.fillText(`+${gem.value}`, px, cy - 28)
+  ctx.fillText(`+${gem.value}`, px, cy - 24)
   ctx.restore()
 }
 
@@ -3161,7 +3177,10 @@ const drawPlayerSprite = (
     pose,
     facing: state.facing,
     timeSec,
-    label: isStumbling && prog > 0.25 ? undefined : player.username,
+    label:
+      phase === "countdown" || (isStumbling && prog > 0.25)
+        ? undefined
+        : player.username,
   })
   ctx.restore()
 }
@@ -3806,21 +3825,12 @@ const applyFrameEventToWorld = (
     world.lastCountdownDigit = null
   }
 
-  // Urgent warning tick accent right before tiles drop
-  if (payload.phase === "warning") {
-    if (payload.phaseTimeLeft <= 0.65 && !world.lastWarningUrgentTick) {
-      world.lastWarningUrgentTick = true
-      onSfx?.("countdown-tick", { playbackRate: 1.28, gain: 0.78 })
-    }
-  } else {
-    world.lastWarningUrgentTick = false
-  }
-
   const isFinalNow =
     (payload.phase === "warning" || payload.phase === "drop") &&
     payload.timeLeft <= 0
+  const triggeredFinalThisFrame = isFinalNow && !world.wasFinalWave
 
-  if (isFinalNow && !world.wasFinalWave) {
+  if (triggeredFinalThisFrame) {
     world.wasFinalWave = true
     world.finalWaveBannerAt = performance.now() / 1000
     onSfx?.("countdown-go", { playbackRate: 1.15, gain: 0.72 })
@@ -3830,6 +3840,20 @@ const applyFrameEventToWorld = (
     payload.phase !== "drop"
   ) {
     world.wasFinalWave = false
+  }
+
+  // Urgent warning tick accent right before tiles drop (skip if FINAL WAVE fired on this frame)
+  if (payload.phase === "warning") {
+    if (
+      !triggeredFinalThisFrame &&
+      payload.phaseTimeLeft <= 0.65 &&
+      !world.lastWarningUrgentTick
+    ) {
+      world.lastWarningUrgentTick = true
+      onSfx?.("countdown-tick", { playbackRate: 1.28, gain: 0.78 })
+    }
+  } else {
+    world.lastWarningUrgentTick = false
   }
 
   if (payload.phase !== prevPhase) {
@@ -4473,6 +4497,14 @@ const useTimerEventState = (onEvent: MinigameHostViewProps["onEvent"]) => {
   return eventTimeLeft
 }
 
+const getOrCreateWorld = (ref: {
+  current: CanvasWorld | null
+}): CanvasWorld => {
+  ref.current ??= createInitialWorld()
+
+  return ref.current
+}
+
 const HostView = ({
   players,
   roundNumber,
@@ -4485,13 +4517,17 @@ const HostView = ({
     width: CANVAS_WIDTH,
     height: CANVAS_HEIGHT,
   })
-  const worldRef = useRef<CanvasWorld>(createInitialWorld())
+  const worldRef = useRef<CanvasWorld | null>(null)
   const playersRef = useRef<MinigamePlayer[]>(players)
   const eventTimeLeft = useTimerEventState(onEvent)
   const playSfxRef = useRef<
     | ((
         _key: SfxKey,
-        _options?: { playbackRate?: number; gain?: number },
+        _options?: {
+          playbackRate?: number
+          gain?: number
+          preservesPitch?: boolean
+        },
       ) => void)
     | null
   >(null)
@@ -4501,7 +4537,7 @@ const HostView = ({
     getPhase: (f) => `${f.heatNumber}:${f.phase}:${f.wave}`,
     onFrame: (payload) => {
       applyFrameEventToWorld(
-        worldRef.current,
+        getOrCreateWorld(worldRef),
         payload,
         playSfxRef.current ?? undefined,
       )
@@ -4564,35 +4600,35 @@ const HostView = ({
   useEffect(() => {
     const offSplash = onEvent("splash", (payload) => {
       if (isWorldPointEvent(payload)) {
-        spawnSplashEffects(worldRef.current, payload)
+        spawnSplashEffects(getOrCreateWorld(worldRef), payload)
         playSfx("splash")
       }
     })
 
     const offCloseCall = onEvent("closeCall", (payload) => {
       if (isWorldPointEvent(payload)) {
-        spawnCloseCallBadge(worldRef.current, payload)
+        spawnCloseCallBadge(getOrCreateWorld(worldRef), payload)
         playSfx("close-call")
       }
     })
 
     const offCheer = onEvent("cheer", (payload) => {
       if (isCheerEvent(payload)) {
-        spawnCheerPill(worldRef.current, payload)
+        spawnCheerPill(getOrCreateWorld(worldRef), payload)
         playSfx("cheer")
       }
     })
 
     const offGemPickup = onEvent("gemPickup", (payload) => {
       if (isGemPickupEvent(payload)) {
-        spawnGemPickupEffects(worldRef.current, payload)
+        spawnGemPickupEffects(getOrCreateWorld(worldRef), payload)
         playSfx(payload.kind === "gold" ? "gold-gem-pickup" : "gem-pickup")
       }
     })
 
     const offGemBurn = onEvent("gemBurn", (payload) => {
       if (isGemBurnEvent(payload)) {
-        spawnGemBurnEffects(worldRef.current, payload)
+        spawnGemBurnEffects(getOrCreateWorld(worldRef), payload)
       }
     })
 
@@ -4628,8 +4664,9 @@ const HostView = ({
         }
 
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-        updateWorldPhysics(worldRef.current, dt)
-        renderCanvasScene(ctx, worldRef.current, {
+        const world = getOrCreateWorld(worldRef)
+        updateWorldPhysics(world, dt)
+        renderCanvasScene(ctx, world, {
           players: playersRef.current,
           timeSec: now / 1000,
           dt,
@@ -4668,7 +4705,14 @@ const HostView = ({
             {floorIsLavaManifest.name}
           </h2>
           <span className="shrink-0 rounded-lg bg-white/10 px-2 py-0.5 text-xs font-extrabold text-amber-200 tabular-nums sm:text-sm">
-            R{displayRound} · H{frame?.heatNumber ?? 1}/{frame?.totalHeats ?? 2}
+            <span className="@[960px]:hidden">
+              R{displayRound} · H{frame?.heatNumber ?? 1}/
+              {frame?.totalHeats ?? 2}
+            </span>
+            <span className="hidden @[960px]:inline">
+              Round {displayRound} · Heat {frame?.heatNumber ?? 1}/
+              {frame?.totalHeats ?? 2}
+            </span>
           </span>
           <span className="hidden truncate text-xs font-bold text-slate-200 sm:text-sm @[840px]:inline">
             {frame?.mapName ?? "Volcanic Arena"}
@@ -4682,10 +4726,14 @@ const HostView = ({
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <span className="hidden rounded-lg bg-white/10 px-2 py-0.5 text-xs font-bold text-sky-200 tabular-nums sm:inline sm:text-sm">
-            W{frame?.wave ?? 1}
+            <span className="@[960px]:hidden">W{frame?.wave ?? 1}</span>
+            <span className="hidden @[960px]:inline">
+              Wave {frame?.wave ?? 1}
+            </span>
           </span>
           <span className="rounded-lg bg-emerald-500/20 px-2 py-0.5 text-xs font-bold text-emerald-200 tabular-nums ring-1 ring-emerald-400/40 sm:text-sm">
             {aliveCount}/{players.length}
+            <span className="hidden @[960px]:inline"> Alive</span>
           </span>
           <div
             className={`rounded-lg px-2.5 py-0.5 font-black tabular-nums ring-1 ${
@@ -4735,7 +4783,7 @@ const PlayerArenaCanvas = ({
 }: {
   me: MinigamePlayer
   players: MinigamePlayer[]
-  worldRef: { current: CanvasWorld }
+  worldRef: { current: CanvasWorld | null }
   onEvent: MinigamePlayerViewProps["onEvent"]
   localCheerSignal?: { id: number; label: string } | null
 }) => {
@@ -4760,7 +4808,7 @@ const PlayerArenaCanvas = ({
     }
 
     const offsetX = ((localCheerSignal.id % 3) - 1) * 32
-    worldRef.current.cheers.push({
+    getOrCreateWorld(worldRef).cheers.push({
       id: localCheerSignal.id,
       text: localCheerSignal.label,
       side: localCheerSignal.id % 2 === 0 ? -1 : 1,
@@ -4825,10 +4873,11 @@ const PlayerArenaCanvas = ({
   useEffect(() => {
     const offSplash = onEvent("splash", (payload) => {
       if (isWorldPointEvent(payload)) {
-        spawnSplashEffects(worldRef.current, payload)
+        const world = getOrCreateWorld(worldRef)
+        spawnSplashEffects(world, payload)
 
         if (payload.clientId === myClientIdRef.current) {
-          triggerEdgeFlash(worldRef.current, "rgba(244, 63, 94, 0.75)", 0.7)
+          triggerEdgeFlash(world, "rgba(244, 63, 94, 0.75)", 0.7)
 
           if (
             typeof navigator !== "undefined" &&
@@ -4842,21 +4891,23 @@ const PlayerArenaCanvas = ({
 
     const offCloseCall = onEvent("closeCall", (payload) => {
       if (isWorldPointEvent(payload)) {
-        spawnCloseCallBadge(worldRef.current, payload)
+        const world = getOrCreateWorld(worldRef)
+        spawnCloseCallBadge(world, payload)
 
         if (payload.clientId === myClientIdRef.current) {
-          triggerEdgeFlash(worldRef.current, "rgba(52, 211, 153, 0.7)", 0.55)
+          triggerEdgeFlash(world, "rgba(52, 211, 153, 0.7)", 0.55)
         }
       }
     })
 
     const offGemPickup = onEvent("gemPickup", (payload) => {
       if (isGemPickupEvent(payload)) {
-        spawnGemPickupEffects(worldRef.current, payload)
+        const world = getOrCreateWorld(worldRef)
+        spawnGemPickupEffects(world, payload)
 
         if (payload.clientId === myClientIdRef.current) {
           triggerEdgeFlash(
-            worldRef.current,
+            world,
             payload.kind === "gold"
               ? "rgba(250, 204, 21, 0.75)"
               : "rgba(251, 113, 133, 0.55)",
@@ -4875,7 +4926,7 @@ const PlayerArenaCanvas = ({
 
     const offGemBurn = onEvent("gemBurn", (payload) => {
       if (isGemBurnEvent(payload)) {
-        spawnGemBurnEffects(worldRef.current, payload)
+        spawnGemBurnEffects(getOrCreateWorld(worldRef), payload)
       }
     })
 
@@ -4910,8 +4961,9 @@ const PlayerArenaCanvas = ({
         }
 
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-        updateWorldPhysics(worldRef.current, dt)
-        renderPlayerCameraScene(ctx, worldRef.current, {
+        const world = getOrCreateWorld(worldRef)
+        updateWorldPhysics(world, dt)
+        renderPlayerCameraScene(ctx, world, {
           cam: cameraRef.current,
           myClientId: myClientIdRef.current,
           players: playersRef.current,
@@ -4951,7 +5003,7 @@ const PlayerView = ({
   onEvent,
 }: MinigamePlayerViewProps) => {
   const arenaRef = useRef<HTMLDivElement | null>(null)
-  const worldRef = useRef<CanvasWorld>(createInitialWorld())
+  const worldRef = useRef<CanvasWorld | null>(null)
   const cheerReadyAtRef = useRef(0)
   const cheerCooldownTimerRef = useRef<number | null>(null)
   const nextLocalCheerIdRef = useRef(1)
@@ -4962,7 +5014,7 @@ const PlayerView = ({
     getPhase: (f) =>
       `${f.heatNumber}:${f.phase}:${f.avatars[me.clientId]?.alive ? 1 : 0}`,
     onFrame: (payload) => {
-      applyFrameEventToWorld(worldRef.current, payload)
+      applyFrameEventToWorld(getOrCreateWorld(worldRef), payload)
     },
   })
   const [cheersSent, setCheersSent] = useState(0)
@@ -5125,7 +5177,7 @@ const PlayerView = ({
             className="absolute inset-x-2.5 bottom-2.5 z-20 mx-auto flex max-w-sm flex-col gap-1.5 rounded-2xl border border-amber-400/35 bg-slate-950/82 p-2 shadow-xl backdrop-blur-md"
           >
             <div className="flex items-center justify-between px-1 text-[10px] font-bold tracking-wider uppercase">
-              <span className="text-white/75">Cheer for survivors</span>
+              <span className="text-white/75">Cheer!</span>
               <span className="text-amber-200/90 tabular-nums">
                 {cheersSent} sent
               </span>
