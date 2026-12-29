@@ -31,7 +31,7 @@ ENV VITE_CONVEX_URL=$VITE_CONVEX_URL \
 RUN pnpm build
 
 # ---- RUNNER ----
-FROM cgr.dev/chainguard/wolfi-base@sha256:b703df354bf5476e0acc2480d13de2fd91515d2fb817820ccadc7bc5585917d0 AS runner
+FROM cgr.dev/chainguard/wolfi-base@sha256:046a67617955321254c25dcffa15f1e0d237249e244286edebf0e3a4ea526a22 AS runner
 
 RUN sed -i "s/=.*//" /etc/apk/world \
     && apk upgrade --no-cache \
