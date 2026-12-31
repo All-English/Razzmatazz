@@ -11,11 +11,13 @@ You do not need a new server, a new WebSocket library, or a new Docker container
 How a Razzmatazz mini-game works:
 
 - **One shared Socket.IO pipe**: The server runs your game inside the Node backend (`@razzia/socket`) and routes your custom events over `minigame:event`, `minigame:playerAction`, and `minigame:hostAction`. You never touch socket rooms, PIN codes, or reconnection plumbing.
-- **Equal-footing rule (critical)**: Quiz points, accuracy, and streaks **never** grant extra ammo, damage, speed boosts, or head starts inside a mini-game. Every student plays each mini-game on equal footing, while quiz stats are tracked separately and celebrated alongside mini-game awards in the end-of-session Award Ceremony.
-- **Two game lifecycles**:
-  - `kind: "intermission"` — Fresh state every round (ideal for quick 15–30 second palate cleansers). Included in **Party Mix (Random)** by default.
-  - `kind: "persistent"` — Keeps `sessionState` alive across Round 1 → Round 2 → Round 3 (tug-of-war progress, team totals, running boss HP, multi-round quests) and can return whole-session awards via `getSessionAwards`. Excluded from **Party Mix (Random)** by default so campaign games aren't interrupted after one round. Override either default with `partyMixEligible?: boolean`; Party Mix also automatically respects `minPlayers`.
-- **Two classroom modes**:
+- **Equal-footing rule (critical)**: Quiz points, accuracy, and speed **never** grant extra ammo, damage, speed boosts, head starts, or extra blocks/pieces inside a mini-game. In **Persistent Builder / Puzzle** games, completing the quiz phase unlocks the round and **every student receives the exact same fixed allotment per round** (e.g., 5 blocks or 3 puzzle pieces). Quiz stats are tracked separately and celebrated alongside mini-game awards in the end-of-session Award Ceremony.
+- **Three mini-game archetypes** (built on the two `manifest.kind` values):
+  - **Escalating Campaign** (`kind: "persistent"`, **~45s per visit** — Robot Run style): 1 full escalating round or 2 quick ~20–22s heats per quiz cycle, scaling smoothly across **up to 6 rounds** via `ctx.roundNumber` (e.g., R1 Warmup → R6 Finale) so 3m/5m/7m/10m soft timers all build steadily. For **Round 7+**, hold at **Tier 6 max difficulty** while varying the map, arena layout, hazard pattern, or obstacle rotation (tracking recent picks in `sessionState` to avoid back-to-back repeats) so long/unlimited games stay fair and fresh. Cumulative stats, scores, and history stay in `sessionState`. Live classroom sessions **skip `MINIGAME_SUMMARY`** between rounds — show a brief 2–3s in-canvas wrap beat before calling `ctx.endRound({ awards: [], playerStats })`, and return all winners & badges **once** at session end via `getSessionAwards(sessionState, players)`. Excluded from **Party Mix (Random)** by default.
+  - **Persistent Builder** (`kind: "persistent"`, **15–30s per visit**, up to ~45s safety timer — Tallest Tower / Chill Art style): completing each quiz cycle unlocks the next build round where **every student receives the exact same fixed allotment** (e.g., 5 blocks or 3 puzzle pieces) to add onto their persistent tower or shared class mural stored in `sessionState`. Live sessions use the same flow: skip `MINIGAME_SUMMARY` between rounds (hold a 2–3s in-canvas wrap beat) and return all final winners & badges **once** via `getSessionAwards(sessionState, players)`. Excluded from **Party Mix (Random)** by default.
+  - **Quick Arcade** (`kind: "intermission"`, **45–60s per visit** — Party Mix style): fresh standalone state every round (`partyMixEligible: true` by default). Live sessions show the quick round-winner `MINIGAME_SUMMARY` screen right after each round, and awards also feed into the final Award Ceremony.
+  - Override Party Mix defaults with `partyMixEligible?: boolean`; Party Mix also automatically respects `minPlayers`.
+- **Two classroom modes** (Race mode is a standalone speed-quiz mode without mini-games):
   - **Versus triggers** (`supportsVersus: true`): Launched every N questions or whenever the class unlocks a **Class Sprint** goal.
   - **Practice widget** (`supportsPractice: true`): Runs silently alongside untimed Practice Mode and updates a shared projector widget (`PracticeHostView`) whenever students answer sentences.
 - **Host-owned soft session timer**: The lobby already provides a projector-only soft time limit (`Unlimited`, `3m`, `5m`, `7m`, `10m`) for both Versus and Practice modes that finishes cleanly after the current round wraps up. Mini-games should **not** build their own overall session timer or hard-code a fixed total round count — only manage per-round duration (`ctx.setTimer(...)` → `ctx.endRound(...)`).
@@ -111,7 +113,7 @@ Defined in `packages/common/src/types/game/index.ts`.
 | `name` | `string` | Yes | Display name shown in the lobby, intro banner, and sandbox. |
 | `description` | `string` | Yes | One-sentence description shown to teachers and students. |
 | `icon` | `string` | Yes | Plain-text badge string; keep `""` rather than using emojis or image paths (native `<select>` `<option>` tags render it as text). Use `/images/<game-id>/<badge>.png` on `award.icon` instead. |
-| `kind` | `"intermission" \| "persistent"` | Yes | `"intermission"` for standalone rounds; `"persistent"` when state carries across rounds. |
+| `kind` | `"intermission" \| "persistent"` | Yes | `"intermission"` for Quick Arcade standalone rounds (shows `MINIGAME_SUMMARY` after each round); `"persistent"` for Escalating Campaign or Persistent Builder games where `sessionState` carries across rounds (live sessions skip `MINIGAME_SUMMARY` between rounds and show badges/winners once at the final Award Ceremony). |
 | `supportsVersus` | `boolean` | Yes | If `true`, available in Versus mode (joins Party Mix according to `partyMixEligible` / `kind` when not `devOnly`). |
 | `supportsPractice` | `boolean` | Yes | If `true`, selectable as a Practice Mode live projector widget. |
 | `minPlayers` | `number` | No | Optional minimum player hint. Keep `1` so Sandbox solo testing works smoothly; Party Mix skips games when fewer players are connected. |
@@ -162,7 +164,7 @@ Defined in `packages/minigames/src/sdk/types.ts`.
 | `onPracticeAnswer` | `(ctx, event: PracticeAnswerEvent) => void` | No | A student submits an answer in Practice Mode. |
 | `getSessionAwards` | `(sessionState: TSession, players: MinigamePlayer[]) => MinigameAward[]` | No | Called when building session-end Award Ceremony awards. |
 
-> **Note**: There is no `onSessionEnd` hook. Use `onRoundEnd` for per-round teardown and `getSessionAwards(sessionState, players)` to return final multi-winner awards for the Award Ceremony. Timers and loops created via `ctx` are cleaned up automatically when the round ends.
+> **Note**: There is no `onSessionEnd` hook. Use `onRoundEnd` for per-round teardown and `getSessionAwards(sessionState, players)` to return final multi-winner awards for the Award Ceremony. For `kind: "persistent"` games, live classroom sessions automatically skip `STATUS.MINIGAME_SUMMARY` (advancing directly to the next question/sprint mid-session, or directly to the final Award Ceremony when the session ends; `/manager/sandbox` still displays round summaries for developer testing). Hold a brief 2–3s in-canvas wrap beat before calling `ctx.endRound({ awards: [], playerStats })`, and return all final winners & badges from `getSessionAwards(sessionState, players)`. Timers and loops created via `ctx` are cleaned up automatically when the round ends.
 
 `PracticeAnswerEvent` shape:
 
@@ -201,7 +203,7 @@ export interface MinigameAction {
 | `setTimer` | `(seconds: number, onComplete: () => void, onTick?: (remainingSec: number) => void) => () => void` | Countdown timer in seconds. Calls `onTick(remainingSec)` as it counts down and `onComplete()` at 0. Returns a cancel function; auto-cleaned up on round end. |
 | `setTimeout` | `(ms: number, fn: () => void) => () => void` | One-shot delay in milliseconds. Returns a cancel function; auto-cleaned up on round end. |
 | `assignTeams` | `(teamCount: number, names?: readonly string[]) => Record<string, MinigamePlayer[]>` | Deterministic balanced team assignment. Preserves existing valid `teamId` values across rounds and places unassigned/late-joining players on the smallest team. |
-| `endRound` | `(result: MinigameRoundResult) => void` | Ends the active round, stops timers/loops, and transitions to `MINIGAME_SUMMARY`. |
+| `endRound` | `(result: MinigameRoundResult) => void` | Ends the active round and stops timers/loops. For `kind: "intermission"`, broadcasts `MINIGAME_SUMMARY`; for `kind: "persistent"`, live sessions skip `MINIGAME_SUMMARY` and advance directly to the next question/sprint or final Award Ceremony (Sandbox still previews round summaries). |
 
 > **Standalone helper**: `assignTeams(players, teamCount, names?)` is also exported from `@razzia/minigames/sdk` for pure unit tests.
 
@@ -1760,14 +1762,14 @@ Keep these rules front and center whenever you or an AI writes a mini-game:
    - No `any`, no `!` non-null assertions, no `i++` (use `i += 1`)
    - Put comments on their own line above code, starting with a capital letter
    - Always use `{}` around `if` / `for` bodies, and prefer `??` over `||` for nullish defaults
-5. **Always terminate rounds cleanly.**
-   Every Versus mini-game must call `ctx.endRound(...)` from a `ctx.setTimer(...)` callback or a win condition — never leave students stuck on `MINIGAME_ACTIVE`. Razzmatazz's host-owned soft session timer relies on each round ending cleanly via `ctx.endRound(...)` (do not implement an internal multi-minute session timer inside the mini-game).
+5. **Always terminate rounds cleanly with balanced per-round pacing.**
+   Every Versus mini-game must call `ctx.endRound(...)` from a `ctx.setTimer(...)` callback or a win condition — never leave students stuck on `MINIGAME_ACTIVE`. Razzmatazz's host-owned soft session timer relies on each round ending cleanly via `ctx.endRound(...)` (do not implement an internal multi-minute session timer inside the mini-game). Avoid cramming 3–5 heats or turns into a single 80–95s `intermission` when the game fits a ~45s `kind: "persistent"` **Escalating Campaign** (1 round or 2 quick heats per visit, scaling across Rounds 1–6 and repeating Tier 6 with layout/pattern variations on Round 7+) or a **Persistent Builder** across quiz cycles.
 6. **Validate and clamp all `action.payload` inputs on the server.**
    Treat `action.payload` as untrusted `unknown` from student devices. Check field types with `typeof` and clamp numbers (see `getTapAmount` in `_template/server.ts`).
 7. **Support reconnects.**
    Implement `onPlayerReconnect` (send current snapshot to `player.id`) and `onHostReconnect` (send snapshot via `ctx.emitToHost`) so a refreshed tablet or projector recovers immediately.
-8. **Respect the equal-footing rule.**
-   Never read or request quiz scores, streaks, or response speed to give gameplay advantages inside a Versus mini-game.
+8. **Respect the equal-footing & equal-allotment rule.**
+   Never read or request quiz scores, accuracy, streaks, or response speed to give gameplay advantages inside a Versus mini-game. Never give faster or higher-scoring students more blocks, pieces, or resources — in Persistent Builder games, every student gets the exact same fixed allotment per round simply by reaching that round.
 9. **No emojis — use Nano Banana artwork (or `lucide-react` for UI chrome).**
    Default props/icons next to avatars to Razzmatazz's chunky `#1E293B`-outlined cartoon style, while allowing each game its own cohesive world theme as long as avatars stand out cleanly with no photorealistic/noisy clutter behind them (Section 4.7). Generate with the `image-generator` subagent and store clean PNGs under `packages/web/public/images/<game-id>/`.
 10. **Full-screen `PlayerView` & touch-anywhere controls.**
@@ -1807,6 +1809,21 @@ Build with `devOnly: true` first, then run through this checklist in `/manager/s
 8. **Watch the Event Log**: Inspect `c2s` / `s2c` events if anything looks stuck or spams too often.
 9. **Visual Screenshot Inspection**: When browser/screenshot tools are available, capture and visually inspect actual frames of `HostView` and landscape-tablet `PlayerView` in `/manager/sandbox` (never assume code looks right without seeing the rendered screen). For major visual polish passes, an optional blind A/B critique (comparing before/after captures side by side) can help catch subtle layout or contrast issues.
 
+### Post-Build Blind Polish Loop (Runs While `devOnly: true`)
+
+Run this loop right after your initial build passes unit tests — **keep `devOnly: true`** the entire time so the game stays safely inside `/manager/sandbox` (never flip `devOnly: false` just to run this loop):
+
+- **Setup once:** Detect Playwright and reuse one local dev server (`localhost:3000`/`3001`) across cycles (only restart if server-side changes do not reload cleanly); always stop the dev server cleanly at the end.
+- **Up to 3 Review → Fix → Verify cycles** (target `>= 9/10` in all 4 categories), followed by **one final blind re-score pass**:
+  1. Capture fresh `/manager/sandbox` screenshots (4–6 bots active) of `HostView` (projector) and landscape-tablet `PlayerView` during active play, plus countdown, round wrap, and tutorial slides if present.
+  2. Launch fresh, independent, read-only subagents in parallel via `invoke_subagent` (**never** reuse prior reviewers via `send_message`). Run all 4 in Cycle 1; in later cycles and the final pass, only re-run categories that scored `< 9/10` or had meaningful edits:
+     - **Classroom Fun & Elementary UX:** instant clarity for elementary students, strict equal footing / equal allotments, forgiving tablet/Wi-Fi feel, zero long sit-outs, archetype pacing, and 6-round scaling + Round 7+ variation.
+     - **Projector & Tablet Visual Polish:** graded from real screenshots — widened `HostView` back-of-room readability (no cramped caps or header overlaps), full-bleed landscape `PlayerView`, high-contrast avatars, zero emojis, clean cutouts, sharp Retina Canvas, canonical SDK joystick / tap-anywhere controls, and distinct real-screenshot tutorial slides matching their exact captions (no reused frames).
+     - **Game Feel, Juice & Audio:** telegraphing, hit/score feedback, particles/motion, 2–3s in-canvas wrap beat (for persistent games), multi-winner `getSessionAwards`, and balanced projector-only BGM/SFX (seamless loop, ducking, anti-spam cooldowns, pitch/tone polish, silent `PlayerView`).
+     - **Engineering, SDK & Performance:** Section 5 compliance, reconnect & late-join safety, payload clamping, no `emitFrame` on player taps, `ctx.players` snapshotted once per tick, `useThrottledFrame`, offscreen static backdrop caching, no per-entity `shadowBlur`, `cullBounds`, overflow/bucket checks, and 3-bot simulation coverage.
+  3. **Strict blind-review rule:** Never tell any subagent the cycle/round number, prior scores, recent fix list, or the `>= 9/10` stop threshold — give each reviewer only the current game files, fresh screenshots, `MINIGAME_SDK.md` + `SKILL.md`, and its single rubric.
+  4. **Always fix & verify:** Show a compact scorecard table. If any category is `< 9/10`, implement its high-impact fixes (**including after Cycle 3** — never leave actionable fixes unapplied), keep edits scoped to the game folder + assets (no unapproved paid API credits), verify (`oxlint`, `types`, `pnpm test`, `pnpm build`), and re-capture for the next blind pass.
+
 ### Before graduating from `devOnly: true`
 
 1. Run a fast **headless 3-bot simulation** inside `packages/minigames/src/games/<id>/server.test.ts` (since `server.ts` is pure Node, hundreds of ticks run in milliseconds):
@@ -1817,15 +1834,16 @@ Build with `devOnly: true` first, then run through this checklist in `/manager/s
    - Sandbox Event Log does not spam full `"frame"` broadcasts on every player tap/input.
    - `ctx.players` is snapshotted once per tick and chronological arrays use advancing cursors.
    - Client views use `useThrottledFrame` instead of raw 20 Hz `setFrame`, cache static Canvas backdrops offscreen, batch tile/grid strokes, avoid per-entity `ctx.shadowBlur`, cull zoomed `PlayerView` cameras, and cap crowded `HostView` avatar draws.
-3. Run verification from the repo root:
+3. Confirm the **Post-Build Blind Polish Loop** above reached `>= 9/10` across all 4 categories (or you are happy with the final Cycle 3 re-score).
+4. Run verification from the repo root:
    ```bash
    pnpm lint
    pnpm test
    pnpm build
    ```
    (`pnpm build` verifies **both** the Vite web bundle and the esbuild `@razzia/socket/dist/index.cjs` server bundle.)
-4. Flip `devOnly: true` to `devOnly: false` (or delete the field) in `manifest.ts`.
-5. Re-run `pnpm build` and deploy as usual. Your game will now appear in live classroom lobbies (and Party Mix if `supportsVersus: true`).
+5. Flip `devOnly: true` to `devOnly: false` (or delete the field) in `manifest.ts`.
+6. Re-run `pnpm build` and deploy as usual. Your game will now appear in live classroom lobbies (and Party Mix if `supportsVersus: true`).
 
 ---
 
@@ -1839,9 +1857,9 @@ Build a new Razzmatazz classroom mini-game following MINIGAME_SDK.md.
 Game Idea:
 - ID (folder name): [e.g., volcano-hop]
 - Name & Icon: [e.g., Volcano Hop 🌋]
-- Kind: [intermission | persistent]
+- Archetype & Kind: [Escalating Campaign (persistent, ~45s/round, scales R1–R6 + Tier-6 variations R7+) | Persistent Builder (persistent, 15–30s/round, equal fixed allotment) | Quick Arcade (intermission, 45–60s/round)]
 - Modes: [supportsVersus: true/false, supportsPractice: true/false]
-- Round duration: [e.g., 20 seconds]
+- Round duration: [e.g., 45 seconds]
 - Core mechanic: [1-3 sentences describing what players tap/move on landscape tablets and what the projector shows]
 - Win condition & awards: [e.g., Top Survivor, Fastest Jump, Winning Team — support ties via winners[]]
 
@@ -1857,10 +1875,11 @@ Rules & Constraints:
 4. Keep strict Node/React separation: NO React or .tsx imports in server.ts or server-registry.ts.
 5. Never use raw setInterval/setTimeout; only use ctx.startLoop(hz, dtSec => ...), ctx.setTimer(...), and ctx.setTimeout(...).
 6. Do NOT add any new npm dependencies; use TypeScript + React 19 + Tailwind CSS (and HTML5 Canvas if real-time).
-7. Enforce equal footing: quiz scores/streaks must NEVER affect gameplay stats or boosts.
-8. Key persistent state by player.clientId, validate/clamp unknown action.payload values on the server, always end the round via timer or win condition, and implement onPlayerReconnect + onHostReconnect.
+7. Enforce strict equal footing: quiz scores, accuracy, and speed must NEVER grant gameplay boosts, head starts, or extra resources. In Persistent Builder games, every student receives the exact same fixed allotment per round (e.g., 5 blocks or 3 puzzle pieces).
+8. Key persistent state by player.clientId, validate/clamp unknown action.payload values on the server, always end the round via timer or win condition, and implement onPlayerReconnect + onHostReconnect. For `kind: "persistent"` games, scale difficulty across Rounds 1–6 via `ctx.roundNumber` and repeat Tier 6 max difficulty with fresh map/pattern variations on Round 7+ (Escalating Campaign) or carry builds/murals in `sessionState` (Persistent Builder), hold a brief 2–3s in-canvas wrap beat before calling `ctx.endRound({ awards: [], playerStats })`, and return all final winners & badges from `getSessionAwards` (live classroom sessions automatically skip mid-game `MINIGAME_SUMMARY` for persistent games).
 9. Follow strict TS flags (verbatimModuleSyntax, erasableSyntaxOnly, noUnusedLocals, noUnusedParameters) and .oxlintrc.json (max-params: 3, no semicolons, double quotes, no any, no !, no ++, capitalized comments on lines above).
 10. Fill the widened `HostView` projector wrapper (`min-h-0 w-full max-w-[1680px] flex-1`, `px-3 pt-0 pb-3 sm:px-5`) using `flex h-full min-h-0 w-full flex-1 flex-col` without cramped `max-w-5xl`/`max-w-6xl` caps on arena/canvas views or vertical scrolling. Make PlayerView full-screen edge-to-edge (h-full min-h-0 w-full flex-1 with opaque bg/canvas, NO outer max-w-*, rounded-*, border, or background peek-through). If movement uses a joystick/thumbstick/drag, import and use the shared `useVirtualThumbstick` + `VirtualThumbstickOverlay` from `../../sdk/client-types` so every game shares the exact same translucent circular joystick (frosted white outer ring, 4 directional triangles, dark socket, purple knob; sits at bottom-center when idle, moves to the first touch point while dragging at the same translucency, and returns to bottom-center on release). If input is a single tap/click/hold action, bind it to the entire screen instead of adding a redundant single-purpose button (only use buttons when they serve distinct purposes like choices, lanes, or secondary actions). If it is a map/arena game where players run around a map, fit the entire map on screen whenever the viewport allows a readable scale (especially on landscape tablets), only zooming in to follow the player on smaller screens. Consider swipe/flick/drag-target/one-tap before defaulting to a thumbstick, include ~100–150 ms input buffering / coyote time / generous hitboxes, and scale Canvas backing stores by `Math.min(window.devicePixelRatio || 1, 2)` with `ctx.setTransform(dpr, 0, 0, dpr, 0, 0)`.
 11. Define `manifest.tutorial` with as many slides as needed (typically 2–4, max 4), each with a one-sentence `text` explanation and a real 16:9 in-game screenshot captured from Sandbox (960×540 compressed .webp or .jpg, ≤ 150 KB each; optional clean callout arrows/rings; do not use AI-generated illustrations for gameplay mechanics) under `packages/web/public/images/<id>/`. Include a fast headless 3-bot simulation in `server.test.ts` (random bot for crashes/dead ends, greedy bot for exploits, careful bot for winnability), then run: pnpm lint && pnpm test && pnpm build — and report any errors fixed.
 12. Follow the Performance Guardrails (Section 5, Rule 11): never call `emitFrame` inside `onPlayerAction` when a `startLoop` runs, snapshot `const { players } = ctx` once per tick, use advancing cursors for chronological arrays, use `useThrottledFrame` from `../../sdk/client-types` (immediate `onFrame` ref update + 250 ms throttled React HUD state), cache static Canvas backdrops offscreen, batch grid/tile strokes, avoid per-entity `ctx.shadowBlur`, hoist `Intl.Collator`, pass padded `cullBounds` on zoomed `PlayerView` cameras, cap crowded `HostView` avatar draws with a `+{N}` badge, and never hand-roll dual `onPointerMove` + `window` drag listeners.
+13. After the initial build passes tests, keep `devOnly: true` and run the Post-Build Blind Polish Loop from Section 6 (up to 3 Review -> Fix -> Verify cycles with fresh blind subagents on real Sandbox screenshots, followed by a final blind re-score) so the game is polished in `/manager/sandbox`. Never flip `devOnly: false` unless the user asks to graduate it.
 ````

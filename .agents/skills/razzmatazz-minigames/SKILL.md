@@ -30,9 +30,36 @@ Before writing any code:
 
 ## Step 2: Follow Razzmatazz Classroom Design Rules
 
-- **Equal-footing rule (non-negotiable):** Quiz points, accuracy, and streaks
-  NEVER grant extra speed, ammo, damage, or head starts inside a mini-game.
-  Quiz stats and mini-game awards are celebrated separately.
+- **Equal-footing rule (non-negotiable):** Quiz points, accuracy, and speed
+  NEVER grant extra speed, ammo, damage, head starts, or extra blocks/pieces
+  inside a mini-game. In **Persistent Builder** games, completing the quiz
+  phase unlocks the round and **every student receives the exact same fixed
+  allotment per round** (e.g., 5 blocks or 3 puzzle pieces). Quiz stats and
+  mini-game awards are celebrated separately.
+- **Choose the right archetype & round pacing:**
+  - **Escalating Campaign** (`kind: "persistent"`, **~45s/visit** — Robot
+    Run style): 1 escalating round or 2 quick ~20–22s heats per quiz cycle,
+    scaling smoothly across **Rounds 1–6** via `ctx.roundNumber` (e.g., R1
+    Warmup → R6 Finale) so 3/5/7/10m soft timers build steadily. For **Round
+    7+**, hold at **Tier 6 max difficulty** with fresh map, layout, hazard
+    pattern, or obstacle variations (tracking recent picks in `sessionState` to
+    avoid back-to-back repeats). Keep cumulative state in `sessionState`.
+  - **Persistent Builder** (`kind: "persistent"`, **15–30s/visit**, up to ~45s
+    safety timer — Tallest Tower / Chill Art style): every student receives the
+    exact same fixed allotment per round to add onto their persistent tower or
+    shared class mural stored in `sessionState`.
+  - **Quick Arcade** (`kind: "intermission"`, **45–60s/visit** — Party Mix
+    style): fresh standalone round each visit (`partyMixEligible: true` by
+    default). Shows the quick round-winner `MINIGAME_SUMMARY` after each round.
+  - **Mid-game vs. final winners:** Live classroom sessions automatically skip
+    `MINIGAME_SUMMARY` for `kind: "persistent"` games (advancing directly to
+    the next question/sprint mid-session, or directly to the final Award
+    Ceremony at session end; Sandbox still displays round summaries). For
+    persistent games, hold a brief 2–3s in-canvas wrap beat before calling
+    `ctx.endRound({ awards: [], playerStats })`, and return all final winners
+    & badges from `getSessionAwards(sessionState, players)`. Avoid cramming 3–5
+    heats/turns into one 80–95s `intermission` when ~45s persistent rounds fit
+    better. (Race mode is a standalone speed-quiz mode without mini-games.)
 - **Use the built-in player avatar system:** Every `MinigamePlayer` carries
   `avatar` and `accessory`.
   - **Moving HTML5 Canvas games** (e.g., side-scrollers, runners, arenas):
@@ -241,7 +268,15 @@ Before writing any code:
    - Practice answer simulation (if `supportsPractice: true`)
    - **Preview Awards** layout and tie handling
    - Real tablet/phone join via the Sandbox PIN/QR code (and check the landscape tablet preview in Sandbox)
-   - Visual screenshot check: when browser/screenshot tools are available, capture and visually inspect actual `HostView` and landscape-tablet `PlayerView` frames in `/manager/sandbox` (with optional blind A/B critique on major polish passes)
+   - **Post-Build Blind Polish Loop (runs while `devOnly: true`):** after the
+     initial build passes tests, keep `devOnly: true` and follow Section 6 of
+     `MINIGAME_SDK.md` — capture live `/manager/sandbox` `HostView` +
+     landscape-tablet `PlayerView` screenshots (4–6 bots), run up to 3 Review →
+     Fix → Verify cycles with fresh, strictly-blind read-only subagents (never
+     share cycle number, prior scores, fix lists, or the `>= 9/10` target),
+     always apply fixes for `< 9` categories (including after Cycle 3), run one
+     final blind re-score pass, and stop the dev server cleanly afterward. Only
+     flip `devOnly: false` when the user asks to graduate the game.
    - Performance guardrails check: confirm the Event Log does not spam full `"frame"` packets on every player tap, Canvas/HUD stays smooth with bots (`useThrottledFrame` throttling React state, static backdrops cached, zoomed cameras culled)
    Once verified, flip `devOnly: true` to `false` (or remove it) and rebuild.
 4. **Repo hygiene:** Never stage or commit the pre-existing untracked

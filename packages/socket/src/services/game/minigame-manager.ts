@@ -1,5 +1,6 @@
 import type {
   MinigameAward,
+  MinigameKind,
   MinigameManifest,
   MinigamePlayer,
   MinigameRoundResult,
@@ -39,6 +40,7 @@ export interface MinigameStartResult {
 export interface MinigameRoundCompleteInfo {
   minigameId: string
   name: string
+  kind: MinigameKind
   roundNumber: number
   result: MinigameRoundResult
 }
@@ -1101,6 +1103,7 @@ export class MinigameManager {
         this.opts.onRoundComplete?.({
           minigameId: plugin.manifest.id,
           name: plugin.manifest.name,
+          kind: plugin.manifest.kind,
           roundNumber,
           result,
         })

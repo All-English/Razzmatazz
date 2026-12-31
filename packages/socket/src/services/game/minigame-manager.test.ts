@@ -839,4 +839,33 @@ describe("MinigameManager", () => {
     expect(finalized.playerStats["client-a"]).toEqual({ score: 7 })
     expect(Object.hasOwn(finalized.playerStats, "__proto__")).toBe(false)
   })
+
+  it("passes manifest kind in onRoundComplete for persistent and intermission plugins", () => {
+    const persistentPlugin = makeFakePlugin("persistent-kind", {
+      manifest: makeManifest("persistent-kind", { kind: "persistent" }),
+      onRoundStart: (ctx) => {
+        ctx.endRound({ awards: [] })
+      },
+    }) as MinigameServerPlugin<unknown>
+    const intermissionPlugin = makeFakePlugin("intermission-kind", {
+      manifest: makeManifest("intermission-kind", { kind: "intermission" }),
+      onRoundStart: (ctx) => {
+        ctx.endRound({ awards: [] })
+      },
+    }) as MinigameServerPlugin<unknown>
+
+    const { manager, completions } = createHarness([
+      persistentPlugin,
+      intermissionPlugin,
+    ])
+
+    manager.startRound("persistent-kind")
+    manager.startRound("intermission-kind")
+
+    expect(completions).toHaveLength(2)
+    expect(completions[0]?.minigameId).toBe("persistent-kind")
+    expect(completions[0]?.kind).toBe("persistent")
+    expect(completions[1]?.minigameId).toBe("intermission-kind")
+    expect(completions[1]?.kind).toBe("intermission")
+  })
 })

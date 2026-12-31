@@ -2718,6 +2718,12 @@ export class RoundManager {
       return
     }
 
+    if (info.kind === "persistent") {
+      this.advanceAfterMinigame()
+
+      return
+    }
+
     const summaryData: StatusDataMap[typeof STATUS.MINIGAME_SUMMARY] = {
       minigameId: info.minigameId,
       name: info.name,

@@ -2770,6 +2770,224 @@ describe("critical bug fixes and live classroom controls", () => {
       resolveSpy.mockRestore()
     }
   })
+
+  it("skips MINIGAME_SUMMARY for persistent games and awards badges at session end", async () => {
+    const server = createMockServer()
+    const host = createMockSocket("mg-pers-host", "mg-pers-host-client")
+    const alice = createMockSocket("mg-pers-alice", "mg-pers-alice-client")
+    const roundEnders: Array<
+      (result: { awards: []; summaryTitle?: string }) => void
+    > = []
+    const mockPlugin = {
+      manifest: {
+        id: "persistent-demo",
+        name: "Persistent Demo",
+        description: "Multi-round campaign demo",
+        icon: "",
+        kind: "persistent" as const,
+        supportsVersus: true,
+        supportsPractice: false,
+      },
+      createSessionState: () => ({ roundsPlayed: 0 }),
+      onRoundStart: (ctx: {
+        sessionState: { roundsPlayed: number }
+        endRound: (result: { awards: []; summaryTitle?: string }) => void
+      }) => {
+        ctx.sessionState.roundsPlayed += 1
+        roundEnders.push(ctx.endRound)
+      },
+      onRoundEnd: vi.fn(),
+      getSessionAwards: (
+        state: { roundsPlayed: number },
+        players: Array<{ id: string; clientId: string; username: string }>,
+      ) => [
+        {
+          id: "campaign-champ",
+          title: "Campaign Champ",
+          icon: "",
+          winners: players.slice(0, 1).map((p) => ({
+            playerId: p.id,
+            clientId: p.clientId,
+            username: p.username,
+            valueLabel: `${state.roundsPlayed} rounds`,
+          })),
+        },
+      ],
+    }
+    const resolveSpy = vi
+      .spyOn(MinigameManager.prototype, "resolvePlugin")
+      .mockReturnValue(mockPlugin as never)
+
+    try {
+      const game = new Game(server.io, host.socket, twoQuestionQuiz)
+      game.join(alice.socket, "Alice")
+
+      const startPromise = game.start(host.socket, "versus")
+      await advanceToBuildSentence()
+      await startPromise
+
+      // Launch Round 1 on Q0
+      game.launchMinigameNow(host.socket, "persistent-demo")
+      await vi.advanceTimersByTimeAsync(3_000)
+
+      expect(roundEnders).toHaveLength(1)
+      server.emitted.length = 0
+      roundEnders[0]?.({ awards: [], summaryTitle: "Round 1 Done" })
+
+      // Mid-session persistent round must skip MINIGAME_SUMMARY and advance directly
+      expect(
+        server.emitted.some(
+          (e) =>
+            e.event === EVENTS.GAME.STATUS &&
+            (e.args[0] as { name: string }).name === STATUS.MINIGAME_SUMMARY,
+        ),
+      ).toBe(false)
+      expect(
+        server.emitted.some(
+          (e) =>
+            e.event === EVENTS.GAME.STATUS &&
+            (e.args[0] as { name: string }).name === STATUS.SHOW_QUESTION,
+        ),
+      ).toBe(true)
+
+      await vi.advanceTimersByTimeAsync(3_000)
+
+      // Launch Round 2 on final Q1
+      game.launchMinigameNow(host.socket, "persistent-demo")
+      await vi.advanceTimersByTimeAsync(3_000)
+
+      expect(roundEnders).toHaveLength(2)
+      server.emitted.length = 0
+      roundEnders[1]?.({ awards: [], summaryTitle: "Round 2 Done" })
+
+      // Session-ending persistent round must skip MINIGAME_SUMMARY and go straight to FINISHED with awards
+      expect(
+        server.emitted.some(
+          (e) =>
+            e.event === EVENTS.GAME.STATUS &&
+            (e.args[0] as { name: string }).name === STATUS.MINIGAME_SUMMARY,
+        ),
+      ).toBe(false)
+
+      const finished = server.emitted.find(
+        (e) =>
+          e.target === host.socket.id &&
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.FINISHED,
+      )?.args[0] as { data: StatusDataMap[typeof STATUS.FINISHED] } | undefined
+
+      expect(finished).toBeDefined()
+      const award = finished?.data.awards?.find(
+        (entry) => entry.id === "persistent-demo:campaign-champ",
+      )
+      expect(award?.title).toBe("Campaign Champ")
+      expect(award?.winners[0]?.valueLabel).toBe("2 rounds")
+
+      game.destroy()
+    } finally {
+      resolveSpy.mockRestore()
+    }
+  })
+
+  it("broadcasts MINIGAME_SUMMARY after each round for intermission games", async () => {
+    const server = createMockServer()
+    const host = createMockSocket("mg-int-host", "mg-int-host-client")
+    const alice = createMockSocket("mg-int-alice", "mg-int-alice-client")
+    const roundControl: {
+      end:
+        | ((result: {
+            summaryTitle: string
+            awards: Array<{
+              id: string
+              title: string
+              icon: string
+              winners: Array<{
+                playerId: string
+                clientId: string
+                username: string
+                valueLabel: string
+              }>
+            }>
+          }) => void)
+        | null
+    } = { end: null }
+    const mockPlugin = {
+      manifest: {
+        id: "intermission-demo",
+        name: "Intermission Demo",
+        description: "Quick arcade demo",
+        icon: "",
+        kind: "intermission" as const,
+        supportsVersus: true,
+        supportsPractice: false,
+      },
+      createSessionState: () => ({}),
+      onRoundStart: (ctx: { endRound: typeof roundControl.end }) => {
+        roundControl.end = ctx.endRound
+      },
+      onRoundEnd: vi.fn(),
+    }
+    const resolveSpy = vi
+      .spyOn(MinigameManager.prototype, "resolvePlugin")
+      .mockReturnValue(mockPlugin as never)
+
+    try {
+      const game = new Game(server.io, host.socket, twoQuestionQuiz)
+      game.join(alice.socket, "Alice")
+
+      const startPromise = game.start(host.socket, "versus")
+      await advanceToBuildSentence()
+      await startPromise
+
+      game.launchMinigameNow(host.socket, "intermission-demo")
+      await vi.advanceTimersByTimeAsync(3_000)
+
+      expect(roundControl.end).not.toBeNull()
+      server.emitted.length = 0
+      roundControl.end?.({
+        summaryTitle: "Round Winner",
+        awards: [
+          {
+            id: "round-win",
+            title: "Round Winner",
+            icon: "",
+            winners: [
+              {
+                playerId: alice.socket.id,
+                clientId: "mg-int-alice-client",
+                username: "Alice",
+                valueLabel: "10 pts",
+              },
+            ],
+          },
+        ],
+      })
+
+      const summary = server.emitted.find(
+        (e) =>
+          e.event === EVENTS.GAME.STATUS &&
+          (e.args[0] as { name: string }).name === STATUS.MINIGAME_SUMMARY,
+      )?.args[0] as
+        | { data: StatusDataMap[typeof STATUS.MINIGAME_SUMMARY] }
+        | undefined
+
+      expect(summary).toBeDefined()
+      expect(summary?.data.result.summaryTitle).toBe("Round Winner")
+
+      game.continueAfterMinigame(host.socket)
+      expect(
+        server.emitted.some(
+          (e) =>
+            e.event === EVENTS.GAME.STATUS &&
+            (e.args[0] as { name: string }).name === STATUS.SHOW_QUESTION,
+        ),
+      ).toBe(true)
+
+      game.destroy()
+    } finally {
+      resolveSpy.mockRestore()
+    }
+  })
 })
 
 describe("Wave 2 security, rate limits, engine guards, and local acks", () => {
