@@ -158,7 +158,7 @@ const STAGE_DIMENSIONS: Record<
 const BRAID_RATIO_BY_DIFFICULTY: Record<MazeDifficulty, number> = {
   easy: 0.14,
   normal: 0.1,
-  hard: 0.06,
+  hard: 0.08,
 }
 
 export const createMulberry32 = (seed: number): (() => number) => {
@@ -1215,10 +1215,17 @@ const pickBestKeyCell = (
             ? 14
             : -Math.max(0, detourCost - 4) * 3
         const targetStartDist = Math.round(baseDist * 0.42)
+        let keyFlowScore = -18
+
+        if (isPassThrough) {
+          keyFlowScore = 48
+        } else if (isDeadEnd) {
+          keyFlowScore = -34
+        }
+
         const score =
           offPathBonus +
-          (isPassThrough ? 34 : 0) +
-          (isDeadEnd ? -22 : 0) +
+          keyFlowScore +
           (backtracksToStart ? -40 : 0) +
           Math.min(routeSaving, 8) * 9 +
           detourScore +
@@ -1452,11 +1459,19 @@ const chooseShortcutGateAndKey = (
           ? 16
           : 0) +
         (pickedKey.detourCost >= 1 && pickedKey.detourCost <= 4 ? 10 : 0)
+      let keyShapeScore = -14
+
+      if (pickedKey.isPassThrough) {
+        keyShapeScore = 48
+      } else if (pickedKey.isDeadEnd) {
+        keyShapeScore = -26
+      }
+
       const flowBonus =
-        (pickedKey.isPassThrough ? 28 : 0) +
-        (pickedKey.isDeadEnd ? -18 : 0) +
+        keyShapeScore +
         (pickedKey.backtracksToStart ? -36 : 0) +
-        Math.round((1 - overlapRatio) * 34)
+        Math.round((1 - overlapRatio) * 52) -
+        (overlapRatio > 0.7 ? 20 : 0)
       const score =
         offPathBonus +
         keyBeatsBypass +
@@ -1664,9 +1679,10 @@ const pickSpacedPadCandidates = (
     chosen: PadCandidate[]
     minPathGap: number
     preferOffKeyPath: boolean
+    maxOnKeyPads: number
   },
 ): void => {
-  const { chosen, minPathGap, preferOffKeyPath } = state
+  const { chosen, minPathGap, preferOffKeyPath, maxOnKeyPads } = state
 
   for (
     let i = chosen.length;
@@ -1674,9 +1690,14 @@ const pickSpacedPadCandidates = (
     i += 1
   ) {
     const targetRatio = (i + 1) / (desiredCount + 1)
+    const onKeyCount = chosen.filter((c) => c.onKeyPath).length
     let best: { cand: PadCandidate; score: number } | null = null
 
     for (const candidate of pool) {
+      if (candidate.onKeyPath && onKeyCount >= maxOnKeyPads) {
+        continue
+      }
+
       const tooClose = chosen.some(
         (existing) =>
           Math.abs(existing.pathIdx - candidate.pathIdx) < minPathGap,
@@ -1810,53 +1831,75 @@ const placeSpeedPads = (
 
   const chosen: PadCandidate[] = []
   const idealGap = Math.max(6, Math.floor(basePath.length * 0.35))
-  const gaps = [idealGap, 5, 4, 2]
-  const tiers = [
+  const safeTiers = [
     allCandidates.filter((item) => item.runwayAfter >= 2 && item.inSafeMargin),
-    allCandidates.filter((item) => item.runwayAfter >= 2),
     allCandidates.filter((item) => item.runwayAfter >= 1 && item.inSafeMargin),
+  ]
+  const fallbackTiers = [
+    allCandidates.filter((item) => item.runwayAfter >= 2),
     allCandidates.filter((item) => item.runwayAfter >= 1),
     allCandidates,
   ]
+  const allTiers = [...safeTiers, ...fallbackTiers]
   const hasKeyRoute = keyPathSet.size > 0
+  const maxOnKeyPads = hasKeyRoute ? 1 : desiredCount
 
-  for (const minPathGap of gaps) {
-    for (const pool of tiers) {
-      if (chosen.length >= desiredCount || pool.length === 0) {
-        continue
-      }
-
-      const anyOnKey = chosen.some((c) => c.onKeyPath)
-      const offKeyPool = hasKeyRoute
-        ? pool.filter((item) => !item.onKeyPath)
-        : pool
-
-      // Prevent the key route from monopolizing all pads on gated stages.
-      if (hasKeyRoute && offKeyPool.length > 0 && (chosen.length === 0 || anyOnKey)) {
-        pickSpacedPadCandidates(offKeyPool, desiredCount, {
-          chosen,
-          minPathGap,
-          preferOffKeyPath: true,
-        })
-      }
-
-      if (chosen.length < desiredCount && !anyOnKey) {
-        pickSpacedPadCandidates(pool, desiredCount, {
-          chosen,
-          minPathGap,
-          preferOffKeyPath: hasKeyRoute,
-        })
-      }
+  const tryPickFromPool = (pool: PadCandidate[], minPathGap: number): void => {
+    if (chosen.length >= desiredCount || pool.length === 0) {
+      return
     }
 
-    if (chosen.length >= desiredCount) {
-      break
+    const offKeyPool = hasKeyRoute
+      ? pool.filter((item) => !item.onKeyPath)
+      : pool
+
+    if (hasKeyRoute && offKeyPool.length > 0) {
+      pickSpacedPadCandidates(offKeyPool, desiredCount, {
+        chosen,
+        minPathGap,
+        preferOffKeyPath: true,
+        maxOnKeyPads,
+      })
+    }
+
+    if (chosen.length < desiredCount) {
+      pickSpacedPadCandidates(pool, desiredCount, {
+        chosen,
+        minPathGap,
+        preferOffKeyPath: hasKeyRoute,
+        maxOnKeyPads,
+      })
     }
   }
 
-  // Final safety fill if strict off-key filtering left a pad unfilled on small gated stages.
+  // Pass 1: safe Start/Exit margins with gap >= 5.
+  for (const pool of safeTiers) {
+    for (const minPathGap of [idealGap, 5]) {
+      tryPickFromPool(pool, minPathGap)
+    }
+  }
+
+  // Pass 2: relax Start/Exit margins while keeping gap >= 5.
   if (chosen.length < desiredCount) {
-    for (const pool of tiers) {
+    for (const pool of fallbackTiers) {
+      for (const minPathGap of [idealGap, 5]) {
+        tryPickFromPool(pool, minPathGap)
+      }
+    }
+  }
+
+  // Pass 3: relax spacing gap while preserving maxOnKeyPads.
+  if (chosen.length < desiredCount) {
+    for (const minPathGap of [4, 2]) {
+      for (const pool of allTiers) {
+        tryPickFromPool(pool, minPathGap)
+      }
+    }
+  }
+
+  // Pass 4: final emergency safety fill if strict filtering left a pad unfilled on small gated stages.
+  if (chosen.length < desiredCount) {
+    for (const pool of allTiers) {
       if (chosen.length >= desiredCount) {
         break
       }
@@ -1865,6 +1908,7 @@ const placeSpeedPads = (
         chosen,
         minPathGap: 2,
         preferOffKeyPath: hasKeyRoute,
+        maxOnKeyPads: desiredCount,
       })
     }
   }
@@ -2088,6 +2132,8 @@ const buildSingleStage = (
     let keyAndGateShortestDist = baseShortestDist
     let keyOffMainPath = false
     let keyWellSpaced = false
+    let keyIsPassThrough = false
+    let keyOverlapRatio = 0
     let keyPath: GridCell[] | null = null
 
     if (baseStage.keyCell !== null && baseStage.gateEdge !== null) {
@@ -2128,6 +2174,19 @@ const buildSingleStage = (
         startToKey >= Math.max(3, Math.floor(baseShortestDist * 0.22)) &&
         nearestGateDist >= 3
 
+      if (startToKey >= 0 && keyToExit >= 0) {
+        const fromStartLocked = computeBfsDistancesFrom(baseStage, start, false)
+
+        keyIsPassThrough =
+          countCellWalls(baseStage, baseStage.keyCell) < 3 &&
+          isSmoothPassThroughKey(baseStage, baseStage.keyCell, {
+            fromStart: fromStartLocked,
+            toGate: unlockedDists,
+            startToKey,
+            gateDist: keyToExit,
+          })
+      }
+
       const toKey = findShortestPath(baseStage, {
         from: start,
         to: baseStage.keyCell,
@@ -2140,6 +2199,19 @@ const buildSingleStage = (
       })
 
       keyPath = [...toKey, ...keyToExitPath.slice(1)]
+
+      const basePathSet = new Set(
+        basePath.map((c) => getCellIndex(width, c.x, c.y)),
+      )
+      let sharedCells = 0
+
+      for (const c of keyPath) {
+        if (basePathSet.has(getCellIndex(width, c.x, c.y))) {
+          sharedCells += 1
+        }
+      }
+
+      keyOverlapRatio = sharedCells / Math.max(1, keyPath.length)
     }
 
     const offPath = computeOffPathMetrics(baseStage, basePath, keyPath)
@@ -2155,7 +2227,8 @@ const buildSingleStage = (
       routing.realForks >= targets.minRealForks &&
       maxInteriorWall <= maxAllowedWall &&
       turnsPerStep <= maxTurnsPerStep &&
-      offPath.maxOffPathPct <= 0.36
+      offPath.maxOffPathPct <= 0.36 &&
+      (width * height < 63 || offPath.unusedCellsPct <= 0.38)
 
     let maxDist = baseShortestDist
 
@@ -2204,7 +2277,9 @@ const buildSingleStage = (
       straightBonus -
       Math.max(0, maxInteriorWall - 3) * 16 -
       Math.max(0, offPath.maxOffPathPct - 0.25) * 120 -
-      Math.max(0, offPath.unusedCellsPct - 0.25) * 70 +
+      Math.max(0, offPath.unusedCellsPct - 0.24) * 95 +
+      (keyIsPassThrough ? 24 : 0) +
+      (keyPath !== null ? Math.round((1 - keyOverlapRatio) * 24) : 0) +
       baseShortestDist * 1.4 +
       gateSaving * 6
     const record: StageCandidateRecord = {
