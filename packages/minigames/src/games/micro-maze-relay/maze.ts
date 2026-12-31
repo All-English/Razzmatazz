@@ -575,6 +575,137 @@ const countPathTurns = (path: GridCell[]): number => {
   return turns
 }
 
+export const isPerimeterCell = (
+  size: { width: number; height: number },
+  cell: GridCell,
+): boolean =>
+  cell.x === 0 ||
+  cell.y === 0 ||
+  cell.x === size.width - 1 ||
+  cell.y === size.height - 1
+
+export interface PathRoutingMetrics {
+  turns: number
+  interiorCells: number
+  interiorRatio: number
+  maxConsecutivePerimeter: number
+  realForks: number
+}
+
+const hasDeepOffPathBranch = (
+  stage: Pick<MazeStage, "width" | "height" | "cells" | "gateEdge">,
+  branchStart: GridCell,
+  pathSet: Set<number>,
+): boolean => {
+  const startIdx = getCellIndex(stage.width, branchStart.x, branchStart.y)
+
+  if (pathSet.has(startIdx)) {
+    return false
+  }
+
+  const visited = new Set<number>([startIdx])
+  const queue: GridCell[] = [branchStart]
+  let head = 0
+
+  while (head < queue.length && visited.size < 2) {
+    const curr = queue[head]
+
+    head += 1
+
+    for (const dir of DIRECTIONS) {
+      const next = { x: curr.x + DIR_DX[dir], y: curr.y + DIR_DY[dir] }
+
+      if (!isInBounds(stage, next)) {
+        continue
+      }
+
+      const nextIdx = getCellIndex(stage.width, next.x, next.y)
+
+      if (pathSet.has(nextIdx) || visited.has(nextIdx)) {
+        continue
+      }
+
+      if (!canMoveBetween(stage, { from: curr, to: next, unlockedGate: false })) {
+        continue
+      }
+
+      visited.add(nextIdx)
+      queue.push(next)
+
+      if (visited.size >= 2) {
+        return true
+      }
+    }
+  }
+
+  return visited.size >= 2
+}
+
+export const analyzePathRouting = (
+  stage: Pick<MazeStage, "width" | "height" | "cells" | "gateEdge">,
+  basePath: GridCell[],
+): PathRoutingMetrics => {
+  const turns = countPathTurns(basePath)
+  const pathSet = new Set<number>()
+  let interiorCells = 0
+  let currentPerimeterRun = 0
+  let maxConsecutivePerimeter = 0
+
+  for (const cell of basePath) {
+    pathSet.add(getCellIndex(stage.width, cell.x, cell.y))
+
+    if (isPerimeterCell(stage, cell)) {
+      currentPerimeterRun += 1
+
+      if (currentPerimeterRun > maxConsecutivePerimeter) {
+        maxConsecutivePerimeter = currentPerimeterRun
+      }
+    } else {
+      interiorCells += 1
+      currentPerimeterRun = 0
+    }
+  }
+
+  // Count real junctions before the final step into the exit whose off-path branch reaches >= 2 cells.
+  let realForks = 0
+  const maxForkIdx = basePath.length - 3
+
+  for (let i = 0; i <= maxForkIdx; i += 1) {
+    const cell = basePath[i]
+    let hasFork = false
+
+    for (const dir of DIRECTIONS) {
+      const neighbor = { x: cell.x + DIR_DX[dir], y: cell.y + DIR_DY[dir] }
+
+      if (!isInBounds(stage, neighbor)) {
+        continue
+      }
+
+      if (!canMoveBetween(stage, { from: cell, to: neighbor, unlockedGate: false })) {
+        continue
+      }
+
+      if (hasDeepOffPathBranch(stage, neighbor, pathSet)) {
+        hasFork = true
+
+        break
+      }
+    }
+
+    if (hasFork) {
+      realForks += 1
+    }
+  }
+
+  return {
+    turns,
+    interiorCells,
+    interiorRatio: interiorCells / Math.max(1, basePath.length),
+    maxConsecutivePerimeter,
+    realForks,
+  }
+}
+
 const hasOpen2x2At = (
   stage: Pick<MazeStage, "width" | "height" | "cells">,
   topLeft: GridCell,
@@ -848,9 +979,14 @@ const addBraidedLoops = (
     MazeStage,
     "width" | "height" | "cells" | "start" | "exit" | "gateEdge" | "keyCell"
   >,
-  options: { targetRatio: number; minGateSaving: number; rng: () => number },
+  options: {
+    targetRatio: number
+    minGateSaving: number
+    minBaseDist: number
+    rng: () => number
+  },
 ): void => {
-  const { targetRatio, minGateSaving, rng } = options
+  const { targetRatio, minGateSaving, minBaseDist, rng } = options
   const closedWalls = listClosedInteriorWalls(stage).filter(
     (wall) =>
       stage.gateEdge === null ||
@@ -890,8 +1026,16 @@ const addBraidedLoops = (
       continue
     }
 
+    const lockedDist = computeBfsDistances(stage, false)[startIdx]
+
+    if (lockedDist < minBaseDist) {
+      stage.cells[fromIdx] = prevFrom
+      stage.cells[toIdx] = prevTo
+
+      continue
+    }
+
     if (stage.gateEdge !== null) {
-      const lockedDist = computeBfsDistances(stage, false)[startIdx]
       const unlockedDists = computeBfsDistances(stage, true)
       const unlockedDist = unlockedDists[startIdx]
 
@@ -1047,22 +1191,74 @@ const placeSpeedPads = (
   return chosen
 }
 
+interface StageCandidateRecord {
+  stage: MazeStage
+  meetsFullQuality: boolean
+  meetsBasicQuality: boolean
+  keyBeatsBypass: boolean
+  keyOffMainPath: boolean
+  qualityScore: number
+}
+
+const getStageQualityTargets = (
+  size: [number, number],
+  options: { difficulty: MazeDifficulty; stageIndex: number },
+): {
+  minPathLen: number
+  minTurns: number
+  minInteriorCells: number
+  maxConsecutivePerimeter: number
+  minRealForks: number
+} => {
+  const [width] = size
+  const { difficulty, stageIndex } = options
+  let pathBonus = 2
+
+  if (difficulty === "normal") {
+    pathBonus = 3
+  } else if (difficulty === "hard") {
+    pathBonus = 4
+  }
+
+  let minTurns = 5
+
+  if (width <= 5) {
+    minTurns = 2
+  } else if (difficulty === "easy") {
+    minTurns = 3
+  } else if (difficulty === "normal") {
+    minTurns = 4
+  }
+
+  let minRealForks = 3
+
+  if (width <= 5) {
+    minRealForks = 1
+  } else if (difficulty === "easy") {
+    minRealForks = stageIndex === 0 ? 1 : 2
+  } else if (stageIndex === 0) {
+    minRealForks = 2
+  }
+
+  return {
+    minPathLen: width + pathBonus,
+    minTurns,
+    minInteriorCells: Math.max(2, Math.floor((width - 2) * 0.6)),
+    maxConsecutivePerimeter: Math.max(4, Math.ceil(width * 0.55)),
+    minRealForks,
+  }
+}
+
 const isBetterStageCandidate = (
-  candidate: {
-    stage: MazeStage
-    meetsPathQuality: boolean
-    keyBeatsBypass: boolean
-    keyOffMainPath: boolean
-  },
-  currentBest: {
-    stage: MazeStage
-    meetsPathQuality: boolean
-    keyBeatsBypass: boolean
-    keyOffMainPath: boolean
-  },
+  candidate: StageCandidateRecord,
+  currentBest: StageCandidateRecord,
 ): boolean => {
-  if (candidate.meetsPathQuality !== currentBest.meetsPathQuality) {
-    return candidate.meetsPathQuality
+  if (candidate.meetsFullQuality !== currentBest.meetsFullQuality) {
+    return candidate.meetsFullQuality
+  }
+
+  if (candidate.meetsBasicQuality !== currentBest.meetsBasicQuality) {
+    return candidate.meetsBasicQuality
   }
 
   const candHasGate = candidate.stage.gateEdge !== null
@@ -1080,16 +1276,7 @@ const isBetterStageCandidate = (
     return candidate.keyOffMainPath
   }
 
-  const candSaving =
-    candidate.stage.baseShortestDist - candidate.stage.shortcutShortestDist
-  const bestSaving =
-    currentBest.stage.baseShortestDist - currentBest.stage.shortcutShortestDist
-
-  if (candHasGate && candSaving !== bestSaving) {
-    return candSaving > bestSaving
-  }
-
-  return candidate.stage.baseShortestDist > currentBest.stage.baseShortestDist
+  return candidate.qualityScore > currentBest.qualityScore
 }
 
 const buildSingleStage = (
@@ -1100,8 +1287,7 @@ const buildSingleStage = (
   const [width, height] = size
   const { difficulty, rng } = options
   const wantGate = stageIndex >= 2
-  const minPathLen = width + 2
-  const minTurns = 2
+  const targets = getStageQualityTargets(size, { difficulty, stageIndex })
   let desiredPads = 0
 
   if (stageIndex >= 3) {
@@ -1110,14 +1296,10 @@ const buildSingleStage = (
     desiredPads = 1
   }
 
-  const maxAttempts = wantGate ? 20 : 14
+  const maxAttempts = wantGate ? 28 : 22
+  const minEvalAttempts = 8
 
-  let bestRecord: {
-    stage: MazeStage
-    meetsPathQuality: boolean
-    keyBeatsBypass: boolean
-    keyOffMainPath: boolean
-  } | null = null
+  let bestRecord: StageCandidateRecord | null = null
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     const cells = generatePerfectMazeCells(width, height, rng)
@@ -1151,6 +1333,7 @@ const buildSingleStage = (
       targetRatio: BRAID_RATIO_BY_DIFFICULTY[difficulty],
       minGateSaving:
         selection === null ? 0 : Math.max(2, Math.min(4, selection.saving)),
+      minBaseDist: width + 2,
       rng,
     })
 
@@ -1164,8 +1347,15 @@ const buildSingleStage = (
       to: exit,
       unlockedGate: false,
     })
-    const turns = countPathTurns(basePath)
-    const meetsPathQuality = baseShortestDist >= minPathLen && turns >= minTurns
+    const routing = analyzePathRouting(baseStage, basePath)
+    const meetsBasicQuality =
+      baseShortestDist >= width + 2 && routing.turns >= 2
+    const meetsFullQuality =
+      baseShortestDist >= targets.minPathLen &&
+      routing.turns >= targets.minTurns &&
+      routing.interiorCells >= targets.minInteriorCells &&
+      routing.maxConsecutivePerimeter <= targets.maxConsecutivePerimeter &&
+      routing.realForks >= targets.minRealForks
 
     let keyAndGateShortestDist = baseShortestDist
     let keyOffMainPath = false
@@ -1223,20 +1413,34 @@ const buildSingleStage = (
       baseStage.keyCell !== null &&
       keyAndGateShortestDist < baseShortestDist &&
       shortcutShortestDist < baseShortestDist - 1
-    const record = {
+    const gateSaving = wantGate ? baseShortestDist - shortcutShortestDist : 0
+    const qualityScore =
+      routing.realForks * 14 +
+      routing.interiorRatio * 30 -
+      routing.maxConsecutivePerimeter * 4 +
+      Math.min(routing.turns, 12) * 3 +
+      baseShortestDist * 1.5 +
+      gateSaving * 6
+    const record: StageCandidateRecord = {
       stage: candidate,
-      meetsPathQuality,
+      meetsFullQuality,
+      meetsBasicQuality,
       keyBeatsBypass,
       keyOffMainPath,
+      qualityScore,
     }
 
     if (bestRecord === null || isBetterStageCandidate(record, bestRecord)) {
       bestRecord = record
     }
 
-    // Accept immediately once path quality and (when enabled) off-path shortcut criteria are met.
-    if (meetsPathQuality && (!wantGate || (keyBeatsBypass && keyOffMainPath))) {
-      return candidate
+    // Evaluate at least minEvalAttempts candidates so we pick the strongest layout, not the first barely-passing one.
+    if (
+      attempt + 1 >= minEvalAttempts &&
+      bestRecord.meetsFullQuality &&
+      (!wantGate || (bestRecord.keyBeatsBypass && bestRecord.keyOffMainPath))
+    ) {
+      return bestRecord.stage
     }
   }
 

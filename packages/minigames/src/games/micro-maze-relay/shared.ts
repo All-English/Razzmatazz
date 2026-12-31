@@ -137,6 +137,7 @@ export interface PlayerFrameState {
   wallBumps: number
   finishTimeMs: number | null
   finishRank: number | null
+  lastAckSeq?: number
 }
 
 export interface FramePayload {
@@ -174,6 +175,8 @@ export interface RelayResyncPayload {
   boostUntilMs: number
   boostRemainingMs?: number
   usedPads: number[]
+  resyncSeq?: number
+  rejectedSeq?: number
 }
 
 export interface ProgressActionPayload {
@@ -183,6 +186,7 @@ export interface ProgressActionPayload {
   facing: FacingDir
   moving: boolean
   wallBumps: number
+  seq?: number
 }
 
 export interface StageActionPayload {

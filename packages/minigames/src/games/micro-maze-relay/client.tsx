@@ -77,7 +77,11 @@ const CORNER_ASSIST_WINDOW = 0.44
 const TURN_BUFFER_MS = 145
 const PROGRESS_EMIT_MS = 100
 const WALL_BUMP_COOLDOWN_MS = 350
-const CLEAR_CONFIRM_TIMEOUT_MS = 850
+const CLEAR_CONFIRM_TIMEOUT_MS = 2500
+const MAX_SENT_HISTORY = 40
+const IDLE_RECONCILE_SETTLE_MS = 600
+const ACK_DRIFT_THRESHOLD_CELLS = 1.5
+const ACK_DRIFT_CONFIRM_FRAMES = 3
 const MIN_READABLE_AVATAR_PX = 30
 const FOLLOW_TARGET_AVATAR_PX = 42
 const MAX_TRAIL_POINTS = 7
@@ -1231,6 +1235,13 @@ interface PendingClear {
   sentAtMs: number
 }
 
+interface SentProgressPoint {
+  seq: number
+  stageIndex: number
+  x: number
+  y: number
+}
+
 interface LocalPlayerSim {
   stageIndex: number
   x: number
@@ -1241,6 +1252,10 @@ interface LocalPlayerSim {
   gateUnlocked: boolean
   colorIndex: number
   driftFrames: number
+  nextProgressSeq: number
+  minValidRejectedSeq: number
+  sentHistory: SentProgressPoint[]
+  lastMoveTimeMs: number
   boostUntilMs: number
   wallBumps: number
   lastBumpMs: number
@@ -1285,6 +1300,10 @@ const createLocalSim = (): LocalPlayerSim => ({
   gateUnlocked: false,
   colorIndex: 0,
   driftFrames: 0,
+  nextProgressSeq: 0,
+  minValidRejectedSeq: 0,
+  sentHistory: [],
+  lastMoveTimeMs: 0,
   boostUntilMs: 0,
   wallBumps: 0,
   lastBumpMs: -Infinity,
@@ -1326,6 +1345,7 @@ const resetSimToStage = (sim: LocalPlayerSim, stage: MazeStage): void => {
   sim.particles = []
   sim.camReady = false
   sim.backdropKey = ""
+  sim.sentHistory = []
 }
 
 const PlayerView = ({
@@ -1375,6 +1395,10 @@ const PlayerView = ({
       sim.manualOverride = false
       sim.pendingClear = null
       sim.driftFrames = 0
+      sim.nextProgressSeq = 0
+      sim.minValidRejectedSeq = 0
+      sim.sentHistory = []
+      sim.lastMoveTimeMs = 0
       prevFinalSprintRef.current = false
       cheerConfettiRef.current = []
       setSprintToastActive(false)
@@ -1419,6 +1443,10 @@ const PlayerView = ({
     sim.finishTimeMs = null
     sim.finishRank = null
     sim.queuedTurn = null
+    sim.nextProgressSeq = 0
+    sim.minValidRejectedSeq = 0
+    sim.sentHistory = []
+    sim.lastMoveTimeMs = 0
     setHudFinished(false)
     setHudRank(null)
     setHudFinishTime(null)
@@ -1433,6 +1461,20 @@ const PlayerView = ({
         }
 
         const sim = simRef.current
+        const rejectedSeq =
+          typeof payload.rejectedSeq === "number" &&
+          Number.isFinite(payload.rejectedSeq)
+            ? payload.rejectedSeq
+            : null
+
+        // Ignore duplicate/stale resync bursts caused by already-superseded in-flight packets.
+        if (rejectedSeq !== null && rejectedSeq <= sim.minValidRejectedSeq) {
+          return
+        }
+
+        sim.minValidRejectedSeq = sim.nextProgressSeq
+        sim.sentHistory = []
+
         const stages = initRef.current?.stages ?? []
         const targetStage = stages.at(payload.stageIndex)
 
@@ -1592,6 +1634,8 @@ const PlayerView = ({
             sim.gateUnlocked = meFrame.gateUnlocked
             sim.usedPads = new Set(meFrame.usedPads)
             sim.driftFrames = 0
+            sim.sentHistory = []
+            sim.minValidRejectedSeq = sim.nextProgressSeq
             setHudStageIdx(meFrame.stageIndex)
             setHudHasKey(meFrame.hasKey)
             setHudGateUnlocked(meFrame.gateUnlocked)
@@ -1609,25 +1653,56 @@ const PlayerView = ({
           sim.gateUnlocked = meFrame.gateUnlocked
           sim.usedPads = new Set(meFrame.usedPads)
           sim.driftFrames = 0
+          sim.sentHistory = []
+          sim.minValidRejectedSeq = sim.nextProgressSeq
           setHudStageIdx(meFrame.stageIndex)
           setHudHasKey(meFrame.hasKey)
           setHudGateUnlocked(meFrame.gateUnlocked)
         }
       } else if (nextFrame.phase === "racing") {
-        // Reconcile persistent client-server drift after Wi-Fi stalls or rejected packets
-        const drift = Math.hypot(sim.x - meFrame.x, sim.y - meFrame.y)
+        // Ack-aware reconciliation: compare server pos against the acked packet (or when settled idle).
+        const ackSeq =
+          typeof meFrame.lastAckSeq === "number" &&
+          Number.isFinite(meFrame.lastAckSeq)
+            ? meFrame.lastAckSeq
+            : 0
+        const matched =
+          ackSeq > 0
+            ? sim.sentHistory.find(
+                (entry) =>
+                  entry.seq === ackSeq && entry.stageIndex === sim.stageIndex,
+              )
+            : undefined
 
-        if (drift > 2.5) {
-          sim.driftFrames += 1
+        while (
+          sim.sentHistory.length > 0 &&
+          sim.sentHistory[0].seq < ackSeq
+        ) {
+          sim.sentHistory.shift()
+        }
 
-          if (sim.driftFrames >= 2) {
-            sim.x = meFrame.x
-            sim.y = meFrame.y
-            sim.usedPads = new Set(meFrame.usedPads)
+        const settledIdle =
+          !sim.moving && now - sim.lastMoveTimeMs >= IDLE_RECONCILE_SETTLE_MS
+
+        if (matched !== undefined || settledIdle) {
+          const refX = matched === undefined ? sim.x : matched.x
+          const refY = matched === undefined ? sim.y : matched.y
+          const drift = Math.hypot(refX - meFrame.x, refY - meFrame.y)
+
+          if (drift > ACK_DRIFT_THRESHOLD_CELLS) {
+            sim.driftFrames += 1
+
+            if (sim.driftFrames >= ACK_DRIFT_CONFIRM_FRAMES) {
+              sim.x = meFrame.x
+              sim.y = meFrame.y
+              sim.usedPads = new Set(meFrame.usedPads)
+              sim.sentHistory = []
+              sim.minValidRejectedSeq = sim.nextProgressSeq
+              sim.driftFrames = 0
+            }
+          } else {
             sim.driftFrames = 0
           }
-        } else {
-          sim.driftFrames = 0
         }
       }
 
@@ -1761,6 +1836,7 @@ const PlayerView = ({
             sim.x = moved.x
             sim.y = moved.y
             sim.moving = true
+            sim.lastMoveTimeMs = now
 
             if (Math.abs(moveDx) > 0.12) {
               sim.facing = moveDx >= 0 ? 1 : -1
@@ -1805,6 +1881,18 @@ const PlayerView = ({
           const flushProgress = () => {
             sim.lastEmitMs = now
             sim.lastEmitMoving = sim.moving
+            sim.nextProgressSeq += 1
+            sim.sentHistory.push({
+              seq: sim.nextProgressSeq,
+              stageIndex: sim.stageIndex,
+              x: sim.x,
+              y: sim.y,
+            })
+
+            if (sim.sentHistory.length > MAX_SENT_HISTORY) {
+              sim.sentHistory.shift()
+            }
+
             sendActionRef.current(RELAY_ACTIONS.progress, {
               stageIndex: sim.stageIndex,
               x: sim.x,
@@ -1812,6 +1900,7 @@ const PlayerView = ({
               facing: sim.facing,
               moving: sim.moving,
               wallBumps: sim.wallBumps,
+              seq: sim.nextProgressSeq,
             })
           }
 

@@ -12,6 +12,7 @@ import {
 } from "../../server-registry"
 import { microMazeRelayManifest } from "./manifest"
 import {
+  analyzePathRouting,
   canMoveBetween,
   computeBfsDistances,
   computeBfsDistancesFrom,
@@ -504,7 +505,7 @@ describe("micro-maze-relay deterministic maze generator", () => {
     }
   })
 
-  it("generates varied, non-trivial mazes with zero 2x2 plazas, straightaway speed pads, off-path shortcut keys, and clear difficulty scaling", () => {
+  it("generates varied, non-trivial mazes with zero 2x2 plazas, interior routing, real forks, straightaway speed pads, off-path shortcut keys, and clear difficulty scaling", () => {
     const diffs = ["easy", "normal", "hard"] as const
     const avgDist: Record<(typeof diffs)[number], number> = {
       easy: 0,
@@ -512,6 +513,11 @@ describe("micro-maze-relay deterministic maze generator", () => {
       hard: 0,
     }
     const avgDeadEnds: Record<(typeof diffs)[number], number> = {
+      easy: 0,
+      normal: 0,
+      hard: 0,
+    }
+    const avgForks: Record<(typeof diffs)[number], number> = {
       easy: 0,
       normal: 0,
       hard: 0,
@@ -526,8 +532,12 @@ describe("micro-maze-relay deterministic maze generator", () => {
       let keyTotal = 0
       let cornerPads = 0
       let padTotal = 0
+      let perimeterHighways = 0
+      let normalStage1Total = 0
+      let normalStage1Pass = 0
       let totalBaseDist = 0
       let totalDeadEnds = 0
+      let totalForks = 0
 
       for (let seed = 1; seed <= 100; seed += 1) {
         const stages = generateRelayStages(seed * 97 + 13, 5, diff)
@@ -541,20 +551,35 @@ describe("micro-maze-relay deterministic maze generator", () => {
             to: stage.exit,
             unlockedGate: false,
           })
-          let turns = 0
+          const routing = analyzePathRouting(stage, path)
+          const minInteriorCells = Math.max(
+            2,
+            Math.floor((stage.width - 2) * 0.6),
+          )
+          const maxPerimRun = Math.max(4, Math.ceil(stage.width * 0.55))
 
-          for (let i = 2; i < path.length; i += 1) {
-            const dx1 = path[i - 1].x - path[i - 2].x
-            const dy1 = path[i - 1].y - path[i - 2].y
-            const dx2 = path[i].x - path[i - 1].x
-            const dy2 = path[i].y - path[i - 1].y
+          totalForks += routing.realForks
 
-            if (dx1 !== dx2 || dy1 !== dy2) {
-              turns += 1
+          if (
+            routing.interiorCells < minInteriorCells ||
+            routing.maxConsecutivePerimeter > maxPerimRun
+          ) {
+            perimeterHighways += 1
+          }
+
+          if (diff === "normal" && stage.index === 0) {
+            normalStage1Total += 1
+
+            if (
+              routing.realForks >= 2 &&
+              routing.interiorCells >= 3 &&
+              routing.maxConsecutivePerimeter <= 4
+            ) {
+              normalStage1Pass += 1
             }
           }
 
-          if (stage.baseShortestDist < stage.width + 2 || turns < 2) {
+          if (stage.baseShortestDist < stage.width + 2 || routing.turns < 2) {
             straightShots += 1
           }
 
@@ -645,18 +670,28 @@ describe("micro-maze-relay deterministic maze generator", () => {
 
       avgDist[diff] = totalBaseDist / stageCountTotal
       avgDeadEnds[diff] = totalDeadEnds / stageCountTotal
+      avgForks[diff] = totalForks / stageCountTotal
 
       expect(open2x2).toBe(0)
       expect(nonSavingKeys).toBe(0)
       expect(straightShots).toBe(0)
+      expect(perimeterHighways / stageCountTotal).toBeLessThanOrEqual(0.02)
       expect(cornerPads / padTotal).toBeLessThanOrEqual(0.15)
       expect(keyOnMainPath / keyTotal).toBeLessThanOrEqual(0.15)
+
+      if (diff === "normal") {
+        expect(normalStage1Pass / normalStage1Total).toBeGreaterThanOrEqual(
+          0.95,
+        )
+      }
     }
 
     expect(avgDist.easy).toBeLessThan(avgDist.normal)
     expect(avgDist.normal).toBeLessThan(avgDist.hard)
     expect(avgDeadEnds.easy).toBeLessThan(avgDeadEnds.normal)
     expect(avgDeadEnds.normal).toBeLessThan(avgDeadEnds.hard)
+    expect(avgForks.normal).toBeGreaterThanOrEqual(2.5)
+    expect(avgForks.hard).toBeGreaterThanOrEqual(2.8)
   })
 })
 
@@ -1694,5 +1729,101 @@ describe("micro-maze-relay headless 3-bot simulation", () => {
     expect(result).not.toBeNull()
     expect(result?.awards.length).toBeGreaterThanOrEqual(2)
     expect(harness.getEndCount()).toBe(1)
+  })
+
+  it("handles Wi-Fi burst budget, monotonic lastAckSeq, stale packet drop, and resync sequence metadata", () => {
+    const p1 = makePlayer("wifi-1", "c-wifi", "WifiRunner")
+    const harness = createHarness([p1], {
+      stages: "3",
+      difficulty: "normal",
+      duration: "55",
+    })
+
+    microMazeRelayServerPlugin.onRoundStart(harness.ctx)
+    harness.flushNextTimeout(COUNTDOWN_DURATION_SEC * 1000)
+
+    const [stage0] = harness.ctx.sessionState.stages
+    const runner = harness.ctx.sessionState.runners["c-wifi"]
+    const path = findShortestPath(stage0, {
+      from: stage0.start,
+      to: stage0.exit,
+      unlockedGate: false,
+    })
+
+    // Accrue 1.2s of movement budget during a simulated Wi-Fi stall.
+    harness.advanceTicks(1.2, 0.1)
+
+    const burstTarget = path[Math.min(6, path.length - 1)]
+
+    microMazeRelayServerPlugin.onPlayerAction?.(harness.ctx, p1, {
+      type: RELAY_ACTIONS.progress,
+      payload: {
+        stageIndex: 0,
+        x: burstTarget.x + 0.5,
+        y: burstTarget.y + 0.5,
+        facing: 1,
+        moving: true,
+        wallBumps: 0,
+        seq: 10,
+      },
+    })
+
+    expect(runner?.x).toBe(burstTarget.x + 0.5)
+    expect(runner?.y).toBe(burstTarget.y + 0.5)
+    expect(runner?.lastAckSeq).toBe(10)
+    expect(
+      harness.playerEvents.some(
+        (ev) => ev.playerId === "wifi-1" && ev.event === RELAY_EVENTS.resync,
+      ),
+    ).toBe(false)
+
+    const frame = buildFramePayload(harness.ctx.sessionState)
+
+    expect(frame.players[0]?.lastAckSeq).toBe(10)
+
+    // Stale/out-of-order seq <= lastAckSeq is ignored silently without moving or emitting resync.
+    microMazeRelayServerPlugin.onPlayerAction?.(harness.ctx, p1, {
+      type: RELAY_ACTIONS.progress,
+      payload: {
+        stageIndex: 0,
+        x: stage0.start.x + 0.5,
+        y: stage0.start.y + 0.5,
+        facing: -1,
+        moving: true,
+        wallBumps: 0,
+        seq: 9,
+      },
+    })
+    expect(runner?.x).toBe(burstTarget.x + 0.5)
+    expect(runner?.y).toBe(burstTarget.y + 0.5)
+    expect(runner?.lastAckSeq).toBe(10)
+    expect(
+      harness.playerEvents.filter(
+        (ev) => ev.playerId === "wifi-1" && ev.event === RELAY_EVENTS.resync,
+      ),
+    ).toHaveLength(0)
+
+    // Rejected packet carries resyncSeq and rejectedSeq so client can ignore stale resync bursts.
+    microMazeRelayServerPlugin.onPlayerAction?.(harness.ctx, p1, {
+      type: RELAY_ACTIONS.progress,
+      payload: {
+        stageIndex: 0,
+        x: stage0.width - 0.5,
+        y: stage0.height - 0.5,
+        facing: 1,
+        moving: true,
+        wallBumps: 0,
+        seq: 11,
+      },
+    })
+    const resyncEvents = harness.playerEvents.filter(
+      (ev) => ev.playerId === "wifi-1" && ev.event === RELAY_EVENTS.resync,
+    )
+
+    expect(resyncEvents).toHaveLength(1)
+    expect(resyncEvents[0]?.payload).toMatchObject({
+      resyncSeq: 1,
+      rejectedSeq: 11,
+    })
   })
 })

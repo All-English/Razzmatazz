@@ -70,9 +70,13 @@ const GATE_VALIDATION_GRACE = 0.65
 
 const PAD_VALIDATION_GRACE = 0.7
 
-const MOVE_BUDGET_INITIAL_CELLS = 1.8
+const MOVE_BUDGET_INITIAL_CELLS = 2.4
 
-const MOVE_BUDGET_MAX_CELLS = 3.5
+const MOVE_BUDGET_MAX_CELLS = 7.5
+
+const MAX_SINGLE_PACKET_DIST_CELLS = 7.5
+
+const MAX_MULTI_CELL_PATH_STEPS = 8
 
 const MIN_NAVIGATOR_PROGRESS_PCT = 50
 
@@ -107,6 +111,8 @@ export interface RunnerState {
   wallBumps: number
   finishTimeMs: number | null
   finishRank: number | null
+  lastAckSeq: number
+  resyncSeq: number
   botSpeedFactor: number
   botWantsKey: boolean
   botPath: GridCell[]
@@ -316,6 +322,8 @@ const createRunnerState = (
     wallBumps: 0,
     finishTimeMs: null,
     finishRank: null,
+    lastAckSeq: 0,
+    resyncSeq: 0,
     botSpeedFactor,
     botWantsKey: colorIndex % 2 === 0,
     botPath: [],
@@ -356,6 +364,7 @@ const toPlayerFrameState = (runner: RunnerState): PlayerFrameState => ({
   wallBumps: runner.wallBumps,
   finishTimeMs: runner.finishTimeMs,
   finishRank: runner.finishRank,
+  lastAckSeq: runner.lastAckSeq,
 })
 
 const compareRunnersForStanding = (
@@ -1456,11 +1465,31 @@ const parseStageIndex = (payload: unknown): number | null => {
   return index >= 0 ? index : null
 }
 
+const parseSeq = (payload: unknown): number | null => {
+  if (!isRecord(payload)) {
+    return null
+  }
+
+  const raw = payload.seq
+
+  if (typeof raw !== "number" || !Number.isFinite(raw)) {
+    return null
+  }
+
+  const seq = Math.floor(raw)
+
+  return seq >= 1 ? seq : null
+}
+
 const emitResync = (
   ctx: MinigameServerContext<MicroMazeSession>,
   playerId: string,
-  runner: RunnerState,
+  info: { runner: RunnerState; rejectedSeq?: number },
 ): void => {
+  const { runner, rejectedSeq } = info
+
+  runner.resyncSeq += 1
+
   const payload: RelayResyncPayload = {
     stageIndex: runner.stageIndex,
     x: roundCoord(runner.x),
@@ -1473,6 +1502,8 @@ const emitResync = (
       Math.round(runner.boostUntilMs - ctx.sessionState.serverTimeMs),
     ),
     usedPads: [...runner.usedPads],
+    resyncSeq: runner.resyncSeq,
+    ...(rejectedSeq === undefined ? {} : { rejectedSeq }),
   }
 
   ctx.emitToPlayer(playerId, RELAY_EVENTS.resync, payload)
@@ -1495,10 +1526,20 @@ const handleProgressAction = (
     return
   }
 
+  const seq = parseSeq(payload)
+
+  // Drop stale or out-of-order progress packets without moving or spamming resync.
+  if (seq !== null && seq <= runner.lastAckSeq) {
+    return
+  }
+
   const stageIndex = parseStageIndex(payload)
 
   if (stageIndex === null || stageIndex !== runner.stageIndex) {
-    emitResync(ctx, player.id, runner)
+    emitResync(ctx, player.id, {
+      runner,
+      rejectedSeq: seq ?? undefined,
+    })
 
     return
   }
@@ -1541,8 +1582,14 @@ const handleProgressAction = (
   const dy = clampedY - runner.y
   const dist = Math.hypot(dx, dy)
 
-  if (dist > 3.5 || dist > runner.moveBudgetCells + 0.05) {
-    emitResync(ctx, player.id, runner)
+  if (
+    dist > MAX_SINGLE_PACKET_DIST_CELLS ||
+    dist > runner.moveBudgetCells + 0.05
+  ) {
+    emitResync(ctx, player.id, {
+      runner,
+      rejectedSeq: seq ?? undefined,
+    })
 
     return
   }
@@ -1567,7 +1614,10 @@ const handleProgressAction = (
           unlockedGate: runner.gateUnlocked,
         })
       ) {
-        emitResync(ctx, player.id, runner)
+        emitResync(ctx, player.id, {
+          runner,
+          rejectedSeq: seq ?? undefined,
+        })
 
         return
       }
@@ -1579,8 +1629,11 @@ const handleProgressAction = (
         unlockedGate: runner.gateUnlocked,
       })
 
-      if (path.length === 0 || path.length - 1 > 4) {
-        emitResync(ctx, player.id, runner)
+      if (path.length === 0 || path.length - 1 > MAX_MULTI_CELL_PATH_STEPS) {
+        emitResync(ctx, player.id, {
+          runner,
+          rejectedSeq: seq ?? undefined,
+        })
 
         return
       }
@@ -1588,7 +1641,10 @@ const handleProgressAction = (
       moveCost = Math.max(dist, path.length - 1 - 0.35)
 
       if (moveCost > runner.moveBudgetCells + 0.05) {
-        emitResync(ctx, player.id, runner)
+        emitResync(ctx, player.id, {
+          runner,
+          rejectedSeq: seq ?? undefined,
+        })
 
         return
       }
@@ -1598,6 +1654,10 @@ const handleProgressAction = (
   runner.moveBudgetCells = Math.max(0, runner.moveBudgetCells - moveCost)
   runner.x = clampedX
   runner.y = clampedY
+
+  if (seq !== null && seq > runner.lastAckSeq) {
+    runner.lastAckSeq = seq
+  }
 
   if (payload.facing === -1 || payload.facing === 1) {
     runner.facing = payload.facing
