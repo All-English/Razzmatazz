@@ -531,9 +531,14 @@ describe("micro-maze-relay deterministic maze generator", () => {
       let keyOnMainPath = 0
       let keyTooCloseToStart = 0
       let keyTooCloseToGate = 0
+      let gateNextToExit = 0
       let keyTotal = 0
       let cornerPads = 0
+      let padBeforeWallTurn = 0
       let padTotal = 0
+      let twoPadStages = 0
+      let closePadPairs = 0
+      let sameRowStartExit = 0
       let perimeterHighways = 0
       let normalStage1Total = 0
       let normalStage1Pass = 0
@@ -579,6 +584,10 @@ describe("micro-maze-relay deterministic maze generator", () => {
             ) {
               normalStage1Pass += 1
             }
+          }
+
+          if (stage.start.y === stage.exit.y) {
+            sameRowStartExit += 1
           }
 
           if (stage.baseShortestDist < stage.width + 2 || routing.turns < 2) {
@@ -661,11 +670,23 @@ describe("micro-maze-relay deterministic maze generator", () => {
             if (nearestGateDist < 3) {
               keyTooCloseToGate += 1
             }
+
+            if (Math.min(lockedToExit[gateAIdx], lockedToExit[gateBIdx]) <= 1) {
+              gateNextToExit += 1
+            }
           }
+
+          const padPathIndices: number[] = []
 
           for (const pad of stage.speedPads) {
             padTotal += 1
             const idx = path.findIndex((cell) => isSameCell(cell, pad))
+
+            if (idx >= 0) {
+              padPathIndices.push(idx)
+            }
+
+            let runwayAfter = 0
 
             if (idx > 0 && idx < path.length - 1) {
               const dx1 = path[idx].x - path[idx - 1].x
@@ -675,7 +696,33 @@ describe("micro-maze-relay deterministic maze generator", () => {
 
               if (dx1 !== dx2 || dy1 !== dy2) {
                 cornerPads += 1
+              } else {
+                runwayAfter = 1
+
+                for (let j = idx + 1; j < path.length - 1; j += 1) {
+                  if (
+                    path[j + 1].x - path[j].x === dx1 &&
+                    path[j + 1].y - path[j].y === dy1
+                  ) {
+                    runwayAfter += 1
+                  } else {
+                    break
+                  }
+                }
               }
+            }
+
+            if (runwayAfter <= 1) {
+              padBeforeWallTurn += 1
+            }
+          }
+
+          if (padPathIndices.length >= 2) {
+            padPathIndices.sort((a, b) => a - b)
+            twoPadStages += 1
+
+            if (padPathIndices[1] - padPathIndices[0] < 5) {
+              closePadPairs += 1
             }
           }
         }
@@ -693,6 +740,10 @@ describe("micro-maze-relay deterministic maze generator", () => {
       expect(keyOnMainPath / keyTotal).toBeLessThanOrEqual(0.15)
       expect(keyTooCloseToStart / keyTotal).toBeLessThanOrEqual(0.1)
       expect(keyTooCloseToGate / keyTotal).toBeLessThanOrEqual(0.1)
+      expect(sameRowStartExit).toBe(0)
+      expect(gateNextToExit / keyTotal).toBeLessThanOrEqual(0.05)
+      expect(padBeforeWallTurn / padTotal).toBeLessThanOrEqual(0.45)
+      expect(closePadPairs / twoPadStages).toBeLessThanOrEqual(0.1)
 
       if (diff === "normal") {
         expect(normalStage1Pass / normalStage1Total).toBeGreaterThanOrEqual(

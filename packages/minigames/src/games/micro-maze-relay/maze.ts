@@ -156,9 +156,9 @@ const STAGE_DIMENSIONS: Record<
 }
 
 const BRAID_RATIO_BY_DIFFICULTY: Record<MazeDifficulty, number> = {
-  easy: 0.22,
+  easy: 0.14,
   normal: 0.1,
-  hard: 0.04,
+  hard: 0.06,
 }
 
 export const createMulberry32 = (seed: number): (() => number) => {
@@ -464,7 +464,13 @@ const shuffleInPlace = (items: GateEdge[], rng: () => number): void => {
   }
 }
 
-const GROWING_TREE_NEWEST_BIAS = 0.55
+const GROWING_TREE_NEWEST_BIAS = 0.65
+
+const STRAIGHT_CARVE_BIAS = 0.4
+
+interface ActiveCarveCell extends GridCell {
+  prevDir: Direction | null
+}
 
 const generatePerfectMazeCells = (
   width: number,
@@ -474,13 +480,13 @@ const generatePerfectMazeCells = (
   const total = width * height
   const cells = new Array<number>(total).fill(ALL_WALLS)
   const visited = new Array<boolean>(total).fill(false)
-  const active: GridCell[] = [
-    { x: Math.floor(width / 2), y: Math.floor(height / 2) },
+  const active: ActiveCarveCell[] = [
+    { x: Math.floor(width / 2), y: Math.floor(height / 2), prevDir: null },
   ]
 
   visited[getCellIndex(width, active[0].x, active[0].y)] = true
 
-  // Mixed Growing Tree (newest/random blend from center) breaks up long DFS dividing walls.
+  // Mixed Growing Tree with straight-line momentum avoids both Great Walls and choppy zigzags.
   while (active.length > 0) {
     const activeIdx =
       rng() < GROWING_TREE_NEWEST_BIAS
@@ -507,11 +513,18 @@ const generatePerfectMazeCells = (
       continue
     }
 
-    const pick = neighbors[Math.floor(rng() * neighbors.length)]
+    const straightPick =
+      current.prevDir !== null
+        ? neighbors.find((item) => item.dir === current.prevDir)
+        : undefined
+    const pick =
+      straightPick !== undefined && rng() < STRAIGHT_CARVE_BIAS
+        ? straightPick
+        : neighbors[Math.floor(rng() * neighbors.length)]
 
     carvePassage(cells, width, { from: current, dir: pick.dir })
     visited[getCellIndex(width, pick.cell.x, pick.cell.y)] = true
-    active.push(pick.cell)
+    active.push({ x: pick.cell.x, y: pick.cell.y, prevDir: pick.dir })
   }
 
   return cells
@@ -543,6 +556,7 @@ interface ShortcutSelection {
   gateEdge: GateEdge
   keyCell: GridCell
   saving: number
+  keySaving: number
   keyTotalDist: number
   offMainPath: boolean
   nearestGateDist: number
@@ -565,6 +579,9 @@ interface KeyPickResult {
   nearestGateDist: number
   startToKey: number
   detourCost: number
+  isPassThrough: boolean
+  isDeadEnd: boolean
+  backtracksToStart: boolean
 }
 
 interface KeyEvalOptions {
@@ -572,6 +589,8 @@ interface KeyEvalOptions {
   minStartDist: number
   maxStartDist: number
   minDetour: number
+  minManhattanStart: number
+  forbidBacktrackToStart: boolean
   requireOffMainPath: boolean
   requireBeatsBypass: boolean
 }
@@ -771,6 +790,320 @@ const createsOpen2x2 = (
   )
 }
 
+const countCellWalls = (
+  stage: Pick<MazeStage, "width" | "height" | "cells">,
+  cell: GridCell,
+): number => {
+  const mask =
+    stage.cells[getCellIndex(stage.width, cell.x, cell.y)] ?? ALL_WALLS
+  let walls = 0
+
+  for (const dir of DIRECTIONS) {
+    if ((mask & DIR_BIT[dir]) !== 0) {
+      walls += 1
+    }
+  }
+
+  return walls
+}
+
+const getLongestInteriorWallSpan = (
+  stage: Pick<MazeStage, "width" | "height" | "cells">,
+): number => {
+  let maxSpan = 0
+
+  for (let x = 0; x < stage.width - 1; x += 1) {
+    let run = 0
+
+    for (let y = 0; y < stage.height; y += 1) {
+      if (hasWall(stage, { x, y }, "E")) {
+        run += 1
+
+        if (run > maxSpan) {
+          maxSpan = run
+        }
+      } else {
+        run = 0
+      }
+    }
+  }
+
+  for (let y = 0; y < stage.height - 1; y += 1) {
+    let run = 0
+
+    for (let x = 0; x < stage.width; x += 1) {
+      if (hasWall(stage, { x, y }, "S")) {
+        run += 1
+
+        if (run > maxSpan) {
+          maxSpan = run
+        }
+      } else {
+        run = 0
+      }
+    }
+  }
+
+  return maxSpan
+}
+
+const findLongInteriorWallCandidates = (
+  stage: Pick<MazeStage, "width" | "height" | "cells">,
+): GateEdge[] => {
+  const maxVert = stage.height <= 5 ? 3 : 4
+  const maxHoriz = Math.min(4, Math.floor(stage.width * 0.5))
+  const candidates: GateEdge[] = []
+
+  const pushMiddleThird = (run: GateEdge[], limit: number) => {
+    if (run.length <= limit) {
+      return
+    }
+
+    const start = Math.floor(run.length / 3)
+    const end = Math.max(start + 1, Math.ceil((run.length * 2) / 3))
+
+    for (let i = start; i < end; i += 1) {
+      candidates.push(run[i])
+    }
+  }
+
+  for (let x = 0; x < stage.width - 1; x += 1) {
+    let run: GateEdge[] = []
+
+    for (let y = 0; y < stage.height; y += 1) {
+      if (hasWall(stage, { x, y }, "E")) {
+        run.push({ x, y, dir: "E" })
+      } else {
+        pushMiddleThird(run, maxVert)
+        run = []
+      }
+    }
+
+    pushMiddleThird(run, maxVert)
+  }
+
+  for (let y = 0; y < stage.height - 1; y += 1) {
+    let run: GateEdge[] = []
+
+    for (let x = 0; x < stage.width; x += 1) {
+      if (hasWall(stage, { x, y }, "S")) {
+        run.push({ x, y, dir: "S" })
+      } else {
+        pushMiddleThird(run, maxHoriz)
+        run = []
+      }
+    }
+
+    pushMiddleThird(run, maxHoriz)
+  }
+
+  return candidates
+}
+
+const getLongestStraightRun = (path: GridCell[]): number => {
+  if (path.length < 2) {
+    return path.length
+  }
+
+  let best = 1
+  let run = 1
+  let prevDx = path[1].x - path[0].x
+  let prevDy = path[1].y - path[0].y
+
+  for (let i = 2; i < path.length; i += 1) {
+    const dx = path[i].x - path[i - 1].x
+    const dy = path[i].y - path[i - 1].y
+
+    if (dx === prevDx && dy === prevDy) {
+      run += 1
+    } else {
+      prevDx = dx
+      prevDy = dy
+      run = 1
+    }
+
+    if (run > best) {
+      best = run
+    }
+  }
+
+  return best
+}
+
+const computeOffPathMetrics = (
+  stage: Pick<MazeStage, "width" | "height" | "cells" | "gateEdge">,
+  openPath: GridCell[],
+  keyPath: GridCell[] | null,
+): { maxOffPathPct: number; unusedCellsPct: number } => {
+  const total = stage.width * stage.height
+  const primarySet = new Set<number>()
+
+  for (const c of openPath) {
+    primarySet.add(getCellIndex(stage.width, c.x, c.y))
+  }
+
+  if (keyPath !== null) {
+    for (const c of keyPath) {
+      primarySet.add(getCellIndex(stage.width, c.x, c.y))
+    }
+  }
+
+  const seen = new Set<number>()
+  let maxComp = 0
+
+  for (let y = 0; y < stage.height; y += 1) {
+    for (let x = 0; x < stage.width; x += 1) {
+      const idx = getCellIndex(stage.width, x, y)
+
+      if (primarySet.has(idx) || seen.has(idx)) {
+        continue
+      }
+
+      const queue: GridCell[] = [{ x, y }]
+      let head = 0
+
+      seen.add(idx)
+
+      while (head < queue.length) {
+        const cur = queue[head]
+
+        head += 1
+
+        for (const dir of DIRECTIONS) {
+          const next = { x: cur.x + DIR_DX[dir], y: cur.y + DIR_DY[dir] }
+
+          if (!isInBounds(stage, next)) {
+            continue
+          }
+
+          const nIdx = getCellIndex(stage.width, next.x, next.y)
+
+          if (primarySet.has(nIdx) || seen.has(nIdx)) {
+            continue
+          }
+
+          if (
+            !canMoveBetween(stage, {
+              from: cur,
+              to: next,
+              unlockedGate: false,
+            })
+          ) {
+            continue
+          }
+
+          seen.add(nIdx)
+          queue.push(next)
+        }
+      }
+
+      if (queue.length > maxComp) {
+        maxComp = queue.length
+      }
+    }
+  }
+
+  const dist = new Array<number>(total).fill(-1)
+  const q2: GridCell[] = []
+
+  for (const idx of primarySet) {
+    dist[idx] = 0
+    q2.push({ x: idx % stage.width, y: Math.floor(idx / stage.width) })
+  }
+
+  let head2 = 0
+
+  while (head2 < q2.length) {
+    const cur = q2[head2]
+
+    head2 += 1
+    const d = dist[getCellIndex(stage.width, cur.x, cur.y)]
+
+    for (const dir of DIRECTIONS) {
+      const next = { x: cur.x + DIR_DX[dir], y: cur.y + DIR_DY[dir] }
+
+      if (!isInBounds(stage, next)) {
+        continue
+      }
+
+      const nIdx = getCellIndex(stage.width, next.x, next.y)
+
+      if (dist[nIdx] !== -1) {
+        continue
+      }
+
+      if (
+        !canMoveBetween(stage, {
+          from: cur,
+          to: next,
+          unlockedGate: stage.gateEdge !== null,
+        })
+      ) {
+        continue
+      }
+
+      dist[nIdx] = d + 1
+      q2.push(next)
+    }
+  }
+
+  let far = 0
+
+  for (const d of dist) {
+    if (d > 2 || d === -1) {
+      far += 1
+    }
+  }
+
+  return {
+    maxOffPathPct: maxComp / total,
+    unusedCellsPct: far / total,
+  }
+}
+
+const isSmoothPassThroughKey = (
+  stage: Pick<MazeStage, "width" | "height" | "cells" | "gateEdge">,
+  keyCell: GridCell,
+  dists: { fromStart: number[]; toGate: number[]; startToKey: number; gateDist: number },
+): boolean => {
+  const incoming: number[] = []
+  const outgoing: number[] = []
+
+  for (const dir of DIRECTIONS) {
+    const next = { x: keyCell.x + DIR_DX[dir], y: keyCell.y + DIR_DY[dir] }
+
+    if (!isInBounds(stage, next)) {
+      continue
+    }
+
+    if (
+      !canMoveBetween(stage, { from: keyCell, to: next, unlockedGate: false })
+    ) {
+      continue
+    }
+
+    const nIdx = getCellIndex(stage.width, next.x, next.y)
+
+    if (dists.fromStart[nIdx] === dists.startToKey - 1) {
+      incoming.push(nIdx)
+    }
+
+    if (dists.toGate[nIdx] === dists.gateDist - 1) {
+      outgoing.push(nIdx)
+    }
+  }
+
+  for (const inIdx of incoming) {
+    for (const outIdx of outgoing) {
+      if (inIdx !== outIdx) {
+        return true
+      }
+    }
+  }
+
+  return false
+}
+
 const pickBestKeyCell = (
   stage: Pick<MazeStage, "width" | "height" | "cells" | "start" | "exit">,
   context: KeyPickContext,
@@ -779,6 +1112,7 @@ const pickBestKeyCell = (
   const probeStage = { ...stage, gateEdge }
   const unlockedToExit = computeBfsDistancesFrom(probeStage, stage.exit, true)
   const gateOther = getGateOtherCell(gateEdge)
+  const startIdx = getCellIndex(stage.width, stage.start.x, stage.start.y)
 
   const distToGateA = computeBfsDistancesFrom(
     probeStage,
@@ -798,6 +1132,13 @@ const pickBestKeyCell = (
           isSameCell(candidate, stage.start) ||
           isSameCell(candidate, stage.exit)
         ) {
+          continue
+        }
+
+        const manhattanStart =
+          Math.abs(x - stage.start.x) + Math.abs(y - stage.start.y)
+
+        if (manhattanStart < opts.minManhattanStart) {
           continue
         }
 
@@ -828,13 +1169,22 @@ const pickBestKeyCell = (
           continue
         }
 
+        const backtracksToStart =
+          startToKey + unlockedToExit[startIdx] <= keyToExitUnlocked + 1
+
+        if (opts.forbidBacktrackToStart && backtracksToStart) {
+          continue
+        }
+
         const keyGain = keyToExitLocked - keyToExitUnlocked
 
         if (keyGain < 2) {
           continue
         }
 
-        const nearestGateDist = Math.min(distToGateA[idx], distToGateB[idx])
+        const distA = distToGateA[idx]
+        const distB = distToGateB[idx]
+        const nearestGateDist = Math.min(distA, distB)
 
         if (nearestGateDist < opts.minGateDist) {
           continue
@@ -847,16 +1197,34 @@ const pickBestKeyCell = (
           continue
         }
 
-        // Anchor keys mid-maze (~42% from Start) separated from the locked gate in a real off-path detour.
+        const toGate = distA <= distB ? distToGateA : distToGateB
+        const isDeadEnd = countCellWalls(stage, candidate) >= 3
+        const isPassThrough =
+          !isDeadEnd &&
+          isSmoothPassThroughKey(probeStage, candidate, {
+            fromStart: distFromStartLocked,
+            toGate,
+            startToKey,
+            gateDist: nearestGateDist,
+          })
+
+        // Reward smooth forward pass-through keys and mid-maze spacing; penalize 180° stubs & start backtracks.
         const offPathBonus = offMainPath ? 24 : 0
+        const detourScore =
+          detourCost >= 1 && detourCost <= 4
+            ? 14
+            : -Math.max(0, detourCost - 4) * 3
         const targetStartDist = Math.round(baseDist * 0.42)
         const score =
           offPathBonus +
-          Math.min(routeSaving, 8) * 8 +
-          Math.min(detourCost, 6) * 4 +
+          (isPassThrough ? 34 : 0) +
+          (isDeadEnd ? -22 : 0) +
+          (backtracksToStart ? -40 : 0) +
+          Math.min(routeSaving, 8) * 9 +
+          detourScore +
           Math.min(nearestGateDist, 7) * 3 +
           Math.min(keyGain, 10) * 2 -
-          Math.abs(startToKey - targetStartDist) * 1.5
+          Math.abs(startToKey - targetStartDist) * 1.4
 
         if (bestCandidate === null || score > bestCandidate.score) {
           bestCandidate = {
@@ -867,6 +1235,9 @@ const pickBestKeyCell = (
             nearestGateDist,
             startToKey,
             detourCost,
+            isPassThrough,
+            isDeadEnd,
+            backtracksToStart,
             score,
           }
         }
@@ -881,7 +1252,9 @@ const pickBestKeyCell = (
       minGateDist: 4,
       minStartDist: Math.max(4, Math.floor(baseDist * 0.25)),
       maxStartDist: Math.max(6, Math.ceil(baseDist * 0.72)),
-      minDetour: 2,
+      minDetour: 1,
+      minManhattanStart: 3,
+      forbidBacktrackToStart: true,
       requireOffMainPath: true,
       requireBeatsBypass: true,
     }) ??
@@ -890,6 +1263,18 @@ const pickBestKeyCell = (
       minStartDist: Math.max(3, Math.floor(baseDist * 0.22)),
       maxStartDist: Math.ceil(baseDist * 0.8),
       minDetour: 1,
+      minManhattanStart: 3,
+      forbidBacktrackToStart: true,
+      requireOffMainPath: true,
+      requireBeatsBypass: true,
+    }) ??
+    evaluateCandidates({
+      minGateDist: 3,
+      minStartDist: Math.max(3, Math.floor(baseDist * 0.22)),
+      maxStartDist: Math.ceil(baseDist * 0.8),
+      minDetour: 1,
+      minManhattanStart: 2,
+      forbidBacktrackToStart: false,
       requireOffMainPath: true,
       requireBeatsBypass: true,
     }) ??
@@ -898,14 +1283,8 @@ const pickBestKeyCell = (
       minStartDist: Math.max(3, Math.floor(baseDist * 0.22)),
       maxStartDist: baseDist,
       minDetour: 0,
-      requireOffMainPath: true,
-      requireBeatsBypass: true,
-    }) ??
-    evaluateCandidates({
-      minGateDist: 2,
-      minStartDist: 2,
-      maxStartDist: baseDist,
-      minDetour: 0,
+      minManhattanStart: 1,
+      forbidBacktrackToStart: false,
       requireOffMainPath: true,
       requireBeatsBypass: true,
     }) ??
@@ -914,6 +1293,8 @@ const pickBestKeyCell = (
       minStartDist: 1,
       maxStartDist: baseDist,
       minDetour: 0,
+      minManhattanStart: 1,
+      forbidBacktrackToStart: false,
       requireOffMainPath: false,
       requireBeatsBypass: true,
     }) ??
@@ -922,6 +1303,8 @@ const pickBestKeyCell = (
       minStartDist: 1,
       maxStartDist: baseDist,
       minDetour: 0,
+      minManhattanStart: 1,
+      forbidBacktrackToStart: false,
       requireOffMainPath: false,
       requireBeatsBypass: false,
     })
@@ -936,6 +1319,9 @@ const pickBestKeyCell = (
         nearestGateDist: best.nearestGateDist,
         startToKey: best.startToKey,
         detourCost: best.detourCost,
+        isPassThrough: best.isPassThrough,
+        isDeadEnd: best.isDeadEnd,
+        backtracksToStart: best.backtracksToStart,
       }
 }
 
@@ -965,93 +1351,164 @@ const chooseShortcutGateAndKey = (
     return null
   }
 
-  let best: (ShortcutSelection & { score: number }) | null = null
+  const openPath = findShortestPath(baseProbe, {
+    from: stage.start,
+    to: stage.exit,
+    unlockedGate: false,
+  })
+  const openPathSet = new Set(
+    openPath.map((c) => getCellIndex(stage.width, c.x, c.y)),
+  )
 
-  for (const gateEdge of closedWalls) {
-    const other = getGateOtherCell(gateEdge)
-    const idxA = getCellIndex(stage.width, gateEdge.x, gateEdge.y)
-    const idxB = getCellIndex(stage.width, other.x, other.y)
-    const startA = distFromStartLocked[idxA]
-    const exitA = distToExitLocked[idxA]
-    const startB = distFromStartLocked[idxB]
-    const exitB = distToExitLocked[idxB]
+  const runPass = (floors: {
+    minGateToExit: number
+    minGateToStart: number
+  }): ShortcutSelection | null => {
+    const { minGateToExit, minGateToStart } = floors
+    let best: (ShortcutSelection & { score: number }) | null = null
 
-    if (startA < 0 || exitA < 0 || startB < 0 || exitB < 0) {
-      continue
-    }
+    for (const gateEdge of closedWalls) {
+      const other = getGateOtherCell(gateEdge)
+      const idxA = getCellIndex(stage.width, gateEdge.x, gateEdge.y)
+      const idxB = getCellIndex(stage.width, other.x, other.y)
+      const startA = distFromStartLocked[idxA]
+      const exitA = distToExitLocked[idxA]
+      const startB = distFromStartLocked[idxB]
+      const exitB = distToExitLocked[idxB]
 
-    // Distance using this gate edge in either direction.
-    const unlockedDist = Math.min(startA + 1 + exitB, startB + 1 + exitA)
-    const saving = baseDist - unlockedDist
+      if (startA < 0 || exitA < 0 || startB < 0 || exitB < 0) {
+        continue
+      }
 
-    if (saving < 3) {
-      continue
-    }
+      if (
+        Math.min(startA, startB) < minGateToStart ||
+        Math.min(exitA, exitB) < minGateToExit
+      ) {
+        continue
+      }
 
-    // Avoid trivializing the entire maze by putting the gate directly connecting start & exit.
-    if (unlockedDist < 3) {
-      continue
-    }
+      // Distance using this gate edge in either direction.
+      const unlockedDist = Math.min(startA + 1 + exitB, startB + 1 + exitA)
+      const saving = baseDist - unlockedDist
 
-    const pickedKey = pickBestKeyCell(stage, {
-      gateEdge,
-      distFromStartLocked,
-      distToExitLocked,
-      baseDist,
-    })
+      if (saving < 3 || unlockedDist < 3) {
+        continue
+      }
 
-    if (pickedKey === null) {
-      continue
-    }
-
-    const centerX = stage.width * 0.5
-    const edgeMidX = (gateEdge.x + other.x) * 0.5 + 0.5
-    const centerBonus = 1 - Math.abs(edgeMidX - centerX) / centerX
-    const keyBeatsBypass = pickedKey.keyTotalDist < baseDist ? 24 : 0
-    const offPathBonus = pickedKey.offMainPath ? 32 : 0
-    const minStartReq = Math.max(3, Math.floor(baseDist * 0.22))
-    const wellSpacedKey =
-      pickedKey.startToKey >= minStartReq && pickedKey.nearestGateDist >= 3
-    const spacingBonus =
-      (wellSpacedKey ? 64 : 0) +
-      Math.min(pickedKey.nearestGateDist, 6) * 4 +
-      (pickedKey.startToKey >= Math.max(4, Math.floor(baseDist * 0.25)) ? 16 : 0) +
-      (pickedKey.detourCost >= 2 ? 10 : 0)
-    const score =
-      offPathBonus +
-      keyBeatsBypass +
-      spacingBonus +
-      Math.min(saving, 10) * 5 +
-      Math.min(pickedKey.keyGain, 10) * 2 +
-      centerBonus * 4
-
-    if (best === null || score > best.score) {
-      best = {
+      const pickedKey = pickBestKeyCell(stage, {
         gateEdge,
-        keyCell: pickedKey.keyCell,
-        saving,
-        keyTotalDist: pickedKey.keyTotalDist,
-        offMainPath: pickedKey.offMainPath,
-        nearestGateDist: pickedKey.nearestGateDist,
-        startToKey: pickedKey.startToKey,
-        detourCost: pickedKey.detourCost,
-        score,
+        distFromStartLocked,
+        distToExitLocked,
+        baseDist,
+      })
+
+      if (pickedKey === null) {
+        continue
+      }
+
+      const gateProbe = { ...stage, gateEdge }
+      const toKey = findShortestPath(gateProbe, {
+        from: stage.start,
+        to: pickedKey.keyCell,
+        unlockedGate: false,
+      })
+      const keyToExit = findShortestPath(gateProbe, {
+        from: pickedKey.keyCell,
+        to: stage.exit,
+        unlockedGate: true,
+      })
+      const keyPath = [...toKey, ...keyToExit.slice(1)]
+      let sharedCells = 0
+
+      for (const c of keyPath) {
+        if (openPathSet.has(getCellIndex(stage.width, c.x, c.y))) {
+          sharedCells += 1
+        }
+      }
+
+      const overlapRatio = sharedCells / Math.max(1, keyPath.length)
+      const centerX = stage.width * 0.5
+      const centerY = stage.height * 0.5
+      const edgeMidX = (gateEdge.x + other.x) * 0.5 + 0.5
+      const edgeMidY = (gateEdge.y + other.y) * 0.5 + 0.5
+      const centerBonus =
+        (1 - Math.abs(edgeMidX - centerX) / centerX +
+          (1 - Math.abs(edgeMidY - centerY) / centerY)) *
+        0.5
+      const graphBalance =
+        1 -
+        Math.abs(Math.min(startA, startB) - Math.min(exitA, exitB)) /
+          Math.max(1, baseDist)
+      const keySaving = baseDist - pickedKey.keyTotalDist
+      const keyBeatsBypass = keySaving > 0 ? 28 : 0
+      const offPathBonus = pickedKey.offMainPath ? 32 : 0
+      const minStartReq = Math.max(3, Math.floor(baseDist * 0.22))
+      const wellSpacedKey =
+        pickedKey.startToKey >= minStartReq && pickedKey.nearestGateDist >= 3
+      const spacingBonus =
+        (wellSpacedKey ? 64 : 0) +
+        Math.min(pickedKey.nearestGateDist, 6) * 4 +
+        (pickedKey.startToKey >= Math.max(4, Math.floor(baseDist * 0.25))
+          ? 16
+          : 0) +
+        (pickedKey.detourCost >= 1 && pickedKey.detourCost <= 4 ? 10 : 0)
+      const flowBonus =
+        (pickedKey.isPassThrough ? 28 : 0) +
+        (pickedKey.isDeadEnd ? -18 : 0) +
+        (pickedKey.backtracksToStart ? -36 : 0) +
+        Math.round((1 - overlapRatio) * 34)
+      const score =
+        offPathBonus +
+        keyBeatsBypass +
+        spacingBonus +
+        flowBonus +
+        Math.min(saving, 10) * 5 +
+        Math.min(keySaving, 8) * 4 +
+        Math.min(pickedKey.keyGain, 10) * 2 +
+        graphBalance * 16 +
+        centerBonus * 14
+
+      if (best === null || score > best.score) {
+        best = {
+          gateEdge,
+          keyCell: pickedKey.keyCell,
+          saving,
+          keySaving,
+          keyTotalDist: pickedKey.keyTotalDist,
+          offMainPath: pickedKey.offMainPath,
+          nearestGateDist: pickedKey.nearestGateDist,
+          startToKey: pickedKey.startToKey,
+          detourCost: pickedKey.detourCost,
+          score,
+        }
       }
     }
+
+    return best === null
+      ? null
+      : {
+          gateEdge: best.gateEdge,
+          keyCell: best.keyCell,
+          saving: best.saving,
+          keySaving: best.keySaving,
+          keyTotalDist: best.keyTotalDist,
+          offMainPath: best.offMainPath,
+          nearestGateDist: best.nearestGateDist,
+          startToKey: best.startToKey,
+          detourCost: best.detourCost,
+        }
   }
 
-  return best === null
-    ? null
-    : {
-        gateEdge: best.gateEdge,
-        keyCell: best.keyCell,
-        saving: best.saving,
-        keyTotalDist: best.keyTotalDist,
-        offMainPath: best.offMainPath,
-        nearestGateDist: best.nearestGateDist,
-        startToKey: best.startToKey,
-        detourCost: best.detourCost,
-      }
+  const primaryExitFloor = stage.width >= 9 ? 3 : 2
+
+  return (
+    runPass({ minGateToExit: primaryExitFloor, minGateToStart: 2 }) ??
+    (primaryExitFloor > 2
+      ? runPass({ minGateToExit: 2, minGateToStart: 2 })
+      : null) ??
+    runPass({ minGateToExit: 1, minGateToStart: 2 }) ??
+    runPass({ minGateToExit: 1, minGateToStart: 1 })
+  )
 }
 
 const addBraidedLoops = (
@@ -1062,27 +1519,63 @@ const addBraidedLoops = (
   options: {
     targetRatio: number
     minGateSaving: number
+    minProtectedKeySaving: number
     minBaseDist: number
+    difficulty: MazeDifficulty
     rng: () => number
   },
 ): void => {
-  const { targetRatio, minGateSaving, minBaseDist, rng } = options
-  const closedWalls = listClosedInteriorWalls(stage).filter(
-    (wall) =>
-      stage.gateEdge === null ||
-      !(
-        wall.x === stage.gateEdge.x &&
-        wall.y === stage.gateEdge.y &&
-        wall.dir === stage.gateEdge.dir
-      ),
-  )
+  const {
+    targetRatio,
+    minGateSaving,
+    minProtectedKeySaving,
+    minBaseDist,
+    difficulty,
+    rng,
+  } = options
+  const isGateWall = (wall: GateEdge) =>
+    stage.gateEdge !== null &&
+    wall.x === stage.gateEdge.x &&
+    wall.y === stage.gateEdge.y &&
+    wall.dir === stage.gateEdge.dir
+  const wallKey = (wall: GateEdge) => `${wall.x},${wall.y},${wall.dir}`
 
-  shuffleInPlace(closedWalls, rng)
-  const targetOpenings = Math.floor(closedWalls.length * targetRatio)
+  const barrierWalls = findLongInteriorWallCandidates(stage).filter(
+    (wall) => !isGateWall(wall),
+  )
+  const barrierKeys = new Set(barrierWalls.map(wallKey))
+  const allClosed = listClosedInteriorWalls(stage).filter(
+    (wall) => !isGateWall(wall) && !barrierKeys.has(wallKey(wall)),
+  )
+  const deadEndWalls: GateEdge[] = []
+  const regularWalls: GateEdge[] = []
+
+  for (const wall of allClosed) {
+    const other = getGateOtherCell(wall)
+    const touchesDeadEnd =
+      countCellWalls(stage, { x: wall.x, y: wall.y }) >= 3 ||
+      countCellWalls(stage, other) >= 3
+
+    if (difficulty !== "easy" && touchesDeadEnd) {
+      deadEndWalls.push(wall)
+    } else {
+      regularWalls.push(wall)
+    }
+  }
+
+  shuffleInPlace(barrierWalls, rng)
+  shuffleInPlace(deadEndWalls, rng)
+  shuffleInPlace(regularWalls, rng)
+
+  const orderedWalls = [...barrierWalls, ...deadEndWalls, ...regularWalls]
+  const targetOpenings = Math.max(
+    barrierWalls.length > 0 ? 1 : 0,
+    Math.floor((allClosed.length + barrierWalls.length) * targetRatio),
+  )
   const startIdx = getCellIndex(stage.width, stage.start.x, stage.start.y)
   let opened = 0
 
-  for (const wall of closedWalls) {
+  for (const wall of orderedWalls) {
     if (opened >= targetOpenings) {
       break
     }
@@ -1136,11 +1629,12 @@ const addBraidedLoops = (
           unlockedDists[
             getCellIndex(stage.width, stage.keyCell.x, stage.keyCell.y)
           ]
+        const minStartReq = Math.max(3, Math.floor(lockedDist * 0.22))
 
         if (
-          startToKey < 0 ||
+          startToKey < minStartReq ||
           keyToExitUnlocked < 0 ||
-          startToKey + keyToExitUnlocked >= lockedDist
+          lockedDist - (startToKey + keyToExitUnlocked) < minProtectedKeySaving
         ) {
           stage.cells[fromIdx] = prevFrom
           stage.cells[toIdx] = prevTo
@@ -1154,40 +1648,59 @@ const addBraidedLoops = (
   }
 }
 
+interface PadCandidate {
+  cell: GridCell
+  pathIdx: number
+  routeRatio: number
+  runwayAfter: number
+  inSafeMargin: boolean
+  onKeyPath: boolean
+}
+
 const pickSpacedPadCandidates = (
-  pool: Array<{ cell: GridCell; routeRatio: number }>,
+  pool: PadCandidate[],
   desiredCount: number,
-  chosen: GridCell[],
+  state: {
+    chosen: PadCandidate[]
+    minPathGap: number
+    preferOffKeyPath: boolean
+  },
 ): void => {
+  const { chosen, minPathGap, preferOffKeyPath } = state
+
   for (
     let i = chosen.length;
     i < desiredCount && chosen.length < desiredCount;
     i += 1
   ) {
     const targetRatio = (i + 1) / (desiredCount + 1)
-    let best: { cell: GridCell; diff: number } | null = null
+    let best: { cand: PadCandidate; score: number } | null = null
 
     for (const candidate of pool) {
       const tooClose = chosen.some(
         (existing) =>
-          Math.abs(existing.x - candidate.cell.x) +
-            Math.abs(existing.y - candidate.cell.y) <
-          2,
+          Math.abs(existing.pathIdx - candidate.pathIdx) < minPathGap,
       )
 
       if (tooClose) {
         continue
       }
 
-      const diff = Math.abs(candidate.routeRatio - targetRatio)
+      const keyBonus = preferOffKeyPath && !candidate.onKeyPath ? 18 : 0
+      const marginBonus = candidate.inSafeMargin ? 10 : 0
+      const score =
+        candidate.runwayAfter * 10 +
+        marginBonus +
+        keyBonus -
+        Math.abs(candidate.routeRatio - targetRatio) * 8
 
-      if (best === null || diff < best.diff) {
-        best = { cell: candidate.cell, diff }
+      if (best === null || score > best.score) {
+        best = { cand: candidate, score }
       }
     }
 
     if (best !== null) {
-      chosen.push({ x: best.cell.x, y: best.cell.y })
+      chosen.push(best.cand)
     }
   }
 }
@@ -1198,21 +1711,45 @@ const placeSpeedPads = (
     "width" | "height" | "cells" | "start" | "exit" | "gateEdge" | "keyCell"
   >,
   desiredCount: number,
+  paths?: { openPath?: GridCell[]; keyPath?: GridCell[] | null },
 ): GridCell[] => {
   if (desiredCount <= 0) {
     return []
   }
 
-  const basePath = findShortestPath(stage, {
-    from: stage.start,
-    to: stage.exit,
-    unlockedGate: false,
-  })
-  const allCandidates: Array<{
-    cell: GridCell
-    routeRatio: number
-    isStraight: boolean
-  }> = []
+  const basePath =
+    paths?.openPath ??
+    findShortestPath(stage, {
+      from: stage.start,
+      to: stage.exit,
+      unlockedGate: false,
+    })
+  const keyPathSet = new Set<number>()
+
+  if (stage.keyCell !== null && stage.gateEdge !== null) {
+    const keyPath =
+      paths?.keyPath ??
+      (() => {
+        const toKey = findShortestPath(stage, {
+          from: stage.start,
+          to: stage.keyCell,
+          unlockedGate: false,
+        })
+        const keyToExit = findShortestPath(stage, {
+          from: stage.keyCell,
+          to: stage.exit,
+          unlockedGate: true,
+        })
+
+        return [...toKey, ...keyToExit.slice(1)]
+      })()
+
+    for (const cell of keyPath) {
+      keyPathSet.add(getCellIndex(stage.width, cell.x, cell.y))
+    }
+  }
+
+  const allCandidates: PadCandidate[] = []
   const denom = Math.max(1, basePath.length - 1)
 
   for (let i = 1; i < basePath.length - 1; i += 1) {
@@ -1237,14 +1774,33 @@ const placeSpeedPads = (
       }
     }
 
-    const isStraight =
-      cell.x - prev.x === next.x - cell.x &&
-      cell.y - prev.y === next.y - cell.y
+    const dx1 = cell.x - prev.x
+    const dy1 = cell.y - prev.y
+    const isStraight = dx1 === next.x - cell.x && dy1 === next.y - cell.y
+    let runwayAfter = 0
+
+    if (isStraight) {
+      runwayAfter = 1
+
+      for (let j = i + 1; j < basePath.length - 1; j += 1) {
+        const ndx = basePath[j + 1].x - basePath[j].x
+        const ndy = basePath[j + 1].y - basePath[j].y
+
+        if (ndx === dx1 && ndy === dy1) {
+          runwayAfter += 1
+        } else {
+          break
+        }
+      }
+    }
 
     allCandidates.push({
       cell,
+      pathIdx: i,
       routeRatio: i / denom,
-      isStraight,
+      runwayAfter,
+      inSafeMargin: i >= 2 && i <= basePath.length - 4,
+      onKeyPath: keyPathSet.has(getCellIndex(stage.width, cell.x, cell.y)),
     })
   }
 
@@ -1252,27 +1808,77 @@ const placeSpeedPads = (
     return []
   }
 
-  const chosen: GridCell[] = []
-  const straightCandidates = allCandidates.filter((item) => item.isStraight)
+  const chosen: PadCandidate[] = []
+  const idealGap = Math.max(6, Math.floor(basePath.length * 0.35))
+  const gaps = [idealGap, 5, 4, 2]
+  const tiers = [
+    allCandidates.filter((item) => item.runwayAfter >= 2 && item.inSafeMargin),
+    allCandidates.filter((item) => item.runwayAfter >= 2),
+    allCandidates.filter((item) => item.runwayAfter >= 1 && item.inSafeMargin),
+    allCandidates.filter((item) => item.runwayAfter >= 1),
+    allCandidates,
+  ]
+  const hasKeyRoute = keyPathSet.size > 0
 
-  // Prefer straightaway corridor cells so boosts feel fast instead of hitting immediate corners.
-  pickSpacedPadCandidates(straightCandidates, desiredCount, chosen)
+  for (const minPathGap of gaps) {
+    for (const pool of tiers) {
+      if (chosen.length >= desiredCount || pool.length === 0) {
+        continue
+      }
 
+      const anyOnKey = chosen.some((c) => c.onKeyPath)
+      const offKeyPool = hasKeyRoute
+        ? pool.filter((item) => !item.onKeyPath)
+        : pool
+
+      // Prevent the key route from monopolizing all pads on gated stages.
+      if (hasKeyRoute && offKeyPool.length > 0 && (chosen.length === 0 || anyOnKey)) {
+        pickSpacedPadCandidates(offKeyPool, desiredCount, {
+          chosen,
+          minPathGap,
+          preferOffKeyPath: true,
+        })
+      }
+
+      if (chosen.length < desiredCount && !anyOnKey) {
+        pickSpacedPadCandidates(pool, desiredCount, {
+          chosen,
+          minPathGap,
+          preferOffKeyPath: hasKeyRoute,
+        })
+      }
+    }
+
+    if (chosen.length >= desiredCount) {
+      break
+    }
+  }
+
+  // Final safety fill if strict off-key filtering left a pad unfilled on small gated stages.
   if (chosen.length < desiredCount) {
-    pickSpacedPadCandidates(allCandidates, desiredCount, chosen)
+    for (const pool of tiers) {
+      if (chosen.length >= desiredCount) {
+        break
+      }
+
+      pickSpacedPadCandidates(pool, desiredCount, {
+        chosen,
+        minPathGap: 2,
+        preferOffKeyPath: hasKeyRoute,
+      })
+    }
   }
 
   if (chosen.length === 0) {
-    const fallback = straightCandidates[0] ?? allCandidates[0]
-
-    chosen.push({ x: fallback.cell.x, y: fallback.cell.y })
+    chosen.push(allCandidates[0])
   }
 
-  return chosen
+  return chosen.map((item) => ({ x: item.cell.x, y: item.cell.y }))
 }
 
 interface StageCandidateRecord {
   stage: MazeStage
+  noPerimeterHighway: boolean
   meetsFullQuality: boolean
   meetsBasicQuality: boolean
   keyBeatsBypass: boolean
@@ -1334,19 +1940,19 @@ const isBetterStageCandidate = (
   candidate: StageCandidateRecord,
   currentBest: StageCandidateRecord,
 ): boolean => {
-  if (candidate.meetsFullQuality !== currentBest.meetsFullQuality) {
-    return candidate.meetsFullQuality
+  const candHasGate = candidate.stage.gateEdge !== null
+  const bestHasGate = currentBest.stage.gateEdge !== null
+
+  if (candHasGate !== bestHasGate) {
+    return candHasGate
   }
 
   if (candidate.meetsBasicQuality !== currentBest.meetsBasicQuality) {
     return candidate.meetsBasicQuality
   }
 
-  const candHasGate = candidate.stage.gateEdge !== null
-  const bestHasGate = currentBest.stage.gateEdge !== null
-
-  if (candHasGate !== bestHasGate) {
-    return candHasGate
+  if (candidate.noPerimeterHighway !== currentBest.noPerimeterHighway) {
+    return candidate.noPerimeterHighway
   }
 
   if (candidate.keyBeatsBypass !== currentBest.keyBeatsBypass) {
@@ -1359,6 +1965,10 @@ const isBetterStageCandidate = (
 
   if (candidate.keyWellSpaced !== currentBest.keyWellSpaced) {
     return candidate.keyWellSpaced
+  }
+
+  if (candidate.meetsFullQuality !== currentBest.meetsFullQuality) {
+    return candidate.meetsFullQuality
   }
 
   return candidate.qualityScore > currentBest.qualityScore
@@ -1381,15 +1991,43 @@ const buildSingleStage = (
     desiredPads = 1
   }
 
-  const maxAttempts = wantGate ? 28 : 22
-  const minEvalAttempts = 8
+  const maxAttempts = wantGate ? 24 : 18
+  const minEvalAttempts = 7
+  const maxAllowedWall = height <= 5 ? 4 : 5
+  let maxTurnsPerStep = 0.66
+  let targetForks = 8
+
+  if (difficulty === "easy") {
+    maxTurnsPerStep = 0.62
+    targetForks = 4.5
+  } else if (difficulty === "normal") {
+    maxTurnsPerStep = 0.62
+    targetForks = 6.5
+  }
 
   let bestRecord: StageCandidateRecord | null = null
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     const cells = generatePerfectMazeCells(width, height, rng)
     const startY = Math.floor(rng() * height)
-    const exitY = Math.floor(rng() * height)
+    const exitPool: number[] = []
+
+    for (let y = 0; y < height; y += 1) {
+      if (height >= 7 ? Math.abs(y - startY) >= 2 : y !== startY) {
+        exitPool.push(y)
+      }
+    }
+
+    const fallbackExitPool: number[] = []
+
+    for (let y = 0; y < height; y += 1) {
+      if (y !== startY) {
+        fallbackExitPool.push(y)
+      }
+    }
+
+    const pool = exitPool.length > 0 ? exitPool : fallbackExitPool
+    const exitY = pool[Math.floor(rng() * pool.length)] ?? (startY + 1) % height
     const start: GridCell = { x: 0, y: startY }
     const exit: GridCell = { x: width - 1, y: exitY }
 
@@ -1414,11 +2052,21 @@ const buildSingleStage = (
       }
     }
 
+    const preBraidBaseDist = computeBfsDistances(baseStage, false)[
+      getCellIndex(width, start.x, start.y)
+    ]
+    const minProtectedKeySaving =
+      selection === null || selection.keySaving < 2
+        ? 0
+        : Math.min(selection.keySaving, preBraidBaseDist >= 20 ? 4 : 2)
+
     addBraidedLoops(baseStage, {
       targetRatio: BRAID_RATIO_BY_DIFFICULTY[difficulty],
       minGateSaving:
         selection === null ? 0 : Math.max(2, Math.min(4, selection.saving)),
+      minProtectedKeySaving,
       minBaseDist: width + 2,
+      difficulty,
       rng,
     })
 
@@ -1433,18 +2081,14 @@ const buildSingleStage = (
       unlockedGate: false,
     })
     const routing = analyzePathRouting(baseStage, basePath)
-    const meetsBasicQuality =
-      baseShortestDist >= width + 2 && routing.turns >= 2
-    const meetsFullQuality =
-      baseShortestDist >= targets.minPathLen &&
-      routing.turns >= targets.minTurns &&
-      routing.interiorCells >= targets.minInteriorCells &&
-      routing.maxConsecutivePerimeter <= targets.maxConsecutivePerimeter &&
-      routing.realForks >= targets.minRealForks
+    const turnsPerStep = routing.turns / Math.max(1, basePath.length - 2)
+    const straightRun = getLongestStraightRun(basePath)
+    const maxInteriorWall = getLongestInteriorWallSpan(baseStage)
 
     let keyAndGateShortestDist = baseShortestDist
     let keyOffMainPath = false
     let keyWellSpaced = false
+    let keyPath: GridCell[] | null = null
 
     if (baseStage.keyCell !== null && baseStage.gateEdge !== null) {
       const keyIdx = getCellIndex(
@@ -1483,7 +2127,35 @@ const buildSingleStage = (
       keyWellSpaced =
         startToKey >= Math.max(3, Math.floor(baseShortestDist * 0.22)) &&
         nearestGateDist >= 3
+
+      const toKey = findShortestPath(baseStage, {
+        from: start,
+        to: baseStage.keyCell,
+        unlockedGate: false,
+      })
+      const keyToExitPath = findShortestPath(baseStage, {
+        from: baseStage.keyCell,
+        to: exit,
+        unlockedGate: true,
+      })
+
+      keyPath = [...toKey, ...keyToExitPath.slice(1)]
     }
+
+    const offPath = computeOffPathMetrics(baseStage, basePath, keyPath)
+    const meetsBasicQuality =
+      baseShortestDist >= width + 2 && routing.turns >= 2
+    const noPerimeterHighway =
+      routing.interiorCells >= targets.minInteriorCells &&
+      routing.maxConsecutivePerimeter <= targets.maxConsecutivePerimeter
+    const meetsFullQuality =
+      baseShortestDist >= targets.minPathLen &&
+      routing.turns >= targets.minTurns &&
+      noPerimeterHighway &&
+      routing.realForks >= targets.minRealForks &&
+      maxInteriorWall <= maxAllowedWall &&
+      turnsPerStep <= maxTurnsPerStep &&
+      offPath.maxOffPathPct <= 0.36
 
     let maxDist = baseShortestDist
 
@@ -1493,7 +2165,10 @@ const buildSingleStage = (
       }
     }
 
-    const speedPads = placeSpeedPads(baseStage, desiredPads)
+    const speedPads = placeSpeedPads(baseStage, desiredPads, {
+      openPath: basePath,
+      keyPath,
+    })
     const candidate: MazeStage = {
       index: stageIndex,
       name: STAGE_NAMES[stageIndex] ?? `Garden ${stageIndex + 1}`,
@@ -1516,15 +2191,25 @@ const buildSingleStage = (
       keyAndGateShortestDist < baseShortestDist &&
       shortcutShortestDist < baseShortestDist - 1
     const gateSaving = wantGate ? baseShortestDist - shortcutShortestDist : 0
+    const straightBonus =
+      straightRun >= 3 && straightRun <= 5
+        ? 10
+        : -Math.max(0, straightRun - 5) * 6
     const qualityScore =
-      routing.realForks * 14 +
+      24 -
+      Math.abs(routing.realForks - targetForks) * 4 +
       routing.interiorRatio * 30 -
-      routing.maxConsecutivePerimeter * 4 +
-      Math.min(routing.turns, 12) * 3 +
-      baseShortestDist * 1.5 +
+      routing.maxConsecutivePerimeter * 4 -
+      Math.max(0, turnsPerStep - 0.52) * 65 +
+      straightBonus -
+      Math.max(0, maxInteriorWall - 3) * 16 -
+      Math.max(0, offPath.maxOffPathPct - 0.25) * 120 -
+      Math.max(0, offPath.unusedCellsPct - 0.25) * 70 +
+      baseShortestDist * 1.4 +
       gateSaving * 6
     const record: StageCandidateRecord = {
       stage: candidate,
+      noPerimeterHighway,
       meetsFullQuality,
       meetsBasicQuality,
       keyBeatsBypass,
@@ -1564,8 +2249,8 @@ const buildSingleStageFallback = (
 ): MazeStage => {
   const [width, height] = size
   const cells = generatePerfectMazeCells(width, height, rng)
-  const start: GridCell = { x: 0, y: Math.floor(height / 2) }
-  const exit: GridCell = { x: width - 1, y: Math.floor(height / 2) }
+  const start: GridCell = { x: 0, y: Math.min(1, height - 1) }
+  const exit: GridCell = { x: width - 1, y: Math.max(0, height - 2) }
   const baseStage = {
     width,
     height,
