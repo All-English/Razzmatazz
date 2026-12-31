@@ -14,6 +14,7 @@ import { microMazeRelayManifest } from "./manifest"
 import {
   canMoveBetween,
   computeBfsDistances,
+  computeBfsDistancesFrom,
   DIR_BIT,
   DIR_DX,
   DIR_DY,
@@ -501,6 +502,161 @@ describe("micro-maze-relay deterministic maze generator", () => {
         }
       }
     }
+  })
+
+  it("generates varied, non-trivial mazes with zero 2x2 plazas, straightaway speed pads, off-path shortcut keys, and clear difficulty scaling", () => {
+    const diffs = ["easy", "normal", "hard"] as const
+    const avgDist: Record<(typeof diffs)[number], number> = {
+      easy: 0,
+      normal: 0,
+      hard: 0,
+    }
+    const avgDeadEnds: Record<(typeof diffs)[number], number> = {
+      easy: 0,
+      normal: 0,
+      hard: 0,
+    }
+
+    for (const diff of diffs) {
+      let stageCountTotal = 0
+      let straightShots = 0
+      let open2x2 = 0
+      let nonSavingKeys = 0
+      let keyOnMainPath = 0
+      let keyTotal = 0
+      let cornerPads = 0
+      let padTotal = 0
+      let totalBaseDist = 0
+      let totalDeadEnds = 0
+
+      for (let seed = 1; seed <= 100; seed += 1) {
+        const stages = generateRelayStages(seed * 97 + 13, 5, diff)
+
+        for (const stage of stages) {
+          stageCountTotal += 1
+          totalBaseDist += stage.baseShortestDist
+
+          const path = findShortestPath(stage, {
+            from: stage.start,
+            to: stage.exit,
+            unlockedGate: false,
+          })
+          let turns = 0
+
+          for (let i = 2; i < path.length; i += 1) {
+            const dx1 = path[i - 1].x - path[i - 2].x
+            const dy1 = path[i - 1].y - path[i - 2].y
+            const dx2 = path[i].x - path[i - 1].x
+            const dy2 = path[i].y - path[i - 1].y
+
+            if (dx1 !== dx2 || dy1 !== dy2) {
+              turns += 1
+            }
+          }
+
+          if (stage.baseShortestDist < stage.width + 2 || turns < 2) {
+            straightShots += 1
+          }
+
+          for (let y = 0; y < stage.height - 1; y += 1) {
+            for (let x = 0; x < stage.width - 1; x += 1) {
+              const eOpen =
+                (stage.cells[getCellIndex(stage.width, x, y)] &
+                  DIR_BIT.E) ===
+                0
+              const sOpen =
+                (stage.cells[getCellIndex(stage.width, x, y)] &
+                  DIR_BIT.S) ===
+                0
+              const seOpen =
+                (stage.cells[getCellIndex(stage.width, x + 1, y)] &
+                  DIR_BIT.S) ===
+                0
+              const esOpen =
+                (stage.cells[getCellIndex(stage.width, x, y + 1)] &
+                  DIR_BIT.E) ===
+                0
+
+              if (eOpen && sOpen && seOpen && esOpen) {
+                open2x2 += 1
+              }
+            }
+          }
+
+          for (let y = 0; y < stage.height; y += 1) {
+            for (let x = 0; x < stage.width; x += 1) {
+              const mask = stage.cells[getCellIndex(stage.width, x, y)]
+              let walls = 0
+
+              for (const dir of DIRECTIONS) {
+                if ((mask & DIR_BIT[dir]) !== 0) {
+                  walls += 1
+                }
+              }
+
+              if (walls === 3) {
+                totalDeadEnds += 1
+              }
+            }
+          }
+
+          if (stage.keyCell !== null) {
+            const { keyCell } = stage
+            const lockedFromStart = computeBfsDistancesFrom(
+              stage,
+              stage.start,
+              false,
+            )
+            const lockedToExit = computeBfsDistances(stage, false)
+            const keyIdx = getCellIndex(stage.width, keyCell.x, keyCell.y)
+
+            keyTotal += 1
+
+            if (stage.keyAndGateShortestDist >= stage.baseShortestDist) {
+              nonSavingKeys += 1
+            }
+
+            // Flag keys lying on ANY tied optimal bypass route, not just one path.
+            if (
+              lockedFromStart[keyIdx] + lockedToExit[keyIdx] ===
+              stage.baseShortestDist
+            ) {
+              keyOnMainPath += 1
+            }
+          }
+
+          for (const pad of stage.speedPads) {
+            padTotal += 1
+            const idx = path.findIndex((cell) => isSameCell(cell, pad))
+
+            if (idx > 0 && idx < path.length - 1) {
+              const dx1 = path[idx].x - path[idx - 1].x
+              const dy1 = path[idx].y - path[idx - 1].y
+              const dx2 = path[idx + 1].x - path[idx].x
+              const dy2 = path[idx + 1].y - path[idx].y
+
+              if (dx1 !== dx2 || dy1 !== dy2) {
+                cornerPads += 1
+              }
+            }
+          }
+        }
+      }
+
+      avgDist[diff] = totalBaseDist / stageCountTotal
+      avgDeadEnds[diff] = totalDeadEnds / stageCountTotal
+
+      expect(open2x2).toBe(0)
+      expect(nonSavingKeys).toBe(0)
+      expect(straightShots).toBe(0)
+      expect(cornerPads / padTotal).toBeLessThanOrEqual(0.15)
+      expect(keyOnMainPath / keyTotal).toBeLessThanOrEqual(0.15)
+    }
+
+    expect(avgDist.easy).toBeLessThan(avgDist.normal)
+    expect(avgDist.normal).toBeLessThan(avgDist.hard)
+    expect(avgDeadEnds.easy).toBeLessThan(avgDeadEnds.normal)
+    expect(avgDeadEnds.normal).toBeLessThan(avgDeadEnds.hard)
   })
 })
 
