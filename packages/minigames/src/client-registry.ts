@@ -3,6 +3,7 @@ import { createElement, lazy, Suspense, type ComponentType } from "react"
 import { templateManifest } from "./games/_template/manifest"
 import { classAquariumManifest } from "./games/class-aquarium/manifest"
 import { floorIsLavaManifest } from "./games/floor-is-lava/manifest"
+import { microMazeRelayManifest } from "./games/micro-maze-relay/manifest"
 import type {
   MinigameClientPlugin,
   MinigameHostViewProps,
@@ -46,6 +47,13 @@ const CLIENT_PLUGIN_ENTRIES: ClientPluginEntry[] = [
       ),
     hasPracticeHostView: true,
     hasPracticePlayerView: true,
+  },
+  {
+    manifest: microMazeRelayManifest,
+    load: () =>
+      import("./games/micro-maze-relay/client").then(
+        (m) => m.microMazeRelayClientPlugin,
+      ),
   },
 ]
 

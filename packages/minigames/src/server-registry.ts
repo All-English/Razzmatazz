@@ -2,6 +2,7 @@ import type { MinigameManifest } from "@razzia/common/types/game"
 import { templateServerPlugin } from "./games/_template/server"
 import { classAquariumServerPlugin } from "./games/class-aquarium/server"
 import { floorIsLavaServerPlugin } from "./games/floor-is-lava/server"
+import { microMazeRelayServerPlugin } from "./games/micro-maze-relay/server"
 import { isPartyMixEligible } from "./sdk/party-mix"
 import { resolveMinigameSettings } from "./sdk/settings"
 import type { MinigameServerContext, MinigameServerPlugin } from "./sdk/types"
@@ -63,6 +64,7 @@ const SERVER_PLUGINS: Array<MinigameServerPlugin<unknown>> = [
   eraseServerPlugin(templateServerPlugin),
   eraseServerPlugin(floorIsLavaServerPlugin),
   eraseServerPlugin(classAquariumServerPlugin),
+  eraseServerPlugin(microMazeRelayServerPlugin),
 ]
 
 const SERVER_PLUGIN_MAP = new Map<string, MinigameServerPlugin<unknown>>(
