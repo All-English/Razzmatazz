@@ -1,0 +1,91 @@
+name: Deploy Socket to Cloud Run
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - Dockerfile.socket
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - tsconfig.json
+      - packages/common/**
+      - packages/minigames/**
+      - packages/socket/**
+      - packages/web/package.json
+      - .github/workflows/deploy-socket-cloudrun.yml
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-socket-cloudrun
+  cancel-in-progress: false
+
+env:
+  GCP_PROJECT_ID: gen-lang-client-0583866783
+  GCP_REGION: asia-northeast3
+  GAR_REGISTRY: asia-northeast3-docker.pkg.dev
+  GAR_IMAGE: asia-northeast3-docker.pkg.dev/gen-lang-client-0583866783/razzmatazz/razzmatazz-socket
+  CLOUD_RUN_SERVICE: razzmatazz-socket
+  CLOUD_RUN_HEALTH_URL: https://razzmatazz-socket-446967968487.asia-northeast3.run.app/health
+
+jobs:
+  deploy:
+    name: Build and Deploy Socket Server
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Set short SHA
+        run: echo "SHORT_SHA=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: projects/446967968487/locations/global/workloadIdentityPools/github-actions/providers/github
+          service_account: github-socket-deployer@gen-lang-client-0583866783.iam.gserviceaccount.com
+
+      - name: Get Artifact Registry access token
+        id: ar-token
+        run: |
+          TOKEN="$(gcloud auth print-access-token)"
+          echo "::add-mask::$TOKEN"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to Artifact Registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ${{ env.GAR_REGISTRY }}
+          username: oauth2accesstoken
+          password: ${{ steps.ar-token.outputs.token }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build and push image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.socket
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.GAR_IMAGE }}:${{ env.SHORT_SHA }}
+            ${{ env.GAR_IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run deploy "${CLOUD_RUN_SERVICE}" \
+            --image="${GAR_IMAGE}:${SHORT_SHA}" \
+            --project="${GCP_PROJECT_ID}" \
+            --region="${GCP_REGION}" \
+            --quiet
+
+      - name: Verify health endpoint
+        run: curl -fsS "${CLOUD_RUN_HEALTH_URL}"
