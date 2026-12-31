@@ -1087,6 +1087,17 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
     // Password sign-in is only used in local Docker mode.
   }, [])
 
+  const isMissingConvexAuthMutationError = (error: unknown): boolean => {
+    if (!(error instanceof Error) || error instanceof ConvexError) {
+      return false
+    }
+
+    return (
+      /could not find public function/iu.test(error.message) ||
+      /\[Request ID: [^\]]+\]\s*Server Error/iu.test(error.message)
+    )
+  }
+
   const signInWithWorkspace = useCallback(
     async (syncCode: string, pin?: string): Promise<WorkspaceSignInResult> => {
       const cleanCode = syncCode.trim()
@@ -1097,11 +1108,22 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
       }
 
       try {
-        const res = await verifyWorkspaceAuthMutation({
+        const creds = {
           syncCode: cleanCode,
           ...(cleanPin ? { pin: cleanPin } : {}),
           origin: window.location.origin,
-        })
+        }
+        let res = null
+
+        try {
+          res = await verifyWorkspaceAuthMutation(creds)
+        } catch (mutationErr: unknown) {
+          if (!isMissingConvexAuthMutationError(mutationErr)) {
+            throw mutationErr
+          }
+
+          res = await convexClient.query(razzmatazzApi.verifyWorkspace, creds)
+        }
 
         if (!res.ok) {
           return {
@@ -1144,7 +1166,7 @@ const ConvexManagerInnerProvider = ({ children }: { children: ReactNode }) => {
         }
       }
     },
-    [verifyWorkspaceAuthMutation],
+    [convexClient, verifyWorkspaceAuthMutation],
   )
 
   const createWorkspace = useCallback(

@@ -252,6 +252,21 @@ describe("convex service", () => {
     const fallbackRes = await verifyWorkspaceAuth({ syncCode: "legacy" })
     expect(fallbackRes).toEqual({ ok: true, normalizedCode: "LEGACY" })
 
+    // Falls back when production Convex redacts missing-function error
+    mockMutation.mockRejectedValueOnce(
+      new Error("[Request ID: abc123] Server Error"),
+    )
+    mockQuery.mockResolvedValueOnce({ ok: true, normalizedCode: "PRODLEG" })
+    const prodFallbackRes = await verifyWorkspaceAuth({ syncCode: "prodleg" })
+    expect(prodFallbackRes).toEqual({ ok: true, normalizedCode: "PRODLEG" })
+
+    // Does not swallow real ConvexError application errors
+    const appErr = new ConvexError({ code: "RATE_LIMITED", message: "Slow down" })
+    mockMutation.mockRejectedValueOnce(appErr)
+    await expect(verifyWorkspaceAuth({ syncCode: "limited" })).rejects.toBe(
+      appErr,
+    )
+
     // Exponential backoff (3 retries: 500ms, 1000ms, 2000ms) + fresh creds provider + onFailure
     mockMutation.mockReset()
     let currentPin = "1111"

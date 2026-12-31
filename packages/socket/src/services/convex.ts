@@ -122,11 +122,14 @@ export const verifyWorkspace = (
   withTimeout(getConvexClient().query(razzmatazzApi.verifyWorkspace, creds))
 
 const isMissingFunctionError = (error: unknown): boolean => {
-  if (!(error instanceof Error)) {
+  if (!(error instanceof Error) || error instanceof ConvexError) {
     return false
   }
 
-  return /could not find public function/iu.test(error.message)
+  return (
+    /could not find public function/iu.test(error.message) ||
+    /\[Request ID: [^\]]+\]\s*Server Error/iu.test(error.message)
+  )
 }
 
 export const verifyWorkspaceAuth = async (
