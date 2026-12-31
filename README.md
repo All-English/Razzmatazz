@@ -199,6 +199,7 @@ A root [`netlify.toml`](netlify.toml) is included for automatic Netlify configur
 * Platform-agnostic container ([`Dockerfile.socket`](Dockerfile.socket)) listening on `0.0.0.0:$PORT` (default `8080`) with `GET /health` → `200 OK`.
 * Requires `CONVEX_URL` and `ALLOWED_ORIGINS` environment variables.
 * **Important:** Keep scaled to **1 instance** so all players entering a Game PIN connect to the same in-memory game room.
+* **Keep frontend & socket in sync:** Unlike the all-in-one Docker image in Option A, split deployments run the frontend and socket server separately. Whenever you add or update a mini-game or change `packages/socket`, `packages/minigames`, or `packages/common`, redeploy the socket server alongside the static frontend.
 
 ##### Google Cloud Run
 
@@ -232,6 +233,7 @@ Create a temporary `cloudbuild.yaml`:
 ```yaml
 steps:
   - name: "gcr.io/cloud-builders/docker"
+    env: ["DOCKER_BUILDKIT=1"]
     args: ["build", "-f", "Dockerfile.socket", "-t", "${_IMAGE}", "."]
 images:
   - "${_IMAGE}"
@@ -250,6 +252,31 @@ gcloud run deploy razzmatazz-socket \
   --allow-unauthenticated \
   --set-env-vars="CONVEX_URL=https://<your-deployment>.convex.cloud,ALLOWED_ORIGINS=https://your-site.example.com"
 ```
+
+</details>
+
+<details>
+<summary><b>Auto-deploy to Cloud Run on push via GitHub Actions</b></summary>
+
+[`.github/workflows/deploy-socket-cloudrun.yml`](.github/workflows/deploy-socket-cloudrun.yml) automatically builds `Dockerfile.socket` and redeploys Cloud Run on pushes to `main` touching socket, mini-game, common, or workspace lockfile paths (frontend-only commits are skipped).
+
+The job is **safely skipped on forks** unless you opt in:
+
+1. Create a GCP Workload Identity Federation pool/provider locked to your fork and a deployer service account with these resource-scoped roles:
+   * `roles/iam.workloadIdentityUser` on the deployer service account for your GitHub repo
+   * `roles/artifactregistry.writer` on your Artifact Registry repository
+   * `roles/run.developer` on your Cloud Run service
+   * `roles/iam.serviceAccountUser` on your Cloud Run runtime service account
+2. Add these repository variables under **Settings → Secrets and variables → Actions → Variables**:
+
+| Variable | Required | Default / Example |
+| :--- | :---: | :--- |
+| `GCP_PROJECT_ID` | Yes | Your GCP project ID |
+| `GCP_WIF_PROVIDER` | Yes | `projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>` |
+| `GCP_DEPLOYER_SA` | Yes | `github-socket-deployer@<project>.iam.gserviceaccount.com` |
+| `GCP_REGION` | No | `asia-northeast3` |
+| `GAR_REPOSITORY` | No | `razzmatazz` |
+| `CLOUD_RUN_SERVICE` | No | `razzmatazz-socket` |
 
 </details>
 

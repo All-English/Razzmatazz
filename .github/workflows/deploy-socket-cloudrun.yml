@@ -21,33 +21,39 @@ concurrency:
   group: deploy-socket-cloudrun
   cancel-in-progress: false
 
-env:
-  GCP_PROJECT_ID: gen-lang-client-0583866783
-  GCP_REGION: asia-northeast3
-  GAR_REGISTRY: asia-northeast3-docker.pkg.dev
-  GAR_IMAGE: asia-northeast3-docker.pkg.dev/gen-lang-client-0583866783/razzmatazz/razzmatazz-socket
-  CLOUD_RUN_SERVICE: razzmatazz-socket
-  CLOUD_RUN_HEALTH_URL: https://razzmatazz-socket-446967968487.asia-northeast3.run.app/health
-
 jobs:
   deploy:
     name: Build and Deploy Socket Server
+    if: ${{ vars.GCP_PROJECT_ID != '' && vars.GCP_WIF_PROVIDER != '' && vars.GCP_DEPLOYER_SA != '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_REGION: ${{ vars.GCP_REGION || 'asia-northeast3' }}
+      GAR_REPOSITORY: ${{ vars.GAR_REPOSITORY || 'razzmatazz' }}
+      CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE || 'razzmatazz-socket' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
-      - name: Set short SHA
-        run: echo "SHORT_SHA=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+      - name: Set image coordinates
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          GAR_REGISTRY="${GCP_REGION}-docker.pkg.dev"
+          GAR_IMAGE="${GAR_REGISTRY}/${GCP_PROJECT_ID}/${GAR_REPOSITORY}/${CLOUD_RUN_SERVICE}"
+          {
+            echo "SHORT_SHA=${SHORT_SHA}"
+            echo "GAR_REGISTRY=${GAR_REGISTRY}"
+            echo "GAR_IMAGE=${GAR_IMAGE}"
+          } >> "$GITHUB_ENV"
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
-          workload_identity_provider: projects/446967968487/locations/global/workloadIdentityPools/github-actions/providers/github
-          service_account: github-socket-deployer@gen-lang-client-0583866783.iam.gserviceaccount.com
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
 
       - name: Get Artifact Registry access token
         id: ar-token
@@ -88,4 +94,10 @@ jobs:
             --quiet
 
       - name: Verify health endpoint
-        run: curl -fsS "${CLOUD_RUN_HEALTH_URL}"
+        run: |
+          SERVICE_URL="$(gcloud run services describe "${CLOUD_RUN_SERVICE}" \
+            --project="${GCP_PROJECT_ID}" \
+            --region="${GCP_REGION}" \
+            --format="value(status.url)" \
+            --quiet)"
+          curl -fsS "${SERVICE_URL}/health"
