@@ -529,6 +529,8 @@ describe("micro-maze-relay deterministic maze generator", () => {
       let open2x2 = 0
       let nonSavingKeys = 0
       let keyOnMainPath = 0
+      let keyTooCloseToStart = 0
+      let keyTooCloseToGate = 0
       let keyTotal = 0
       let cornerPads = 0
       let padTotal = 0
@@ -625,15 +627,21 @@ describe("micro-maze-relay deterministic maze generator", () => {
             }
           }
 
-          if (stage.keyCell !== null) {
-            const { keyCell } = stage
+          if (stage.keyCell !== null && stage.gateEdge !== null) {
+            const { keyCell, gateEdge } = stage
             const lockedFromStart = computeBfsDistancesFrom(
               stage,
               stage.start,
               false,
             )
             const lockedToExit = computeBfsDistances(stage, false)
+            const fromKey = computeBfsDistancesFrom(stage, keyCell, false)
             const keyIdx = getCellIndex(stage.width, keyCell.x, keyCell.y)
+            const gateOther = getGateOtherCell(gateEdge)
+            const gateAIdx = getCellIndex(stage.width, gateEdge.x, gateEdge.y)
+            const gateBIdx = getCellIndex(stage.width, gateOther.x, gateOther.y)
+            const startToKey = lockedFromStart[keyIdx]
+            const nearestGateDist = Math.min(fromKey[gateAIdx], fromKey[gateBIdx])
 
             keyTotal += 1
 
@@ -642,11 +650,16 @@ describe("micro-maze-relay deterministic maze generator", () => {
             }
 
             // Flag keys lying on ANY tied optimal bypass route, not just one path.
-            if (
-              lockedFromStart[keyIdx] + lockedToExit[keyIdx] ===
-              stage.baseShortestDist
-            ) {
+            if (startToKey + lockedToExit[keyIdx] === stage.baseShortestDist) {
               keyOnMainPath += 1
+            }
+
+            if (startToKey < Math.max(3, Math.floor(stage.baseShortestDist * 0.2))) {
+              keyTooCloseToStart += 1
+            }
+
+            if (nearestGateDist < 3) {
+              keyTooCloseToGate += 1
             }
           }
 
@@ -678,6 +691,8 @@ describe("micro-maze-relay deterministic maze generator", () => {
       expect(perimeterHighways / stageCountTotal).toBeLessThanOrEqual(0.02)
       expect(cornerPads / padTotal).toBeLessThanOrEqual(0.15)
       expect(keyOnMainPath / keyTotal).toBeLessThanOrEqual(0.15)
+      expect(keyTooCloseToStart / keyTotal).toBeLessThanOrEqual(0.1)
+      expect(keyTooCloseToGate / keyTotal).toBeLessThanOrEqual(0.1)
 
       if (diff === "normal") {
         expect(normalStage1Pass / normalStage1Total).toBeGreaterThanOrEqual(

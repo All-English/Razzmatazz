@@ -536,6 +536,9 @@ interface ShortcutSelection {
   saving: number
   keyTotalDist: number
   offMainPath: boolean
+  nearestGateDist: number
+  startToKey: number
+  detourCost: number
 }
 
 interface KeyPickContext {
@@ -550,10 +553,16 @@ interface KeyPickResult {
   keyTotalDist: number
   keyGain: number
   offMainPath: boolean
+  nearestGateDist: number
+  startToKey: number
+  detourCost: number
 }
 
 interface KeyEvalOptions {
   minGateDist: number
+  minStartDist: number
+  maxStartDist: number
+  minDetour: number
   requireOffMainPath: boolean
   requireBeatsBypass: boolean
 }
@@ -788,14 +797,25 @@ const pickBestKeyCell = (
         const keyToExitUnlocked = unlockedToExit[idx]
         const keyToExitLocked = distToExitLocked[idx]
 
-        if (startToKey < 1 || keyToExitUnlocked < 1 || keyToExitLocked < 0) {
+        if (
+          startToKey < opts.minStartDist ||
+          startToKey > opts.maxStartDist ||
+          keyToExitUnlocked < 1 ||
+          keyToExitLocked < 0
+        ) {
           continue
         }
 
+        const detourCost = startToKey + keyToExitLocked - baseDist
+
         // True only when the key does not lie on ANY tied optimal bypass route.
-        const offMainPath = startToKey + keyToExitLocked > baseDist
+        const offMainPath = detourCost > 0
 
         if (opts.requireOffMainPath && !offMainPath) {
+          continue
+        }
+
+        if (detourCost < opts.minDetour) {
           continue
         }
 
@@ -818,14 +838,16 @@ const pickBestKeyCell = (
           continue
         }
 
-        // Prefer keys off the main bypass separated from the gate that make the shortcut faster.
+        // Anchor keys mid-maze (~42% from Start) separated from the locked gate in a real off-path detour.
         const offPathBonus = offMainPath ? 24 : 0
+        const targetStartDist = Math.round(baseDist * 0.42)
         const score =
           offPathBonus +
-          routeSaving * 12 +
-          keyGain * 4 -
-          nearestGateDist * 1.5 -
-          Math.abs(startToKey - Math.floor(baseDist * 0.38)) * 0.4
+          Math.min(routeSaving, 8) * 8 +
+          Math.min(detourCost, 6) * 4 +
+          Math.min(nearestGateDist, 7) * 3 +
+          Math.min(keyGain, 10) * 2 -
+          Math.abs(startToKey - targetStartDist) * 1.5
 
         if (bestCandidate === null || score > bestCandidate.score) {
           bestCandidate = {
@@ -833,6 +855,9 @@ const pickBestKeyCell = (
             keyTotalDist: totalViaKey,
             keyGain,
             offMainPath,
+            nearestGateDist,
+            startToKey,
+            detourCost,
             score,
           }
         }
@@ -844,22 +869,50 @@ const pickBestKeyCell = (
 
   const best =
     evaluateCandidates({
+      minGateDist: 4,
+      minStartDist: Math.max(4, Math.floor(baseDist * 0.25)),
+      maxStartDist: Math.max(6, Math.ceil(baseDist * 0.72)),
+      minDetour: 2,
+      requireOffMainPath: true,
+      requireBeatsBypass: true,
+    }) ??
+    evaluateCandidates({
+      minGateDist: 3,
+      minStartDist: Math.max(3, Math.floor(baseDist * 0.22)),
+      maxStartDist: Math.ceil(baseDist * 0.8),
+      minDetour: 1,
+      requireOffMainPath: true,
+      requireBeatsBypass: true,
+    }) ??
+    evaluateCandidates({
       minGateDist: 2,
+      minStartDist: Math.max(3, Math.floor(baseDist * 0.22)),
+      maxStartDist: baseDist,
+      minDetour: 0,
+      requireOffMainPath: true,
+      requireBeatsBypass: true,
+    }) ??
+    evaluateCandidates({
+      minGateDist: 2,
+      minStartDist: 2,
+      maxStartDist: baseDist,
+      minDetour: 0,
       requireOffMainPath: true,
       requireBeatsBypass: true,
     }) ??
     evaluateCandidates({
       minGateDist: 1,
-      requireOffMainPath: true,
-      requireBeatsBypass: true,
-    }) ??
-    evaluateCandidates({
-      minGateDist: 2,
+      minStartDist: 1,
+      maxStartDist: baseDist,
+      minDetour: 0,
       requireOffMainPath: false,
       requireBeatsBypass: true,
     }) ??
     evaluateCandidates({
       minGateDist: 1,
+      minStartDist: 1,
+      maxStartDist: baseDist,
+      minDetour: 0,
       requireOffMainPath: false,
       requireBeatsBypass: false,
     })
@@ -871,6 +924,9 @@ const pickBestKeyCell = (
         keyTotalDist: best.keyTotalDist,
         keyGain: best.keyGain,
         offMainPath: best.offMainPath,
+        nearestGateDist: best.nearestGateDist,
+        startToKey: best.startToKey,
+        detourCost: best.detourCost,
       }
 }
 
@@ -944,11 +1000,20 @@ const chooseShortcutGateAndKey = (
     const centerBonus = 1 - Math.abs(edgeMidX - centerX) / centerX
     const keyBeatsBypass = pickedKey.keyTotalDist < baseDist ? 24 : 0
     const offPathBonus = pickedKey.offMainPath ? 32 : 0
+    const minStartReq = Math.max(3, Math.floor(baseDist * 0.22))
+    const wellSpacedKey =
+      pickedKey.startToKey >= minStartReq && pickedKey.nearestGateDist >= 3
+    const spacingBonus =
+      (wellSpacedKey ? 64 : 0) +
+      Math.min(pickedKey.nearestGateDist, 6) * 4 +
+      (pickedKey.startToKey >= Math.max(4, Math.floor(baseDist * 0.25)) ? 16 : 0) +
+      (pickedKey.detourCost >= 2 ? 10 : 0)
     const score =
       offPathBonus +
       keyBeatsBypass +
-      saving * 6 +
-      pickedKey.keyGain * 2 +
+      spacingBonus +
+      Math.min(saving, 10) * 5 +
+      Math.min(pickedKey.keyGain, 10) * 2 +
       centerBonus * 4
 
     if (best === null || score > best.score) {
@@ -958,6 +1023,9 @@ const chooseShortcutGateAndKey = (
         saving,
         keyTotalDist: pickedKey.keyTotalDist,
         offMainPath: pickedKey.offMainPath,
+        nearestGateDist: pickedKey.nearestGateDist,
+        startToKey: pickedKey.startToKey,
+        detourCost: pickedKey.detourCost,
         score,
       }
     }
@@ -971,6 +1039,9 @@ const chooseShortcutGateAndKey = (
         saving: best.saving,
         keyTotalDist: best.keyTotalDist,
         offMainPath: best.offMainPath,
+        nearestGateDist: best.nearestGateDist,
+        startToKey: best.startToKey,
+        detourCost: best.detourCost,
       }
 }
 
@@ -1197,6 +1268,7 @@ interface StageCandidateRecord {
   meetsBasicQuality: boolean
   keyBeatsBypass: boolean
   keyOffMainPath: boolean
+  keyWellSpaced: boolean
   qualityScore: number
 }
 
@@ -1274,6 +1346,10 @@ const isBetterStageCandidate = (
 
   if (candidate.keyOffMainPath !== currentBest.keyOffMainPath) {
     return candidate.keyOffMainPath
+  }
+
+  if (candidate.keyWellSpaced !== currentBest.keyWellSpaced) {
+    return candidate.keyWellSpaced
   }
 
   return candidate.qualityScore > currentBest.qualityScore
@@ -1359,6 +1435,7 @@ const buildSingleStage = (
 
     let keyAndGateShortestDist = baseShortestDist
     let keyOffMainPath = false
+    let keyWellSpaced = false
 
     if (baseStage.keyCell !== null && baseStage.gateEdge !== null) {
       const keyIdx = getCellIndex(
@@ -1366,11 +1443,23 @@ const buildSingleStage = (
         baseStage.keyCell.x,
         baseStage.keyCell.y,
       )
-      const startToKey = computeBfsDistancesFrom(
+      const fromKeyLocked = computeBfsDistancesFrom(
         baseStage,
         baseStage.keyCell,
         false,
-      )[startIdx]
+      )
+      const startToKey = fromKeyLocked[startIdx]
+      const gateOther = getGateOtherCell(baseStage.gateEdge)
+      const gateAIdx = getCellIndex(
+        width,
+        baseStage.gateEdge.x,
+        baseStage.gateEdge.y,
+      )
+      const gateBIdx = getCellIndex(width, gateOther.x, gateOther.y)
+      const nearestGateDist = Math.min(
+        fromKeyLocked[gateAIdx],
+        fromKeyLocked[gateBIdx],
+      )
       const keyToExitLocked = lockedDists[keyIdx]
       const keyToExit = unlockedDists[keyIdx]
 
@@ -1381,6 +1470,10 @@ const buildSingleStage = (
       if (startToKey >= 0 && keyToExitLocked >= 0) {
         keyOffMainPath = startToKey + keyToExitLocked > baseShortestDist
       }
+
+      keyWellSpaced =
+        startToKey >= Math.max(3, Math.floor(baseShortestDist * 0.22)) &&
+        nearestGateDist >= 3
     }
 
     let maxDist = baseShortestDist
@@ -1427,6 +1520,7 @@ const buildSingleStage = (
       meetsBasicQuality,
       keyBeatsBypass,
       keyOffMainPath,
+      keyWellSpaced,
       qualityScore,
     }
 
@@ -1438,7 +1532,10 @@ const buildSingleStage = (
     if (
       attempt + 1 >= minEvalAttempts &&
       bestRecord.meetsFullQuality &&
-      (!wantGate || (bestRecord.keyBeatsBypass && bestRecord.keyOffMainPath))
+      (!wantGate ||
+        (bestRecord.keyBeatsBypass &&
+          bestRecord.keyOffMainPath &&
+          bestRecord.keyWellSpaced))
     ) {
       return bestRecord.stage
     }
