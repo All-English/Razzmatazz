@@ -464,6 +464,8 @@ const shuffleInPlace = (items: GateEdge[], rng: () => number): void => {
   }
 }
 
+const GROWING_TREE_NEWEST_BIAS = 0.55
+
 const generatePerfectMazeCells = (
   width: number,
   height: number,
@@ -472,12 +474,19 @@ const generatePerfectMazeCells = (
   const total = width * height
   const cells = new Array<number>(total).fill(ALL_WALLS)
   const visited = new Array<boolean>(total).fill(false)
-  const stack: GridCell[] = [{ x: 0, y: Math.floor(height / 2) }]
+  const active: GridCell[] = [
+    { x: Math.floor(width / 2), y: Math.floor(height / 2) },
+  ]
 
-  visited[getCellIndex(width, stack[0].x, stack[0].y)] = true
+  visited[getCellIndex(width, active[0].x, active[0].y)] = true
 
-  while (stack.length > 0) {
-    const current = stack[stack.length - 1]
+  // Mixed Growing Tree (newest/random blend from center) breaks up long DFS dividing walls.
+  while (active.length > 0) {
+    const activeIdx =
+      rng() < GROWING_TREE_NEWEST_BIAS
+        ? active.length - 1
+        : Math.floor(rng() * active.length)
+    const current = active[activeIdx]
     const neighbors: Array<{ cell: GridCell; dir: Direction }> = []
 
     for (const dir of DIRECTIONS) {
@@ -493,7 +502,7 @@ const generatePerfectMazeCells = (
     }
 
     if (neighbors.length === 0) {
-      stack.pop()
+      active.splice(activeIdx, 1)
 
       continue
     }
@@ -502,7 +511,7 @@ const generatePerfectMazeCells = (
 
     carvePassage(cells, width, { from: current, dir: pick.dir })
     visited[getCellIndex(width, pick.cell.x, pick.cell.y)] = true
-    stack.push(pick.cell)
+    active.push(pick.cell)
   }
 
   return cells
