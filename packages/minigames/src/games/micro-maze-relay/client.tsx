@@ -2189,7 +2189,7 @@ const PlayerView = ({
               username: me.username,
               x: sim.x * cellSize,
               y: sim.y * cellSize,
-              size: Math.max(30, cellSize * 0.96),
+              size: Math.max(24, cellSize * 0.94),
               facing: sim.facing,
               moving: sim.moving,
               boosted: now < sim.boostUntilMs,

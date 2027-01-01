@@ -562,7 +562,10 @@ describe("micro-maze-relay deterministic maze generator", () => {
       let padBeforeWallTurn = 0
       let padNearStart = 0
       let padNearExit = 0
-      let padTotal = 0
+      let mainPadTotal = 0
+      let decoyPadCount = 0
+      let eligibleDecoyStages = 0
+      let ineligibleDecoyPads = 0
       let twoPadStages = 0
       let twoPadGatedStages = 0
       let keyRouteBothPads = 0
@@ -781,25 +784,58 @@ describe("micro-maze-relay deterministic maze generator", () => {
             }
           }
 
+          const isDecoyEligible =
+            (diff === "hard" && stage.index >= 2) ||
+            (diff === "normal" && stage.index === 4)
+
+          if (isDecoyEligible) {
+            eligibleDecoyStages += 1
+          }
+
           let padsOnKeyRoute = 0
 
           for (const pad of stage.speedPads) {
-            padTotal += 1
             const idx = path.findIndex((cell) => isSameCell(cell, pad))
+            const padIdxFlat = getCellIndex(stage.width, pad.x, pad.y)
 
-            if (idx >= 0) {
-              padPathIndices.push(idx)
+            if (idx === -1) {
+              decoyPadCount += 1
 
-              if (idx <= 1) {
-                padNearStart += 1
+              if (!isDecoyEligible) {
+                ineligibleDecoyPads += 1
               }
 
-              if (path.length - 1 - idx <= 2) {
-                padNearExit += 1
+              expect(keyPathSet.has(padIdxFlat)).toBe(false)
+              expect(isSameCell(pad, stage.start)).toBe(false)
+              expect(isSameCell(pad, stage.exit)).toBe(false)
+
+              if (stage.keyCell !== null) {
+                expect(isSameCell(pad, stage.keyCell)).toBe(false)
               }
+
+              if (stage.gateEdge !== null) {
+                const gateA = { x: stage.gateEdge.x, y: stage.gateEdge.y }
+                const gateB = getGateOtherCell(stage.gateEdge)
+
+                expect(isSameCell(pad, gateA)).toBe(false)
+                expect(isSameCell(pad, gateB)).toBe(false)
+              }
+
+              continue
             }
 
-            if (keyPathSet.has(getCellIndex(stage.width, pad.x, pad.y))) {
+            mainPadTotal += 1
+            padPathIndices.push(idx)
+
+            if (idx <= 1) {
+              padNearStart += 1
+            }
+
+            if (path.length - 1 - idx <= 2) {
+              padNearExit += 1
+            }
+
+            if (keyPathSet.has(padIdxFlat)) {
               padsOnKeyRoute += 1
             }
 
@@ -861,7 +897,7 @@ describe("micro-maze-relay deterministic maze generator", () => {
       expect(nonSavingKeys).toBe(0)
       expect(straightShots).toBe(0)
       expect(perimeterHighways / stageCountTotal).toBeLessThanOrEqual(0.02)
-      expect(cornerPads / padTotal).toBeLessThanOrEqual(0.15)
+      expect(cornerPads / mainPadTotal).toBeLessThanOrEqual(0.15)
       expect(keyOnMainPath / keyTotal).toBeLessThanOrEqual(0.15)
       expect(keyTooCloseToStart / keyTotal).toBeLessThanOrEqual(0.1)
       expect(keyTooCloseToGate / keyTotal).toBeLessThanOrEqual(0.1)
@@ -880,9 +916,19 @@ describe("micro-maze-relay deterministic maze generator", () => {
         expect(wideStagesWithDeepTrap / wideStages).toBeGreaterThanOrEqual(0.85)
       }
 
-      expect(padBeforeWallTurn / padTotal).toBeLessThanOrEqual(0.45)
-      expect(padNearStart / padTotal).toBeLessThanOrEqual(0.02)
-      expect(padNearExit / padTotal).toBeLessThanOrEqual(0.03)
+      expect(ineligibleDecoyPads).toBe(0)
+
+      if (diff === "easy") {
+        expect(decoyPadCount).toBe(0)
+      } else if (diff === "normal") {
+        expect(decoyPadCount / eligibleDecoyStages).toBeGreaterThanOrEqual(0.65)
+      } else {
+        expect(decoyPadCount / eligibleDecoyStages).toBeGreaterThanOrEqual(0.75)
+      }
+
+      expect(padBeforeWallTurn / mainPadTotal).toBeLessThanOrEqual(0.45)
+      expect(padNearStart / mainPadTotal).toBeLessThanOrEqual(0.02)
+      expect(padNearExit / mainPadTotal).toBeLessThanOrEqual(0.03)
       expect(closePadPairs / twoPadStages).toBeLessThanOrEqual(0.1)
       expect(keyRouteBothPads / twoPadGatedStages).toBeLessThanOrEqual(0.02)
 

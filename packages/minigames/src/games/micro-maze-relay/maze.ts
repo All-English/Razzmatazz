@@ -1564,7 +1564,7 @@ const pickBestKeyCell = (
             gateDist: nearestGateDist,
           })
 
-        // Time-balanced Key vs. Bypass scoring: target 4-5 cell savings to match a 1.5s speed pad.
+        // Time-balanced Key vs. Bypass scoring: target 4-5 cell savings to match a 1.25s speed pad.
         const offPathBonus = offMainPath ? 24 : 0
         let savingScore = -Math.min(28, Math.max(0, routeSaving - 6) * 10)
 
@@ -2550,14 +2550,236 @@ const isBetterStageCandidate = (
   return candidate.qualityScore > currentBest.qualityScore
 }
 
+const pickDecoySpeedPad = (
+  stage: Pick<
+    MazeStage,
+    "width" | "height" | "cells" | "start" | "exit" | "gateEdge" | "keyCell"
+  >,
+  paths: { openPath: readonly GridCell[]; keyPath: readonly GridCell[] | null },
+  existingPads: readonly GridCell[],
+): GridCell | null => {
+  const openPathSet = new Set(
+    paths.openPath.map((c) => getCellIndex(stage.width, c.x, c.y)),
+  )
+  const keyPathSet = new Set<number>()
+
+  if (paths.keyPath !== null) {
+    for (const c of paths.keyPath) {
+      keyPathSet.add(getCellIndex(stage.width, c.x, c.y))
+    }
+  }
+
+  const blockedSet = new Set<number>([
+    ...openPathSet,
+    ...keyPathSet,
+    getCellIndex(stage.width, stage.start.x, stage.start.y),
+    getCellIndex(stage.width, stage.exit.x, stage.exit.y),
+  ])
+
+  if (stage.keyCell !== null) {
+    blockedSet.add(getCellIndex(stage.width, stage.keyCell.x, stage.keyCell.y))
+  }
+
+  if (stage.gateEdge !== null) {
+    const gateOther = getGateOtherCell(stage.gateEdge)
+
+    blockedSet.add(
+      getCellIndex(stage.width, stage.gateEdge.x, stage.gateEdge.y),
+    )
+    blockedSet.add(getCellIndex(stage.width, gateOther.x, gateOther.y))
+  }
+
+  for (const pad of existingPads) {
+    blockedSet.add(getCellIndex(stage.width, pad.x, pad.y))
+  }
+
+  const seen = new Set<number>()
+  let best: { cell: GridCell; score: number } | null = null
+
+  for (let y = 0; y < stage.height; y += 1) {
+    for (let x = 0; x < stage.width; x += 1) {
+      const startIdx = getCellIndex(stage.width, x, y)
+
+      if (openPathSet.has(startIdx) || seen.has(startIdx)) {
+        continue
+      }
+
+      const comp: GridCell[] = [{ x, y }]
+      const entryIndices = new Set<number>()
+      let touchesKeyRoute = false
+      let head = 0
+
+      seen.add(startIdx)
+
+      while (head < comp.length) {
+        const cur = comp[head]
+        const curIdx = getCellIndex(stage.width, cur.x, cur.y)
+
+        head += 1
+
+        if (keyPathSet.has(curIdx)) {
+          touchesKeyRoute = true
+        }
+
+        for (const dir of DIRECTIONS) {
+          const next = { x: cur.x + DIR_DX[dir], y: cur.y + DIR_DY[dir] }
+
+          if (!isInBounds(stage, next)) {
+            continue
+          }
+
+          if (
+            !canMoveBetween(stage, {
+              from: cur,
+              to: next,
+              unlockedGate: false,
+            })
+          ) {
+            continue
+          }
+
+          const nIdx = getCellIndex(stage.width, next.x, next.y)
+
+          if (openPathSet.has(nIdx)) {
+            entryIndices.add(nIdx)
+          } else if (!seen.has(nIdx)) {
+            seen.add(nIdx)
+            comp.push(next)
+          }
+        }
+      }
+
+      if (entryIndices.size !== 1 || touchesKeyRoute || comp.length < 4) {
+        continue
+      }
+
+      const [entryIdx] = entryIndices
+      const entryCell: GridCell = {
+        x: entryIdx % stage.width,
+        y: Math.floor(entryIdx / stage.width),
+      }
+      const compSet = new Set(
+        comp.map((c) => getCellIndex(stage.width, c.x, c.y)),
+      )
+      const distMap = new Map<number, number>([[entryIdx, 0]])
+      const queue: GridCell[] = [entryCell]
+      let qHead = 0
+      let maxDepth = 0
+      let deepestTips: GridCell[] = []
+
+      while (qHead < queue.length) {
+        const cur = queue[qHead]
+        const curD = distMap.get(getCellIndex(stage.width, cur.x, cur.y)) ?? 0
+
+        qHead += 1
+
+        if (curD > maxDepth) {
+          maxDepth = curD
+          deepestTips = [cur]
+        } else if (curD === maxDepth && curD > 0) {
+          deepestTips.push(cur)
+        }
+
+        for (const dir of DIRECTIONS) {
+          const next = { x: cur.x + DIR_DX[dir], y: cur.y + DIR_DY[dir] }
+
+          if (!isInBounds(stage, next)) {
+            continue
+          }
+
+          const nIdx = getCellIndex(stage.width, next.x, next.y)
+
+          if (!compSet.has(nIdx) || distMap.has(nIdx)) {
+            continue
+          }
+
+          if (
+            !canMoveBetween(stage, {
+              from: cur,
+              to: next,
+              unlockedGate: false,
+            })
+          ) {
+            continue
+          }
+
+          distMap.set(nIdx, curD + 1)
+          queue.push(next)
+        }
+      }
+
+      if (maxDepth < 4) {
+        continue
+      }
+
+      const entryExitDist =
+        Math.abs(entryCell.x - stage.exit.x) +
+        Math.abs(entryCell.y - stage.exit.y)
+      const isDeceptive = deepestTips.some((tip) => {
+        const tipExitDist =
+          Math.abs(tip.x - stage.exit.x) + Math.abs(tip.y - stage.exit.y)
+
+        return tip.x > entryCell.x || tipExitDist < entryExitDist
+      })
+      const maxCandidateDepth = Math.min(3, maxDepth - 1)
+
+      for (const cell of comp) {
+        const idx = getCellIndex(stage.width, cell.x, cell.y)
+        const depth = distMap.get(idx) ?? 0
+
+        if (
+          depth < 2 ||
+          depth > maxCandidateDepth ||
+          blockedSet.has(idx)
+        ) {
+          continue
+        }
+
+        const mask = stage.cells[idx] ?? ALL_WALLS
+        const isStraight =
+          mask === (WALL_N | WALL_S) || mask === (WALL_E | WALL_W)
+        let minPadDist = 6
+
+        for (const pad of existingPads) {
+          const d = Math.abs(cell.x - pad.x) + Math.abs(cell.y - pad.y)
+
+          if (d < minPadDist) {
+            minPadDist = d
+          }
+        }
+
+        const score =
+          (isDeceptive ? 30 : 0) +
+          (isStraight ? 20 : 0) +
+          (depth === 2 ? 12 : 6) +
+          Math.min(minPadDist, 6) * 4 +
+          Math.min(maxDepth, 6) * 3
+
+        if (best === null || score > best.score) {
+          best = { cell, score }
+        }
+      }
+    }
+  }
+
+  return best === null ? null : { x: best.cell.x, y: best.cell.y }
+}
+
 const buildSingleStage = (
   stageIndex: number,
   size: [number, number],
-  options: { difficulty: MazeDifficulty; rng: () => number },
+  options: {
+    difficulty: MazeDifficulty
+    isFinalStage: boolean
+    rng: () => number
+  },
 ): MazeStage => {
   const [width, height] = size
-  const { difficulty, rng } = options
+  const { difficulty, isFinalStage, rng } = options
   const wantGate = stageIndex >= 2
+  const wantDecoyPad =
+    (difficulty === "hard" && stageIndex >= 2) ||
+    (difficulty === "normal" && isFinalStage && stageIndex >= 2)
   const targets = getStageQualityTargets(size, { difficulty, stageIndex })
   let desiredPads = 0
 
@@ -2793,6 +3015,19 @@ const buildSingleStage = (
       openPath: basePath,
       keyPath,
     })
+
+    if (wantDecoyPad) {
+      const decoyPad = pickDecoySpeedPad(
+        baseStage,
+        { openPath: basePath, keyPath },
+        speedPads,
+      )
+
+      if (decoyPad !== null) {
+        speedPads.push(decoyPad)
+      }
+    }
+
     const candidate: MazeStage = {
       index: stageIndex,
       name: STAGE_NAMES[stageIndex] ?? `Garden ${stageIndex + 1}`,
@@ -2997,7 +3232,13 @@ export const generateRelayStages = (
   const stages: MazeStage[] = []
 
   for (let i = 0; i < safeCount; i += 1) {
-    stages.push(buildSingleStage(i, dims[i], { difficulty, rng }))
+    stages.push(
+      buildSingleStage(i, dims[i], {
+        difficulty,
+        isFinalStage: i === safeCount - 1,
+        rng,
+      }),
+    )
   }
 
   return stages
