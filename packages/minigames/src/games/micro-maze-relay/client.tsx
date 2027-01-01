@@ -62,6 +62,7 @@ import {
   KEY_PICKUP_RADIUS,
   RELAY_ACTIONS,
   RELAY_EVENTS,
+  resolveReconnectedProgressSeq,
   SPEED_PAD_RADIUS,
   SPRITE_PATHS,
   type FacingDir,
@@ -1585,6 +1586,16 @@ const PlayerView = ({
         return
       }
 
+      const syncedSeq = resolveReconnectedProgressSeq(
+        sim.nextProgressSeq,
+        meFrame.lastAckSeq,
+      )
+
+      if (syncedSeq > sim.nextProgressSeq) {
+        sim.nextProgressSeq = syncedSeq
+        sim.minValidRejectedSeq = Math.max(sim.minValidRejectedSeq, syncedSeq)
+      }
+
       // Mirror server autopilot smoothly when previewing a bot until user touches controls
       const mirrorAutopilot =
         nextFrame.botAutopilot &&
@@ -1608,6 +1619,7 @@ const PlayerView = ({
         sim.usedPads = new Set(meFrame.usedPads)
         sim.wallBumps = meFrame.wallBumps
         sim.driftFrames = 0
+        sim.sentHistory = []
         const boostRemain = Math.max(0, meFrame.boostUntilMs - nextFrame.serverTimeMs)
 
         sim.boostUntilMs = boostRemain > 0 ? now + boostRemain : 0

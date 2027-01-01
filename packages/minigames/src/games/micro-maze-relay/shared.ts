@@ -286,3 +286,19 @@ export const formatOrdinalRank = (rank: number): string => {
 
   return `${safe}th`
 }
+
+export const resolveReconnectedProgressSeq = (
+  currentSeq: number,
+  serverLastAckSeq: number | undefined,
+): number => {
+  const safeCurrent =
+    Number.isFinite(currentSeq) && currentSeq > 0 ? Math.floor(currentSeq) : 0
+  const safeAck =
+    typeof serverLastAckSeq === "number" &&
+    Number.isFinite(serverLastAckSeq) &&
+    serverLastAckSeq > 0
+      ? Math.floor(serverLastAckSeq)
+      : 0
+
+  return Math.max(safeCurrent, safeAck)
+}

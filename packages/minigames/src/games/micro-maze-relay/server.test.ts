@@ -56,6 +56,7 @@ import {
   RELAY_ACTIONS,
   RELAY_EVENTS,
   type RelayFeedbackEvent,
+  resolveReconnectedProgressSeq,
   SERVER_HZ,
   SPEED_PAD_RADIUS,
   WRAP_DURATION_SEC,
@@ -2231,5 +2232,94 @@ describe("micro-maze-relay headless 3-bot simulation", () => {
       resyncSeq: 1,
       rejectedSeq: 11,
     })
+  })
+
+  it("resumes movement sequence from server lastAckSeq after mid-race reconnect", () => {
+    const p1 = makePlayer("rc-1", "rc-client-1", "Sam")
+    const harness = createHarness([p1], { stages: "3", duration: "55" })
+
+    microMazeRelayServerPlugin.onRoundStart(harness.ctx)
+    harness.flushNextTimeout(COUNTDOWN_DURATION_SEC * 1000)
+
+    const [stage0] = harness.ctx.sessionState.stages
+    const path = findShortestPath(stage0, {
+      from: stage0.start,
+      to: stage0.exit,
+      unlockedGate: false,
+    })
+
+    expect(path.length).toBeGreaterThanOrEqual(4)
+    harness.tick(0.5)
+
+    // Pre-disconnect progress reaches seq 25.
+    microMazeRelayServerPlugin.onPlayerAction?.(harness.ctx, p1, {
+      type: RELAY_ACTIONS.progress,
+      payload: {
+        stageIndex: 0,
+        x: path[1].x + 0.5,
+        y: path[1].y + 0.5,
+        facing: 1,
+        moving: true,
+        wallBumps: 0,
+        seq: 25,
+      },
+    })
+
+    const runner = harness.ctx.sessionState.runners[p1.clientId]
+
+    expect(runner?.lastAckSeq).toBe(25)
+
+    // Simulate disconnect + reconnect snapshot delivery.
+    microMazeRelayServerPlugin.onPlayerLeave?.(harness.ctx, p1)
+    harness.playerEvents.length = 0
+    microMazeRelayServerPlugin.onPlayerReconnect?.(harness.ctx, p1)
+
+    const reconnectFrameEvent = harness.playerEvents.find(
+      (ev) => ev.playerId === p1.id && ev.event === RELAY_EVENTS.frame,
+    )
+    const reconnectFrame = reconnectFrameEvent?.payload as FramePayload
+    const meFrame = reconnectFrame.players.find(
+      (entry) => entry.clientId === p1.clientId,
+    )
+
+    expect(meFrame?.lastAckSeq).toBe(25)
+
+    // Stale seq 1 (what a freshly reset client sent before the fix) is still ignored.
+    microMazeRelayServerPlugin.onPlayerAction?.(harness.ctx, p1, {
+      type: RELAY_ACTIONS.progress,
+      payload: {
+        stageIndex: 0,
+        x: path[2].x + 0.5,
+        y: path[2].y + 0.5,
+        facing: 1,
+        moving: true,
+        wallBumps: 0,
+        seq: 1,
+      },
+    })
+    expect(runner?.x).toBe(path[1].x + 0.5)
+    expect(runner?.y).toBe(path[1].y + 0.5)
+    expect(runner?.lastAckSeq).toBe(25)
+
+    // Resuming from lastAckSeq accepts the very next movement packet immediately.
+    const resumedSeq = resolveReconnectedProgressSeq(0, meFrame?.lastAckSeq)
+
+    expect(resumedSeq).toBe(25)
+    harness.tick(0.5)
+    microMazeRelayServerPlugin.onPlayerAction?.(harness.ctx, p1, {
+      type: RELAY_ACTIONS.progress,
+      payload: {
+        stageIndex: 0,
+        x: path[2].x + 0.5,
+        y: path[2].y + 0.5,
+        facing: 1,
+        moving: true,
+        wallBumps: 0,
+        seq: resumedSeq + 1,
+      },
+    })
+    expect(runner?.x).toBe(path[2].x + 0.5)
+    expect(runner?.y).toBe(path[2].y + 0.5)
+    expect(runner?.lastAckSeq).toBe(26)
   })
 })
