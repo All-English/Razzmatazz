@@ -74,5 +74,5 @@ export const microMazeRelayManifest: MinigameManifest = {
       image: "/images/micro-maze-relay/tutorial-3.webp",
     },
   ],
-  devOnly: true,
+  devOnly: false,
 }

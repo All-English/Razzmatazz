@@ -82,6 +82,21 @@ const MIN_NAVIGATOR_PROGRESS_PCT = 50
 
 const NAME_COLLATOR = new Intl.Collator()
 
+// "key" means the gate was opened; "undecided" means time ran out before the key was picked up.
+export type StageRoute =
+  | "no-gate"
+  | "key"
+  | "key-unused"
+  | "bypass"
+  | "undecided"
+
+export interface StageRouteRecord {
+  stage: number
+  route: StageRoute
+  timeMs: number
+  cleared: boolean
+}
+
 export interface RunnerState {
   clientId: string
   username: string
@@ -106,6 +121,7 @@ export interface RunnerState {
   usedBoostThisStage: boolean
   progressPct: number
   stageSplitsMs: number[]
+  stageRoutes: StageRouteRecord[]
   fastestSplitMs: number | null
   keysUsed: number
   wallBumps: number
@@ -317,6 +333,7 @@ const createRunnerState = (
     usedBoostThisStage: false,
     progressPct: 0,
     stageSplitsMs: [],
+    stageRoutes: [],
     fastestSplitMs: null,
     keysUsed: 0,
     wallBumps: 0,
@@ -722,6 +739,58 @@ const buildPlayerStats = (
   return stats
 }
 
+const getStageRoute = (
+  stage: MazeStage,
+  runner: RunnerState,
+  cleared: boolean,
+): StageRoute => {
+  if (stage.gateEdge === null) {
+    return "no-gate"
+  }
+
+  if (runner.gateUnlocked) {
+    return "key"
+  }
+
+  if (runner.hasKey) {
+    return "key-unused"
+  }
+
+  return cleared ? "bypass" : "undecided"
+}
+
+// Playtest data: players are numbered, never named, because this goes to the server log.
+export const buildRoundReport = (state: MicroMazeSession) => ({
+  seed: state.seed,
+  difficulty: state.difficulty,
+  stageCount: state.stageCount,
+  finishMode: state.finishMode,
+  durationSec: state.roundDuration,
+  players: Object.values(state.runners)
+    .filter((runner) => runner !== undefined)
+    .map((runner) => {
+      const stages = [...runner.stageRoutes]
+
+      if (runner.finishRank === null && runner.stageIndex < state.stages.length) {
+        stages.push({
+          stage: runner.stageIndex + 1,
+          route: getStageRoute(state.stages[runner.stageIndex], runner, false),
+          timeMs: Math.round(state.serverTimeMs - runner.stageStartMs),
+          cleared: false,
+        })
+      }
+
+      return {
+        player: runner.colorIndex + 1,
+        isBot: runner.isBot,
+        connected: runner.connected,
+        finishRank: runner.finishRank,
+        finishTimeMs: runner.finishTimeMs,
+        stages,
+      }
+    }),
+})
+
 const finishRound = (ctx: MinigameServerContext<MicroMazeSession>): void => {
   const { sessionState, players } = ctx
 
@@ -762,6 +831,10 @@ const beginWrapping = (ctx: MinigameServerContext<MicroMazeSession>): void => {
       runner.moving = false
     }
   }
+
+  console.info(
+    `[micro-maze-relay] round-report ${JSON.stringify(buildRoundReport(sessionState))}`,
+  )
 
   emitTimerIfNeeded(ctx, true)
   emitFrame(ctx)
@@ -1109,6 +1182,13 @@ const tryStageClear = (
   const splitMs = Math.max(minClearMs, Math.round(stageElapsedMs))
 
   runner.stageSplitsMs.push(splitMs)
+  // Record before hasKey / gateUnlocked reset for the next stage.
+  runner.stageRoutes.push({
+    stage: stageIndex + 1,
+    route: getStageRoute(stage, runner, true),
+    timeMs: splitMs,
+    cleared: true,
+  })
 
   if (runner.fastestSplitMs === null || splitMs < runner.fastestSplitMs) {
     runner.fastestSplitMs = splitMs

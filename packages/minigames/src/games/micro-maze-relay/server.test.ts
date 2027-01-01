@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type {
   MinigamePlayer,
   MinigameRoundResult,
@@ -31,6 +31,7 @@ import {
   isSameCell,
 } from "./maze"
 import {
+  buildRoundReport,
   buildFramePayload,
   buildRelayAwards,
   computeMinStageClearMs,
@@ -328,17 +329,17 @@ const walkCellPath = (
 }
 
 describe("micro-maze-relay manifest & registry", () => {
-  it("registers in server-registry as devOnly intermission eligible for Party Mix", () => {
+  it("registers in server-registry as a live intermission eligible for Party Mix", () => {
     expect(getServerMinigame("micro-maze-relay")?.manifest.id).toBe(
       "micro-maze-relay",
     )
     expect(
       listMinigameManifests(false).some((m) => m.id === "micro-maze-relay"),
-    ).toBe(false)
+    ).toBe(true)
     expect(
       listMinigameManifests(true).some((m) => m.id === "micro-maze-relay"),
     ).toBe(true)
-    expect(getPartyMixMinigameIds(false)).not.toContain("micro-maze-relay")
+    expect(getPartyMixMinigameIds(false, 4)).toContain("micro-maze-relay")
     expect(getPartyMixMinigameIds(true, 4)).toContain("micro-maze-relay")
   })
 
@@ -350,7 +351,7 @@ describe("micro-maze-relay manifest & registry", () => {
     expect(microMazeRelayManifest.supportsVersus).toBe(true)
     expect(microMazeRelayManifest.supportsPractice).toBe(false)
     expect(microMazeRelayManifest.partyMixEligible).toBe(true)
-    expect(microMazeRelayManifest.devOnly).toBe(true)
+    expect(microMazeRelayManifest.devOnly).toBe(false)
     expect(emojiPattern.test(microMazeRelayManifest.name)).toBe(false)
     expect(emojiPattern.test(microMazeRelayManifest.description)).toBe(false)
 
@@ -1760,6 +1761,115 @@ describe("micro-maze-relay server lifecycle, rules & awards", () => {
       expect(award.icon.startsWith("/images/micro-maze-relay/")).toBe(true)
       expect(emojiPattern.test(award.title)).toBe(false)
       expect(emojiPattern.test(award.subtitle ?? "")).toBe(false)
+    }
+  })
+
+  it("logs each player's route and time per stage without names", () => {
+    const keyPlayer = makePlayer("s1", "c1", "Aria")
+    const bypassPlayer = makePlayer("s2", "c2", "Noah")
+    const idlePlayer = makePlayer("s3", "c3", "Mina")
+    const harness = createHarness([keyPlayer, bypassPlayer, idlePlayer], {
+      stages: "3",
+      duration: "65",
+      finishMode: "full-clock",
+    })
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.42)
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined)
+
+    try {
+      microMazeRelayServerPlugin.onRoundStart(harness.ctx)
+      harness.flushNextTimeout(COUNTDOWN_DURATION_SEC * 1000)
+
+      const { sessionState } = harness.ctx
+
+      for (const stage of sessionState.stages) {
+        const bypass = findShortestPath(stage, {
+          from: stage.start,
+          to: stage.exit,
+          unlockedGate: false,
+        })
+        const { keyCell } = stage
+        const keyRoute =
+          keyCell === null
+            ? bypass
+            : [
+                ...findShortestPath(stage, {
+                  from: stage.start,
+                  to: keyCell,
+                  unlockedGate: false,
+                }),
+                ...findShortestPath(stage, {
+                  from: keyCell,
+                  to: stage.exit,
+                  unlockedGate: true,
+                }).slice(1),
+              ]
+
+        for (const [player, path] of [
+          [keyPlayer, keyRoute],
+          [bypassPlayer, bypass],
+        ] as const) {
+          walkCellPath(harness, player, { path, stageIndex: stage.index })
+          microMazeRelayServerPlugin.onPlayerAction?.(harness.ctx, player, {
+            type: RELAY_ACTIONS.stageClear,
+            payload: { stageIndex: stage.index },
+          })
+        }
+      }
+
+      expect(info).not.toHaveBeenCalled()
+      harness.firePlayTimer()
+      expect(info).toHaveBeenCalledTimes(1)
+
+      const line = String(info.mock.calls[0][0])
+      const report = JSON.parse(
+        line.replace("[micro-maze-relay] round-report ", ""),
+      ) as ReturnType<typeof buildRoundReport>
+
+      expect(line).not.toMatch(/Aria|Noah|Mina|"c[123]"/u)
+      expect(report).toMatchObject({
+        seed: sessionState.seed,
+        stageCount: 3,
+        finishMode: "full-clock",
+      })
+
+      const [keyRow, bypassRow, idleRow] = report.players
+
+      expect(keyRow.stages.map((s) => s.route)).toEqual([
+        "no-gate",
+        "no-gate",
+        "key",
+      ])
+      expect(bypassRow.stages.map((s) => s.route)).toEqual([
+        "no-gate",
+        "no-gate",
+        "bypass",
+      ])
+      expect(keyRow.stages.map((s) => s.timeMs)).toEqual(
+        sessionState.runners.c1?.stageSplitsMs,
+      )
+      expect(keyRow.finishTimeMs).not.toBeNull()
+      expect(idleRow.finishTimeMs).toBeNull()
+      expect(idleRow.stages).toHaveLength(1)
+      expect(idleRow.stages[0]).toMatchObject({ stage: 1, cleared: false })
+      expect(idleRow.stages[0].timeMs).toBeGreaterThan(0)
+
+      // A player stopped on the gate stage shows how far they got with the key.
+      const idleRunner = sessionState.runners.c3
+
+      if (idleRunner !== undefined) {
+        idleRunner.stageIndex = 2
+        expect(buildRoundReport(sessionState).players[2].stages[0].route).toBe(
+          "undecided",
+        )
+        idleRunner.hasKey = true
+        expect(buildRoundReport(sessionState).players[2].stages[0].route).toBe(
+          "key-unused",
+        )
+      }
+    } finally {
+      random.mockRestore()
+      info.mockRestore()
     }
   })
 
