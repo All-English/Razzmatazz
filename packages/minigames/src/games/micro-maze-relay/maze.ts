@@ -477,7 +477,331 @@ const shuffleInPlace = (items: GateEdge[], rng: () => number): void => {
   }
 }
 
-const GROWING_TREE_NEWEST_BIAS = 0.65
+const GROWING_TREE_NEWEST_BIAS_BY_DIFFICULTY: Record<MazeDifficulty, number> = {
+  easy: 0.65,
+  normal: 0.78,
+  hard: 0.82,
+}
+
+const ROUTE_SIM_BASE_SPEED = 4.2
+
+const ROUTE_SIM_BOOST_MULTIPLIER = 1.65
+
+const ROUTE_SIM_BOOST_DURATION_SEC = 1.25
+
+export interface RouteTimeEstimate {
+  stageTimeSec: number
+  effectiveTimeSec: number
+  padsHit: number
+}
+
+export const estimateRouteTimeSec = (
+  path: readonly GridCell[],
+  pads: readonly GridCell[],
+  options?: {
+    baseSpeed?: number
+    boostMultiplier?: number
+    boostDurationSec?: number
+    includeCarryover?: boolean
+  },
+): RouteTimeEstimate => {
+  const baseSpeed = options?.baseSpeed ?? ROUTE_SIM_BASE_SPEED
+  const boostMultiplier =
+    options?.boostMultiplier ?? ROUTE_SIM_BOOST_MULTIPLIER
+  const boostDurationSec =
+    options?.boostDurationSec ?? ROUTE_SIM_BOOST_DURATION_SEC
+  const includeCarryover = options?.includeCarryover ?? false
+  const boostSpeed = baseSpeed * boostMultiplier
+  const usedPadIndices = new Set<number>()
+  let boostLeft = 0
+  let timeSec = 0
+  let padsHit = 0
+
+  for (let i = 0; i < path.length - 1; i += 1) {
+    const cell = path[i]
+
+    for (let p = 0; p < pads.length; p += 1) {
+      if (!usedPadIndices.has(p) && isSameCell(cell, pads[p])) {
+        usedPadIndices.add(p)
+        padsHit += 1
+        boostLeft = boostDurationSec
+      }
+    }
+
+    if (boostLeft <= 0) {
+      timeSec += 1 / baseSpeed
+    } else {
+      const boostedDist = boostLeft * boostSpeed
+
+      if (boostedDist >= 1) {
+        const dt = 1 / boostSpeed
+
+        timeSec += dt
+        boostLeft = Math.max(0, boostLeft - dt)
+      } else {
+        timeSec += boostLeft + (1 - boostedDist) / baseSpeed
+        boostLeft = 0
+      }
+    }
+  }
+
+  const carrySaving = includeCarryover ? boostLeft * (boostMultiplier - 1) : 0
+
+  return {
+    stageTimeSec: timeSec,
+    effectiveTimeSec: timeSec - carrySaving,
+    padsHit,
+  }
+}
+
+export interface DeadEndBranchStats {
+  totalTraps: number
+  shallowTraps: number
+  deepTraps: number
+  deepTraps4to6: number
+  deceptiveDeepTraps: number
+  maxTrapDepth: number
+}
+
+export const analyzeDeadEndBranches = (
+  stage: Pick<MazeStage, "width" | "height" | "cells" | "gateEdge" | "exit">,
+  openPath: readonly GridCell[],
+  keyCell: GridCell | null = null,
+): DeadEndBranchStats => {
+  const pathSet = new Set(
+    openPath.map((c) => getCellIndex(stage.width, c.x, c.y)),
+  )
+  const keyIdx =
+    keyCell === null
+      ? -1
+      : getCellIndex(stage.width, keyCell.x, keyCell.y)
+  const seen = new Set<number>()
+  let totalTraps = 0
+  let shallowTraps = 0
+  let deepTraps = 0
+  let deepTraps4to6 = 0
+  let deceptiveDeepTraps = 0
+  let maxTrapDepth = 0
+
+  for (let y = 0; y < stage.height; y += 1) {
+    for (let x = 0; x < stage.width; x += 1) {
+      const startIdx = getCellIndex(stage.width, x, y)
+
+      if (pathSet.has(startIdx) || seen.has(startIdx)) {
+        continue
+      }
+
+      const comp: GridCell[] = [{ x, y }]
+      const entryIndices = new Set<number>()
+      let containsKey = false
+      let head = 0
+
+      seen.add(startIdx)
+
+      while (head < comp.length) {
+        const cur = comp[head]
+        const curIdx = getCellIndex(stage.width, cur.x, cur.y)
+
+        head += 1
+
+        if (curIdx === keyIdx) {
+          containsKey = true
+        }
+
+        for (const dir of DIRECTIONS) {
+          const next = { x: cur.x + DIR_DX[dir], y: cur.y + DIR_DY[dir] }
+
+          if (!isInBounds(stage, next)) {
+            continue
+          }
+
+          if (
+            !canMoveBetween(stage, {
+              from: cur,
+              to: next,
+              unlockedGate: false,
+            })
+          ) {
+            continue
+          }
+
+          const nIdx = getCellIndex(stage.width, next.x, next.y)
+
+          if (pathSet.has(nIdx)) {
+            entryIndices.add(nIdx)
+          } else if (!seen.has(nIdx)) {
+            seen.add(nIdx)
+            comp.push(next)
+          }
+        }
+      }
+
+      if (entryIndices.size !== 1 || containsKey) {
+        continue
+      }
+
+      totalTraps += 1
+
+      const [entryIdx] = entryIndices
+      const entryCell: GridCell = {
+        x: entryIdx % stage.width,
+        y: Math.floor(entryIdx / stage.width),
+      }
+      const compSet = new Set(
+        comp.map((c) => getCellIndex(stage.width, c.x, c.y)),
+      )
+      const distMap = new Map<number, number>([[entryIdx, 0]])
+      const queue: GridCell[] = [entryCell]
+      let qHead = 0
+      let compMaxDepth = 0
+      let deepestTips: GridCell[] = []
+
+      while (qHead < queue.length) {
+        const cur = queue[qHead]
+        const curD = distMap.get(getCellIndex(stage.width, cur.x, cur.y)) ?? 0
+
+        qHead += 1
+
+        if (curD > compMaxDepth) {
+          compMaxDepth = curD
+          deepestTips = [cur]
+        } else if (curD === compMaxDepth && curD > 0) {
+          deepestTips.push(cur)
+        }
+
+        for (const dir of DIRECTIONS) {
+          const next = { x: cur.x + DIR_DX[dir], y: cur.y + DIR_DY[dir] }
+
+          if (!isInBounds(stage, next)) {
+            continue
+          }
+
+          const nIdx = getCellIndex(stage.width, next.x, next.y)
+
+          if (!compSet.has(nIdx) || distMap.has(nIdx)) {
+            continue
+          }
+
+          if (
+            !canMoveBetween(stage, {
+              from: cur,
+              to: next,
+              unlockedGate: false,
+            })
+          ) {
+            continue
+          }
+
+          distMap.set(nIdx, curD + 1)
+          queue.push(next)
+        }
+      }
+
+      if (compMaxDepth > maxTrapDepth) {
+        maxTrapDepth = compMaxDepth
+      }
+
+      if (compMaxDepth <= 2) {
+        shallowTraps += 1
+      } else if (compMaxDepth >= 4) {
+        deepTraps += 1
+
+        if (compMaxDepth <= 6) {
+          deepTraps4to6 += 1
+        }
+
+        const entryExitDist =
+          Math.abs(entryCell.x - stage.exit.x) +
+          Math.abs(entryCell.y - stage.exit.y)
+        const headsTowardExit = deepestTips.some((tip) => {
+          const tipExitDist =
+            Math.abs(tip.x - stage.exit.x) + Math.abs(tip.y - stage.exit.y)
+
+          return tip.x > entryCell.x || tipExitDist < entryExitDist
+        })
+
+        if (headsTowardExit) {
+          deceptiveDeepTraps += 1
+        }
+      }
+    }
+  }
+
+  return {
+    totalTraps,
+    shallowTraps,
+    deepTraps,
+    deepTraps4to6,
+    deceptiveDeepTraps,
+    maxTrapDepth,
+  }
+}
+
+const getDeadEndStemLength = (
+  stage: Pick<MazeStage, "width" | "height" | "cells">,
+  startCell: GridCell,
+): number => {
+  if (countCellWalls(stage, startCell) < 3) {
+    return 0
+  }
+
+  let length = 1
+  let prev: GridCell = startCell
+  let current: GridCell | null = null
+
+  for (const dir of DIRECTIONS) {
+    if (!hasWall(stage, startCell, dir)) {
+      const next = {
+        x: startCell.x + DIR_DX[dir],
+        y: startCell.y + DIR_DY[dir],
+      }
+
+      if (isInBounds(stage, next)) {
+        current = next
+
+        break
+      }
+    }
+  }
+
+  while (current !== null && length < 8) {
+    if (countCellWalls(stage, current) < 2) {
+      break
+    }
+
+    length += 1
+
+    if (countCellWalls(stage, current) >= 3) {
+      break
+    }
+
+    let nextStep: GridCell | null = null
+
+    for (const dir of DIRECTIONS) {
+      if (hasWall(stage, current, dir)) {
+        continue
+      }
+
+      const candidate = {
+        x: current.x + DIR_DX[dir],
+        y: current.y + DIR_DY[dir],
+      }
+
+      if (!isInBounds(stage, candidate) || isSameCell(candidate, prev)) {
+        continue
+      }
+
+      nextStep = candidate
+
+      break
+    }
+
+    prev = current
+    current = nextStep
+  }
+
+  return length
+}
 
 const STRAIGHT_CARVE_BIAS = 0.4
 
@@ -486,13 +810,15 @@ interface ActiveCarveCell extends GridCell {
 }
 
 const generatePerfectMazeCells = (
-  width: number,
-  height: number,
+  size: { width: number; height: number },
   rng: () => number,
+  difficulty: MazeDifficulty = "normal",
 ): number[] => {
+  const { width, height } = size
   const total = width * height
   const cells = new Array<number>(total).fill(ALL_WALLS)
   const visited = new Array<boolean>(total).fill(false)
+  const newestBias = GROWING_TREE_NEWEST_BIAS_BY_DIFFICULTY[difficulty]
   const active: ActiveCarveCell[] = [
     { x: Math.floor(width / 2), y: Math.floor(height / 2), prevDir: null },
   ]
@@ -502,7 +828,7 @@ const generatePerfectMazeCells = (
   // Mixed Growing Tree with straight-line momentum avoids both Great Walls and choppy zigzags.
   while (active.length > 0) {
     const activeIdx =
-      rng() < GROWING_TREE_NEWEST_BIAS
+      rng() < newestBias
         ? active.length - 1
         : Math.floor(rng() * active.length)
     const current = active[activeIdx]
@@ -1238,16 +1564,18 @@ const pickBestKeyCell = (
             gateDist: nearestGateDist,
           })
 
-        // Competitive Key vs. No-Key scoring: reward distant side corridors & tight 1-4 step savings.
+        // Time-balanced Key vs. Bypass scoring: target 4-5 cell savings to match a 1.5s speed pad.
         const offPathBonus = offMainPath ? 24 : 0
-        let savingScore = -Math.min(28, Math.max(0, routeSaving - 5) * 10)
+        let savingScore = -Math.min(28, Math.max(0, routeSaving - 6) * 10)
 
-        if (routeSaving === 2 || routeSaving === 3) {
+        if (routeSaving === 4 || routeSaving === 5) {
           savingScore = 44
-        } else if (routeSaving === 1 || routeSaving === 4) {
+        } else if (routeSaving === 3 || routeSaving === 6) {
           savingScore = 30
-        } else if (routeSaving === 5) {
-          savingScore = 12
+        } else if (routeSaving === 2) {
+          savingScore = 14
+        } else if (routeSaving === 1) {
+          savingScore = -4
         }
 
         let detourScore = -18
@@ -1533,14 +1861,16 @@ const chooseShortcutGateAndKey = (
         pickedKey.nearestGateDist >= reqGateDist &&
         pickedKey.manhattanGate >= reqManhattanGate &&
         pickedKey.detourCost >= 3
-      let keySavingScore = -Math.min(24, Math.max(0, keySaving - 5) * 8)
+      let keySavingScore = -Math.min(24, Math.max(0, keySaving - 6) * 8)
 
-      if (keySaving >= 2 && keySaving <= 3) {
+      if (keySaving === 4 || keySaving === 5) {
         keySavingScore = 42
-      } else if (keySaving === 1 || keySaving === 4) {
+      } else if (keySaving === 3 || keySaving === 6) {
         keySavingScore = 28
-      } else if (keySaving === 5) {
-        keySavingScore = 10
+      } else if (keySaving === 2) {
+        keySavingScore = 12
+      } else if (keySaving === 1) {
+        keySavingScore = -4
       }
 
       let detourBonus = -14
@@ -1669,27 +1999,42 @@ const addBraidedLoops = (
   const allClosed = listClosedInteriorWalls(stage).filter(
     (wall) => !isGateWall(wall) && !barrierKeys.has(wallKey(wall)),
   )
-  const deadEndWalls: GateEdge[] = []
+  const shallowDeadEndWalls: GateEdge[] = []
   const regularWalls: GateEdge[] = []
+  const deepDeadEndWalls: GateEdge[] = []
 
   for (const wall of allClosed) {
-    const other = getGateOtherCell(wall)
-    const touchesDeadEnd =
-      countCellWalls(stage, { x: wall.x, y: wall.y }) >= 3 ||
-      countCellWalls(stage, other) >= 3
+    const cellA = { x: wall.x, y: wall.y }
+    const cellB = getGateOtherCell(wall)
+    const stemA = getDeadEndStemLength(stage, cellA)
+    const stemB = getDeadEndStemLength(stage, cellB)
+    const maxStem = Math.max(stemA, stemB)
+    const touchesDeadEnd = stemA > 0 || stemB > 0
 
     if (difficulty !== "easy" && touchesDeadEnd) {
-      deadEndWalls.push(wall)
+      if (maxStem >= 4) {
+        deepDeadEndWalls.push(wall)
+      } else if (maxStem <= 2) {
+        shallowDeadEndWalls.push(wall)
+      } else {
+        regularWalls.push(wall)
+      }
     } else {
       regularWalls.push(wall)
     }
   }
 
   shuffleInPlace(barrierWalls, rng)
-  shuffleInPlace(deadEndWalls, rng)
+  shuffleInPlace(shallowDeadEndWalls, rng)
   shuffleInPlace(regularWalls, rng)
+  shuffleInPlace(deepDeadEndWalls, rng)
 
-  const orderedWalls = [...barrierWalls, ...deadEndWalls, ...regularWalls]
+  const orderedWalls = [
+    ...barrierWalls,
+    ...shallowDeadEndWalls,
+    ...regularWalls,
+    ...deepDeadEndWalls,
+  ]
   const targetOpenings = Math.max(
     barrierWalls.length > 0 ? 1 : 0,
     Math.floor((allClosed.length + barrierWalls.length) * targetRatio),
@@ -1853,6 +2198,7 @@ const placeSpeedPads = (
       unlockedGate: false,
     })
   const keyPathSet = new Set<number>()
+  let netCellSaving = 0
 
   if (stage.keyCell !== null && stage.gateEdge !== null) {
     const keyPath =
@@ -1871,6 +2217,8 @@ const placeSpeedPads = (
 
         return [...toKey, ...keyToExit.slice(1)]
       })()
+
+    netCellSaving = basePath.length - keyPath.length
 
     for (const cell of keyPath) {
       keyPathSet.add(getCellIndex(stage.width, cell.x, cell.y))
@@ -1979,14 +2327,16 @@ const placeSpeedPads = (
     }
   }
 
-  // Pass 0: favor bypass-only pads with full straightaways (runway >= 2) first.
-  // Only fall back to a single runway=1 bypass pad if no runway >= 2 bypass pad exists.
+  // Pass 0: time-aware pad placement.
+  // Always reserve 1 bypass-only pad first (runway >= 2, falling back to 1 runway=1 bypass pad if none).
+  // On 2-pad stages, put pad 2 on bypass-only when key saves >= 6 cells, or on a shared cell when key saves <= 5 cells.
   if (hasKeyRoute) {
     const offKeyRunway2Pool = safeTiers[0].filter((item) => !item.onKeyPath)
+    const sharedRunway2Pool = safeTiers[0].filter((item) => item.onKeyPath)
 
     if (offKeyRunway2Pool.length > 0) {
       for (const minPathGap of [idealGap, 5]) {
-        pickSpacedPadCandidates(offKeyRunway2Pool, desiredCount, {
+        pickSpacedPadCandidates(offKeyRunway2Pool, 1, {
           chosen,
           minPathGap,
           preferOffKeyPath: true,
@@ -2006,6 +2356,49 @@ const placeSpeedPads = (
             preferOffKeyPath: true,
             maxOnKeyPads: 0,
           })
+        }
+      }
+    }
+
+    if (desiredCount >= 2 && chosen.length < desiredCount) {
+      if (netCellSaving >= 6) {
+        if (offKeyRunway2Pool.length > 0) {
+          for (const minPathGap of [idealGap, 5]) {
+            pickSpacedPadCandidates(offKeyRunway2Pool, desiredCount, {
+              chosen,
+              minPathGap,
+              preferOffKeyPath: true,
+              maxOnKeyPads: 0,
+            })
+          }
+        }
+      } else {
+        if (sharedRunway2Pool.length > 0) {
+          for (const minPathGap of [idealGap, 5]) {
+            pickSpacedPadCandidates(sharedRunway2Pool, desiredCount, {
+              chosen,
+              minPathGap,
+              preferOffKeyPath: false,
+              maxOnKeyPads: 1,
+            })
+          }
+        }
+
+        if (chosen.length < desiredCount) {
+          const sharedRunway1Pool = safeTiers[1].filter(
+            (item) => item.onKeyPath,
+          )
+
+          if (sharedRunway1Pool.length > 0) {
+            for (const minPathGap of [idealGap, 5]) {
+              pickSpacedPadCandidates(sharedRunway1Pool, desiredCount, {
+                chosen,
+                minPathGap,
+                preferOffKeyPath: false,
+                maxOnKeyPads: 1,
+              })
+            }
+          }
         }
       }
     }
@@ -2191,7 +2584,7 @@ const buildSingleStage = (
   let bestRecord: StageCandidateRecord | null = null
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    const cells = generatePerfectMazeCells(width, height, rng)
+    const cells = generatePerfectMazeCells({ width, height }, rng, difficulty)
     const startY = Math.floor(rng() * height)
     const exitPool: number[] = []
 
@@ -2235,10 +2628,13 @@ const buildSingleStage = (
       }
     }
 
+    const preBraidBaseDist = computeBfsDistances(baseStage, false)[
+      getCellIndex(width, start.x, start.y)
+    ]
     const minProtectedKeySaving =
       selection === null || selection.keySaving < 1
         ? 0
-        : Math.min(selection.keySaving, 2)
+        : Math.min(selection.keySaving, preBraidBaseDist >= 18 ? 4 : 3)
 
     addBraidedLoops(baseStage, {
       targetRatio: BRAID_RATIO_BY_DIFFICULTY[difficulty],
@@ -2364,6 +2760,11 @@ const buildSingleStage = (
     }
 
     const offPath = computeOffPathMetrics(baseStage, basePath, keyPath)
+    const deadEndStats = analyzeDeadEndBranches(
+      baseStage,
+      basePath,
+      baseStage.keyCell,
+    )
     const meetsBasicQuality =
       baseShortestDist >= width + 2 && routing.turns >= 2
     const noPerimeterHighway =
@@ -2377,7 +2778,8 @@ const buildSingleStage = (
       maxInteriorWall <= maxAllowedWall &&
       turnsPerStep <= maxTurnsPerStep &&
       offPath.maxOffPathPct <= 0.36 &&
-      (width * height < 63 || offPath.unusedCellsPct <= 0.38)
+      (width * height < 63 || offPath.unusedCellsPct <= 0.38) &&
+      (difficulty === "easy" || width < 9 || deadEndStats.deepTraps >= 1)
 
     let maxDist = baseShortestDist
 
@@ -2415,13 +2817,29 @@ const buildSingleStage = (
     let postKeyChoiceScore = 0
 
     if (baseStage.keyCell !== null && baseStage.gateEdge !== null) {
-      const postKeySaving = baseShortestDist - keyAndGateShortestDist
-      let savingBonus = -Math.min(24, Math.max(0, postKeySaving - 4) * 10)
+      let savingBonus = 0
 
-      if (postKeySaving >= 1 && postKeySaving <= 3) {
-        savingBonus = 32
-      } else if (postKeySaving === 4) {
-        savingBonus = 18
+      if (keyPath !== null) {
+        const openTime = estimateRouteTimeSec(basePath, speedPads, {
+          includeCarryover: true,
+        })
+        const keyTime = estimateRouteTimeSec(keyPath, speedPads, {
+          includeCarryover: true,
+        })
+        const timeAdvSec =
+          openTime.effectiveTimeSec - keyTime.effectiveTimeSec
+
+        if (timeAdvSec >= 0.05 && timeAdvSec <= 0.5) {
+          savingBonus = 46
+        } else if (timeAdvSec >= -0.38 && timeAdvSec < 0.05) {
+          savingBonus = 24
+        } else if (timeAdvSec > 0.5 && timeAdvSec <= 0.85) {
+          savingBonus = 18
+        } else if (timeAdvSec < -0.38) {
+          savingBonus = -Math.min(54, Math.round((-0.38 - timeAdvSec) * 75))
+        } else {
+          savingBonus = -Math.min(38, Math.round((timeAdvSec - 0.85) * 45))
+        }
       }
 
       let detourBonus = -12
@@ -2450,6 +2868,26 @@ const buildSingleStage = (
         Math.round((1 - keyOverlapRatio) * 24)
     }
 
+    let deadEndQualityScore = 0
+
+    if (difficulty !== "easy" && width >= 9) {
+      if (deadEndStats.deepTraps4to6 === 2) {
+        deadEndQualityScore = 34
+      } else if (deadEndStats.deepTraps4to6 === 1) {
+        deadEndQualityScore = 24
+      } else if (deadEndStats.deepTraps >= 1) {
+        deadEndQualityScore = 16
+      } else {
+        deadEndQualityScore = -18
+      }
+
+      if (deadEndStats.deceptiveDeepTraps >= 1) {
+        deadEndQualityScore += 16
+      }
+
+      deadEndQualityScore -= Math.max(0, deadEndStats.shallowTraps - 3) * 4
+    }
+
     const straightBonus =
       straightRun >= 3 && straightRun <= 5
         ? 10
@@ -2465,6 +2903,7 @@ const buildSingleStage = (
       Math.max(0, offPath.maxOffPathPct - 0.25) * 120 -
       Math.max(0, offPath.unusedCellsPct - 0.24) * 95 +
       postKeyChoiceScore +
+      deadEndQualityScore +
       baseShortestDist * 1.4
     const record: StageCandidateRecord = {
       stage: candidate,
@@ -2507,7 +2946,7 @@ const buildSingleStageFallback = (
   rng: () => number,
 ): MazeStage => {
   const [width, height] = size
-  const cells = generatePerfectMazeCells(width, height, rng)
+  const cells = generatePerfectMazeCells({ width, height }, rng)
   const start: GridCell = { x: 0, y: Math.min(1, height - 1) }
   const exit: GridCell = { x: width - 1, y: Math.max(0, height - 2) }
   const baseStage = {

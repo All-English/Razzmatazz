@@ -34,7 +34,7 @@ export const BASE_MOVE_SPEED = 4.2
 
 export const BOOST_MULTIPLIER = 1.65
 
-export const BOOST_DURATION_SEC = 2.2
+export const BOOST_DURATION_SEC = 1.25
 
 export const BOOST_DURATION_MS = Math.round(BOOST_DURATION_SEC * 1000)
 

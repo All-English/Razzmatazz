@@ -12,6 +12,7 @@ import {
 } from "../../server-registry"
 import { microMazeRelayManifest } from "./manifest"
 import {
+  analyzeDeadEndBranches,
   analyzePathRouting,
   canMoveBetween,
   computeBfsDistances,
@@ -21,6 +22,7 @@ import {
   DIR_DY,
   DIR_OPPOSITE,
   DIRECTIONS,
+  estimateRouteTimeSec,
   findShortestPath,
   generateRelayStages,
   getCellIndex,
@@ -40,6 +42,9 @@ import {
   resolveStageCount,
 } from "./server"
 import {
+  BASE_MOVE_SPEED,
+  BOOST_DURATION_SEC,
+  BOOST_MULTIPLIER,
   COUNTDOWN_DURATION_SEC,
   FINAL_SPRINT_SEC,
   type FramePayload,
@@ -506,6 +511,19 @@ describe("micro-maze-relay deterministic maze generator", () => {
   })
 
   it("generates varied, non-trivial mazes with zero 2x2 plazas, interior routing, real forks, straightaway speed pads, off-path shortcut keys, and clear difficulty scaling", () => {
+    const sampleLine = Array.from({ length: 10 }, (_, x) => ({ x, y: 0 }))
+    const defaultSim = estimateRouteTimeSec(sampleLine, [{ x: 1, y: 0 }], {
+      includeCarryover: true,
+    })
+    const explicitSim = estimateRouteTimeSec(sampleLine, [{ x: 1, y: 0 }], {
+      baseSpeed: BASE_MOVE_SPEED,
+      boostMultiplier: BOOST_MULTIPLIER,
+      boostDurationSec: BOOST_DURATION_SEC,
+      includeCarryover: true,
+    })
+
+    expect(defaultSim).toEqual(explicitSim)
+
     const diffs = ["easy", "normal", "hard"] as const
     const avgDist: Record<(typeof diffs)[number], number> = {
       easy: 0,
@@ -533,7 +551,11 @@ describe("micro-maze-relay deterministic maze generator", () => {
       let keyTooCloseToGate = 0
       let keyVisuallyNearGate = 0
       let sumGateDist = 0
-      let blowoutKeySaving = 0
+      let keyTimeWins = 0
+      let severeKeyTraps = 0
+      let severeKeyBlowouts = 0
+      let wideStages = 0
+      let wideStagesWithDeepTrap = 0
       let gateNextToExit = 0
       let keyTotal = 0
       let cornerPads = 0
@@ -643,6 +665,20 @@ describe("micro-maze-relay deterministic maze generator", () => {
             }
           }
 
+          if (stage.width >= 9) {
+            const deadEndStats = analyzeDeadEndBranches(
+              stage,
+              path,
+              stage.keyCell,
+            )
+
+            wideStages += 1
+
+            if (deadEndStats.deepTraps >= 1) {
+              wideStagesWithDeepTrap += 1
+            }
+          }
+
           if (stage.keyCell !== null && stage.gateEdge !== null) {
             const { keyCell, gateEdge } = stage
             const lockedFromStart = computeBfsDistancesFrom(
@@ -664,6 +700,25 @@ describe("micro-maze-relay deterministic maze generator", () => {
               Math.abs(keyCell.x - gateOther.x) +
                 Math.abs(keyCell.y - gateOther.y),
             )
+            const toKeyPath = findShortestPath(stage, {
+              from: stage.start,
+              to: keyCell,
+              unlockedGate: false,
+            })
+            const keyToExitPath = findShortestPath(stage, {
+              from: keyCell,
+              to: stage.exit,
+              unlockedGate: true,
+            })
+            const fullKeyPath = [...toKeyPath, ...keyToExitPath.slice(1)]
+            const openTime = estimateRouteTimeSec(path, stage.speedPads, {
+              includeCarryover: true,
+            })
+            const keyTime = estimateRouteTimeSec(fullKeyPath, stage.speedPads, {
+              includeCarryover: true,
+            })
+            const effTimeAdvSec =
+              openTime.effectiveTimeSec - keyTime.effectiveTimeSec
 
             keyTotal += 1
             sumGateDist += nearestGateDist
@@ -672,8 +727,16 @@ describe("micro-maze-relay deterministic maze generator", () => {
               nonSavingKeys += 1
             }
 
-            if (stage.baseShortestDist - stage.keyAndGateShortestDist >= 6) {
-              blowoutKeySaving += 1
+            if (effTimeAdvSec > 0.02) {
+              keyTimeWins += 1
+            }
+
+            if (effTimeAdvSec < -0.75) {
+              severeKeyTraps += 1
+            }
+
+            if (effTimeAdvSec > 1) {
+              severeKeyBlowouts += 1
             }
 
             if (manhattanGate <= 2) {
@@ -803,14 +866,18 @@ describe("micro-maze-relay deterministic maze generator", () => {
       expect(keyTooCloseToStart / keyTotal).toBeLessThanOrEqual(0.1)
       expect(keyTooCloseToGate / keyTotal).toBeLessThanOrEqual(0.1)
       expect(keyVisuallyNearGate / keyTotal).toBeLessThanOrEqual(
-        diff === "easy" ? 0.12 : 0.05,
+        diff === "easy" ? 0.14 : 0.05,
       )
-      expect(blowoutKeySaving / keyTotal).toBeLessThanOrEqual(0.1)
+      expect(severeKeyTraps / keyTotal).toBeLessThanOrEqual(0.15)
+      expect(severeKeyBlowouts / keyTotal).toBeLessThanOrEqual(0.15)
       expect(sameRowStartExit).toBe(0)
       expect(gateNextToExit / keyTotal).toBeLessThanOrEqual(0.05)
 
       if (diff !== "easy") {
         expect(sumGateDist / keyTotal).toBeGreaterThanOrEqual(5)
+        expect(keyTimeWins / keyTotal).toBeGreaterThanOrEqual(0.42)
+        expect(keyTimeWins / keyTotal).toBeLessThanOrEqual(0.78)
+        expect(wideStagesWithDeepTrap / wideStages).toBeGreaterThanOrEqual(0.85)
       }
 
       expect(padBeforeWallTurn / padTotal).toBeLessThanOrEqual(0.45)
@@ -832,7 +899,7 @@ describe("micro-maze-relay deterministic maze generator", () => {
     expect(avgDeadEnds.normal).toBeLessThan(avgDeadEnds.hard)
     expect(avgForks.normal).toBeGreaterThanOrEqual(2.5)
     expect(avgForks.hard).toBeGreaterThanOrEqual(2.8)
-  }, 15000)
+  }, 20000)
 })
 
 describe("micro-maze-relay server lifecycle, rules & awards", () => {

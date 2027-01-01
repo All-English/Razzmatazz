@@ -82,7 +82,7 @@ const MAX_SENT_HISTORY = 40
 const IDLE_RECONCILE_SETTLE_MS = 600
 const ACK_DRIFT_THRESHOLD_CELLS = 1.5
 const ACK_DRIFT_CONFIRM_FRAMES = 3
-const MIN_READABLE_AVATAR_PX = 30
+const MIN_READABLE_AVATAR_PX = 24
 const FOLLOW_TARGET_AVATAR_PX = 42
 const MAX_TRAIL_POINTS = 7
 const TRANSITION_FLASH_SEC = 0.38
@@ -2081,7 +2081,10 @@ const PlayerView = ({
           }
 
           if (stage !== undefined) {
-            const padX = Math.max(24, cssW * 0.06)
+            const padX =
+              cssW < 500
+                ? Math.max(12, cssW * 0.03)
+                : Math.max(24, cssW * 0.06)
             const padTop = 64
             const padBot = 36
             const fitCellSize = Math.min(
