@@ -56,6 +56,7 @@ import {
   RELAY_EVENTS,
   type RelayFeedbackEvent,
   SERVER_HZ,
+  SPEED_PAD_RADIUS,
   WRAP_DURATION_SEC,
 } from "./shared"
 
@@ -820,6 +821,48 @@ describe("micro-maze-relay deterministic maze generator", () => {
                 expect(isSameCell(pad, gateA)).toBe(false)
                 expect(isSameCell(pad, gateB)).toBe(false)
               }
+
+              // Confirm decoy sits >= 3 cells deep off both routes and never saves time even with early trigger radius.
+              const distFromDecoy = computeBfsDistancesFrom(stage, pad, false)
+              let minEntrySteps = Infinity
+
+              for (const cell of path) {
+                const d =
+                  distFromDecoy[getCellIndex(stage.width, cell.x, cell.y)]
+
+                if (d >= 0 && d < minEntrySteps) {
+                  minEntrySteps = d
+                }
+              }
+
+              for (const flatIdx of keyPathSet) {
+                const d = distFromDecoy[flatIdx]
+
+                if (d >= 0 && d < minEntrySteps) {
+                  minEntrySteps = d
+                }
+              }
+
+              expect(minEntrySteps).toBeGreaterThanOrEqual(3)
+
+              const effectiveLeg = Math.max(0, minEntrySteps - SPEED_PAD_RADIUS)
+              const boostSpeed = BASE_MOVE_SPEED * BOOST_MULTIPLIER
+              const inSec = effectiveLeg / BASE_MOVE_SPEED
+              const outBoostDist = Math.min(
+                effectiveLeg,
+                boostSpeed * BOOST_DURATION_SEC,
+              )
+              const outBoostSec = outBoostDist / boostSpeed
+              const outWalkSec = (effectiveLeg - outBoostDist) / BASE_MOVE_SPEED
+              const detourSec = inSec + outBoostSec + outWalkSec
+              const leftoverBoostSec = Math.max(
+                0,
+                BOOST_DURATION_SEC - outBoostSec,
+              )
+              const maxCarrySavingSec =
+                leftoverBoostSec * (BOOST_MULTIPLIER - 1)
+
+              expect(detourSec).toBeGreaterThan(maxCarrySavingSec)
 
               continue
             }

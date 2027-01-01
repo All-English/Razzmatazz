@@ -2728,7 +2728,7 @@ const pickDecoySpeedPad = (
         const depth = distMap.get(idx) ?? 0
 
         if (
-          depth < 2 ||
+          depth < 3 ||
           depth > maxCandidateDepth ||
           blockedSet.has(idx)
         ) {
@@ -2751,7 +2751,6 @@ const pickDecoySpeedPad = (
         const score =
           (isDeceptive ? 30 : 0) +
           (isStraight ? 20 : 0) +
-          (depth === 2 ? 12 : 6) +
           Math.min(minPadDist, 6) * 4 +
           Math.min(maxDepth, 6) * 3
 
