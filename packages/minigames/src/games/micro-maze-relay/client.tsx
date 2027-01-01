@@ -1706,14 +1706,16 @@ const PlayerView = ({
         }
       }
 
-      if (meFrame.hasKey && !sim.hasKey) {
-        sim.hasKey = true
-        setHudHasKey(true)
-      }
+      if (meFrame.stageIndex === sim.stageIndex) {
+        if (meFrame.hasKey && !sim.hasKey) {
+          sim.hasKey = true
+          setHudHasKey(true)
+        }
 
-      if (meFrame.gateUnlocked && !sim.gateUnlocked) {
-        sim.gateUnlocked = true
-        setHudGateUnlocked(true)
+        if (meFrame.gateUnlocked && !sim.gateUnlocked) {
+          sim.gateUnlocked = true
+          setHudGateUnlocked(true)
+        }
       }
     },
   })
