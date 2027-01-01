@@ -277,27 +277,34 @@ export const canMoveBetween = (
   return unlockedGate && isGateEdgeBetween(stage.gateEdge, from, to)
 }
 
-export const computeBfsDistancesFrom = (
+const computeBfsDistancesFromCells = (
   stage: Pick<MazeStage, "width" | "height" | "cells" | "gateEdge">,
-  target: GridCell,
+  sources: readonly GridCell[],
   unlockedGate = false,
 ): number[] => {
   const total = stage.width * stage.height
   const dist = new Array<number>(total).fill(-1)
-
-  if (!isInBounds(stage, target)) {
-    return dist
-  }
-
   const queueX = new Array<number>(total)
   const queueY = new Array<number>(total)
   let head = 0
   let tail = 0
 
-  dist[getCellIndex(stage.width, target.x, target.y)] = 0
-  queueX[tail] = target.x
-  queueY[tail] = target.y
-  tail += 1
+  for (const source of sources) {
+    if (!isInBounds(stage, source)) {
+      continue
+    }
+
+    const idx = getCellIndex(stage.width, source.x, source.y)
+
+    if (dist[idx] !== -1) {
+      continue
+    }
+
+    dist[idx] = 0
+    queueX[tail] = source.x
+    queueY[tail] = source.y
+    tail += 1
+  }
 
   while (head < tail) {
     const cx = queueX[head]
@@ -336,6 +343,12 @@ export const computeBfsDistancesFrom = (
 
   return dist
 }
+
+export const computeBfsDistancesFrom = (
+  stage: Pick<MazeStage, "width" | "height" | "cells" | "gateEdge">,
+  target: GridCell,
+  unlockedGate = false,
+): number[] => computeBfsDistancesFromCells(stage, [target], unlockedGate)
 
 export const computeBfsDistances = (
   stage: Pick<MazeStage, "width" | "height" | "cells" | "gateEdge" | "exit">,
@@ -560,6 +573,8 @@ interface ShortcutSelection {
   keyTotalDist: number
   offMainPath: boolean
   nearestGateDist: number
+  manhattanGate: number
+  distFromOpen: number
   startToKey: number
   detourCost: number
 }
@@ -568,6 +583,7 @@ interface KeyPickContext {
   gateEdge: GateEdge
   distFromStartLocked: number[]
   distToExitLocked: number[]
+  distFromOpenPath: number[]
   baseDist: number
 }
 
@@ -577,6 +593,8 @@ interface KeyPickResult {
   keyGain: number
   offMainPath: boolean
   nearestGateDist: number
+  manhattanGate: number
+  distFromOpen: number
   startToKey: number
   detourCost: number
   isPassThrough: boolean
@@ -586,11 +604,11 @@ interface KeyPickResult {
 
 interface KeyEvalOptions {
   minGateDist: number
+  minManhattanGate: number
   minStartDist: number
   maxStartDist: number
   minDetour: number
   minManhattanStart: number
-  forbidBacktrackToStart: boolean
   requireOffMainPath: boolean
   requireBeatsBypass: boolean
 }
@@ -1108,7 +1126,13 @@ const pickBestKeyCell = (
   stage: Pick<MazeStage, "width" | "height" | "cells" | "start" | "exit">,
   context: KeyPickContext,
 ): KeyPickResult | null => {
-  const { gateEdge, distFromStartLocked, distToExitLocked, baseDist } = context
+  const {
+    gateEdge,
+    distFromStartLocked,
+    distToExitLocked,
+    distFromOpenPath,
+    baseDist,
+  } = context
   const probeStage = { ...stage, gateEdge }
   const unlockedToExit = computeBfsDistancesFrom(probeStage, stage.exit, true)
   const gateOther = getGateOtherCell(gateEdge)
@@ -1142,10 +1166,20 @@ const pickBestKeyCell = (
           continue
         }
 
+        const manhattanGate = Math.min(
+          Math.abs(x - gateEdge.x) + Math.abs(y - gateEdge.y),
+          Math.abs(x - gateOther.x) + Math.abs(y - gateOther.y),
+        )
+
+        if (manhattanGate < opts.minManhattanGate) {
+          continue
+        }
+
         const idx = getCellIndex(stage.width, x, y)
         const startToKey = distFromStartLocked[idx]
         const keyToExitUnlocked = unlockedToExit[idx]
         const keyToExitLocked = distToExitLocked[idx]
+        const distFromOpen = Math.max(0, distFromOpenPath[idx])
 
         if (
           startToKey < opts.minStartDist ||
@@ -1171,10 +1205,6 @@ const pickBestKeyCell = (
 
         const backtracksToStart =
           startToKey + unlockedToExit[startIdx] <= keyToExitUnlocked + 1
-
-        if (opts.forbidBacktrackToStart && backtracksToStart) {
-          continue
-        }
 
         const keyGain = keyToExitLocked - keyToExitUnlocked
 
@@ -1208,30 +1238,49 @@ const pickBestKeyCell = (
             gateDist: nearestGateDist,
           })
 
-        // Reward smooth forward pass-through keys and mid-maze spacing; penalize 180° stubs & start backtracks.
+        // Competitive Key vs. No-Key scoring: reward distant side corridors & tight 1-4 step savings.
         const offPathBonus = offMainPath ? 24 : 0
-        const detourScore =
-          detourCost >= 1 && detourCost <= 4
-            ? 14
-            : -Math.max(0, detourCost - 4) * 3
-        const targetStartDist = Math.round(baseDist * 0.42)
-        let keyFlowScore = -18
+        let savingScore = -Math.min(28, Math.max(0, routeSaving - 5) * 10)
 
-        if (isPassThrough) {
-          keyFlowScore = 48
-        } else if (isDeadEnd) {
-          keyFlowScore = -34
+        if (routeSaving === 2 || routeSaving === 3) {
+          savingScore = 44
+        } else if (routeSaving === 1 || routeSaving === 4) {
+          savingScore = 30
+        } else if (routeSaving === 5) {
+          savingScore = 12
         }
 
+        let detourScore = -18
+
+        if (detourCost >= 4 && detourCost <= 10) {
+          detourScore = 36
+        } else if (detourCost === 3) {
+          detourScore = 14
+        } else if (detourCost > 10) {
+          detourScore = Math.max(8, 36 - (detourCost - 10) * 3)
+        }
+
+        let openWingScore = -16
+
+        if (distFromOpen >= 3) {
+          openWingScore = 28
+        } else if (distFromOpen === 2) {
+          openWingScore = 14
+        }
+
+        const targetStartDist = Math.round(baseDist * 0.48)
         const score =
           offPathBonus +
-          keyFlowScore +
-          (backtracksToStart ? -40 : 0) +
-          Math.min(routeSaving, 8) * 9 +
+          savingScore +
           detourScore +
-          Math.min(nearestGateDist, 7) * 3 +
-          Math.min(keyGain, 10) * 2 -
-          Math.abs(startToKey - targetStartDist) * 1.4
+          openWingScore +
+          (isPassThrough ? 4 : 0) +
+          (backtracksToStart ? -12 : 0) +
+          (manhattanStart <= 2 ? -24 : 0) +
+          Math.min(nearestGateDist, 9) * 5 +
+          Math.min(manhattanGate, 6) * 7 +
+          Math.min(keyGain, 10) * 1.5 -
+          Math.abs(startToKey - targetStartDist) * 1.2
 
         if (bestCandidate === null || score > bestCandidate.score) {
           bestCandidate = {
@@ -1240,6 +1289,8 @@ const pickBestKeyCell = (
             keyGain,
             offMainPath,
             nearestGateDist,
+            manhattanGate,
+            distFromOpen,
             startToKey,
             detourCost,
             isPassThrough,
@@ -1254,64 +1305,77 @@ const pickBestKeyCell = (
     return bestCandidate
   }
 
+  const targetGateSteps = stage.width >= 11 ? 6 : 5
+  const targetGateManhattan = stage.width >= 11 ? 4 : 3
+
   const best =
     evaluateCandidates({
+      minGateDist: targetGateSteps,
+      minManhattanGate: targetGateManhattan,
+      minStartDist: Math.max(4, Math.floor(baseDist * 0.22)),
+      maxStartDist: Math.ceil(baseDist * 0.85),
+      minDetour: 4,
+      minManhattanStart: 3,
+      requireOffMainPath: true,
+      requireBeatsBypass: true,
+    }) ??
+    evaluateCandidates({
+      minGateDist: 5,
+      minManhattanGate: 3,
+      minStartDist: Math.max(3, Math.floor(baseDist * 0.22)),
+      maxStartDist: Math.ceil(baseDist * 0.85),
+      minDetour: 3,
+      minManhattanStart: 3,
+      requireOffMainPath: true,
+      requireBeatsBypass: true,
+    }) ??
+    evaluateCandidates({
       minGateDist: 4,
-      minStartDist: Math.max(4, Math.floor(baseDist * 0.25)),
-      maxStartDist: Math.max(6, Math.ceil(baseDist * 0.72)),
-      minDetour: 1,
-      minManhattanStart: 3,
-      forbidBacktrackToStart: true,
+      minManhattanGate: 3,
+      minStartDist: Math.max(3, Math.floor(baseDist * 0.22)),
+      maxStartDist: Math.ceil(baseDist * 0.88),
+      minDetour: 2,
+      minManhattanStart: 2,
       requireOffMainPath: true,
       requireBeatsBypass: true,
     }) ??
     evaluateCandidates({
       minGateDist: 3,
+      minManhattanGate: 2,
       minStartDist: Math.max(3, Math.floor(baseDist * 0.22)),
-      maxStartDist: Math.ceil(baseDist * 0.8),
-      minDetour: 1,
-      minManhattanStart: 3,
-      forbidBacktrackToStart: true,
-      requireOffMainPath: true,
-      requireBeatsBypass: true,
-    }) ??
-    evaluateCandidates({
-      minGateDist: 3,
-      minStartDist: Math.max(3, Math.floor(baseDist * 0.22)),
-      maxStartDist: Math.ceil(baseDist * 0.8),
+      maxStartDist: baseDist,
       minDetour: 1,
       minManhattanStart: 2,
-      forbidBacktrackToStart: false,
       requireOffMainPath: true,
       requireBeatsBypass: true,
     }) ??
     evaluateCandidates({
       minGateDist: 2,
+      minManhattanGate: 1,
       minStartDist: Math.max(3, Math.floor(baseDist * 0.22)),
       maxStartDist: baseDist,
       minDetour: 0,
       minManhattanStart: 1,
-      forbidBacktrackToStart: false,
       requireOffMainPath: true,
       requireBeatsBypass: true,
     }) ??
     evaluateCandidates({
       minGateDist: 1,
+      minManhattanGate: 1,
       minStartDist: 1,
       maxStartDist: baseDist,
       minDetour: 0,
       minManhattanStart: 1,
-      forbidBacktrackToStart: false,
       requireOffMainPath: false,
       requireBeatsBypass: true,
     }) ??
     evaluateCandidates({
       minGateDist: 1,
+      minManhattanGate: 1,
       minStartDist: 1,
       maxStartDist: baseDist,
       minDetour: 0,
       minManhattanStart: 1,
-      forbidBacktrackToStart: false,
       requireOffMainPath: false,
       requireBeatsBypass: false,
     })
@@ -1324,6 +1388,8 @@ const pickBestKeyCell = (
         keyGain: best.keyGain,
         offMainPath: best.offMainPath,
         nearestGateDist: best.nearestGateDist,
+        manhattanGate: best.manhattanGate,
+        distFromOpen: best.distFromOpen,
         startToKey: best.startToKey,
         detourCost: best.detourCost,
         isPassThrough: best.isPassThrough,
@@ -1366,6 +1432,11 @@ const chooseShortcutGateAndKey = (
   const openPathSet = new Set(
     openPath.map((c) => getCellIndex(stage.width, c.x, c.y)),
   )
+  const distFromOpenPath = computeBfsDistancesFromCells(
+    baseProbe,
+    openPath,
+    false,
+  )
 
   const runPass = (floors: {
     minGateToExit: number
@@ -1406,6 +1477,7 @@ const chooseShortcutGateAndKey = (
         gateEdge,
         distFromStartLocked,
         distToExitLocked,
+        distFromOpenPath,
         baseDist,
       })
 
@@ -1450,38 +1522,69 @@ const chooseShortcutGateAndKey = (
       const keyBeatsBypass = keySaving > 0 ? 28 : 0
       const offPathBonus = pickedKey.offMainPath ? 32 : 0
       const minStartReq = Math.max(3, Math.floor(baseDist * 0.22))
+      const manhattanStart =
+        Math.abs(pickedKey.keyCell.x - stage.start.x) +
+        Math.abs(pickedKey.keyCell.y - stage.start.y)
+      const reqGateDist = stage.width >= 11 ? 5 : 4
+      const reqManhattanGate = stage.width >= 11 ? 4 : 3
       const wellSpacedKey =
-        pickedKey.startToKey >= minStartReq && pickedKey.nearestGateDist >= 3
-      const spacingBonus =
-        (wellSpacedKey ? 64 : 0) +
-        Math.min(pickedKey.nearestGateDist, 6) * 4 +
-        (pickedKey.startToKey >= Math.max(4, Math.floor(baseDist * 0.25))
-          ? 16
-          : 0) +
-        (pickedKey.detourCost >= 1 && pickedKey.detourCost <= 4 ? 10 : 0)
-      let keyShapeScore = -14
+        pickedKey.startToKey >= minStartReq &&
+        manhattanStart >= 3 &&
+        pickedKey.nearestGateDist >= reqGateDist &&
+        pickedKey.manhattanGate >= reqManhattanGate &&
+        pickedKey.detourCost >= 3
+      let keySavingScore = -Math.min(24, Math.max(0, keySaving - 5) * 8)
 
-      if (pickedKey.isPassThrough) {
-        keyShapeScore = 48
-      } else if (pickedKey.isDeadEnd) {
-        keyShapeScore = -26
+      if (keySaving >= 2 && keySaving <= 3) {
+        keySavingScore = 42
+      } else if (keySaving === 1 || keySaving === 4) {
+        keySavingScore = 28
+      } else if (keySaving === 5) {
+        keySavingScore = 10
       }
 
+      let detourBonus = -14
+
+      if (pickedKey.detourCost >= 4 && pickedKey.detourCost <= 10) {
+        detourBonus = 28
+      } else if (pickedKey.detourCost >= 3) {
+        detourBonus = 12
+      }
+
+      let wingDepthBonus = -12
+
+      if (pickedKey.distFromOpen >= 3) {
+        wingDepthBonus = 24
+      } else if (pickedKey.distFromOpen === 2) {
+        wingDepthBonus = 12
+      }
+
+      const spacingBonus =
+        (wellSpacedKey ? 64 : 0) +
+        Math.min(pickedKey.nearestGateDist, 9) * 5 +
+        Math.min(pickedKey.manhattanGate, 6) * 7 +
+        (pickedKey.startToKey >= Math.max(4, Math.floor(baseDist * 0.25))
+          ? 14
+          : 0)
       const flowBonus =
-        keyShapeScore +
-        (pickedKey.backtracksToStart ? -36 : 0) +
-        Math.round((1 - overlapRatio) * 52) -
-        (overlapRatio > 0.7 ? 20 : 0)
+        detourBonus +
+        wingDepthBonus +
+        (pickedKey.backtracksToStart ? -12 : 0) +
+        Math.round((1 - overlapRatio) * 44) -
+        (overlapRatio > 0.7 ? 18 : 0)
+      const gateExitPenalty = Math.min(exitA, exitB) <= 1 ? -14 : 0
+      const startNearPenalty = manhattanStart <= 2 ? -24 : 0
       const score =
         offPathBonus +
         keyBeatsBypass +
         spacingBonus +
         flowBonus +
-        Math.min(saving, 10) * 5 +
-        Math.min(keySaving, 8) * 4 +
-        Math.min(pickedKey.keyGain, 10) * 2 +
+        keySavingScore +
+        Math.min(pickedKey.keyGain, 10) * 1.5 +
         graphBalance * 16 +
-        centerBonus * 14
+        centerBonus * 14 +
+        gateExitPenalty +
+        startNearPenalty
 
       if (best === null || score > best.score) {
         best = {
@@ -1492,6 +1595,8 @@ const chooseShortcutGateAndKey = (
           keyTotalDist: pickedKey.keyTotalDist,
           offMainPath: pickedKey.offMainPath,
           nearestGateDist: pickedKey.nearestGateDist,
+          manhattanGate: pickedKey.manhattanGate,
+          distFromOpen: pickedKey.distFromOpen,
           startToKey: pickedKey.startToKey,
           detourCost: pickedKey.detourCost,
           score,
@@ -1509,6 +1614,8 @@ const chooseShortcutGateAndKey = (
           keyTotalDist: best.keyTotalDist,
           offMainPath: best.offMainPath,
           nearestGateDist: best.nearestGateDist,
+          manhattanGate: best.manhattanGate,
+          distFromOpen: best.distFromOpen,
           startToKey: best.startToKey,
           detourCost: best.detourCost,
         }
@@ -1872,6 +1979,38 @@ const placeSpeedPads = (
     }
   }
 
+  // Pass 0: favor bypass-only pads with full straightaways (runway >= 2) first.
+  // Only fall back to a single runway=1 bypass pad if no runway >= 2 bypass pad exists.
+  if (hasKeyRoute) {
+    const offKeyRunway2Pool = safeTiers[0].filter((item) => !item.onKeyPath)
+
+    if (offKeyRunway2Pool.length > 0) {
+      for (const minPathGap of [idealGap, 5]) {
+        pickSpacedPadCandidates(offKeyRunway2Pool, desiredCount, {
+          chosen,
+          minPathGap,
+          preferOffKeyPath: true,
+          maxOnKeyPads: 0,
+        })
+      }
+    }
+
+    if (chosen.length === 0) {
+      const offKeyRunway1Pool = safeTiers[1].filter((item) => !item.onKeyPath)
+
+      if (offKeyRunway1Pool.length > 0) {
+        for (const minPathGap of [idealGap, 5]) {
+          pickSpacedPadCandidates(offKeyRunway1Pool, 1, {
+            chosen,
+            minPathGap,
+            preferOffKeyPath: true,
+            maxOnKeyPads: 0,
+          })
+        }
+      }
+    }
+  }
+
   // Pass 1: safe Start/Exit margins with gap >= 5.
   for (const pool of safeTiers) {
     for (const minPathGap of [idealGap, 5]) {
@@ -2096,13 +2235,10 @@ const buildSingleStage = (
       }
     }
 
-    const preBraidBaseDist = computeBfsDistances(baseStage, false)[
-      getCellIndex(width, start.x, start.y)
-    ]
     const minProtectedKeySaving =
-      selection === null || selection.keySaving < 2
+      selection === null || selection.keySaving < 1
         ? 0
-        : Math.min(selection.keySaving, preBraidBaseDist >= 20 ? 4 : 2)
+        : Math.min(selection.keySaving, 2)
 
     addBraidedLoops(baseStage, {
       targetRatio: BRAID_RATIO_BY_DIFFICULTY[difficulty],
@@ -2132,7 +2268,11 @@ const buildSingleStage = (
     let keyAndGateShortestDist = baseShortestDist
     let keyOffMainPath = false
     let keyWellSpaced = false
-    let keyIsPassThrough = false
+    let postNearestGateDist = 0
+    let postManhattanGate = 0
+    let postManhattanStart = 0
+    let postKeyDetour = 0
+    let postKeyDistFromOpen = 0
     let keyOverlapRatio = 0
     let keyPath: GridCell[] | null = null
 
@@ -2155,10 +2295,20 @@ const buildSingleStage = (
         baseStage.gateEdge.y,
       )
       const gateBIdx = getCellIndex(width, gateOther.x, gateOther.y)
-      const nearestGateDist = Math.min(
+
+      postNearestGateDist = Math.min(
         fromKeyLocked[gateAIdx],
         fromKeyLocked[gateBIdx],
       )
+      postManhattanGate = Math.min(
+        Math.abs(baseStage.keyCell.x - baseStage.gateEdge.x) +
+          Math.abs(baseStage.keyCell.y - baseStage.gateEdge.y),
+        Math.abs(baseStage.keyCell.x - gateOther.x) +
+          Math.abs(baseStage.keyCell.y - gateOther.y),
+      )
+      postManhattanStart =
+        Math.abs(baseStage.keyCell.x - start.x) +
+        Math.abs(baseStage.keyCell.y - start.y)
       const keyToExitLocked = lockedDists[keyIdx]
       const keyToExit = unlockedDists[keyIdx]
 
@@ -2167,25 +2317,24 @@ const buildSingleStage = (
       }
 
       if (startToKey >= 0 && keyToExitLocked >= 0) {
-        keyOffMainPath = startToKey + keyToExitLocked > baseShortestDist
+        postKeyDetour = startToKey + keyToExitLocked - baseShortestDist
+        keyOffMainPath = postKeyDetour > 0
       }
+
+      const distFromOpen = computeBfsDistancesFromCells(
+        baseStage,
+        basePath,
+        false,
+      )
+
+      postKeyDistFromOpen = Math.max(0, distFromOpen[keyIdx])
 
       keyWellSpaced =
         startToKey >= Math.max(3, Math.floor(baseShortestDist * 0.22)) &&
-        nearestGateDist >= 3
-
-      if (startToKey >= 0 && keyToExit >= 0) {
-        const fromStartLocked = computeBfsDistancesFrom(baseStage, start, false)
-
-        keyIsPassThrough =
-          countCellWalls(baseStage, baseStage.keyCell) < 3 &&
-          isSmoothPassThroughKey(baseStage, baseStage.keyCell, {
-            fromStart: fromStartLocked,
-            toGate: unlockedDists,
-            startToKey,
-            gateDist: keyToExit,
-          })
-      }
+        postManhattanStart >= 3 &&
+        postNearestGateDist >= (width >= 11 ? 5 : 4) &&
+        postManhattanGate >= (width >= 11 ? 4 : 3) &&
+        postKeyDetour >= 3
 
       const toKey = findShortestPath(baseStage, {
         from: start,
@@ -2263,7 +2412,44 @@ const buildSingleStage = (
       baseStage.keyCell !== null &&
       keyAndGateShortestDist < baseShortestDist &&
       shortcutShortestDist < baseShortestDist - 1
-    const gateSaving = wantGate ? baseShortestDist - shortcutShortestDist : 0
+    let postKeyChoiceScore = 0
+
+    if (baseStage.keyCell !== null && baseStage.gateEdge !== null) {
+      const postKeySaving = baseShortestDist - keyAndGateShortestDist
+      let savingBonus = -Math.min(24, Math.max(0, postKeySaving - 4) * 10)
+
+      if (postKeySaving >= 1 && postKeySaving <= 3) {
+        savingBonus = 32
+      } else if (postKeySaving === 4) {
+        savingBonus = 18
+      }
+
+      let detourBonus = -12
+
+      if (postKeyDetour >= 4 && postKeyDetour <= 10) {
+        detourBonus = 24
+      } else if (postKeyDetour >= 3) {
+        detourBonus = 10
+      }
+
+      let openWingBonus = -10
+
+      if (postKeyDistFromOpen >= 3) {
+        openWingBonus = 20
+      } else if (postKeyDistFromOpen === 2) {
+        openWingBonus = 10
+      }
+
+      postKeyChoiceScore =
+        savingBonus +
+        detourBonus +
+        openWingBonus +
+        (postManhattanStart <= 2 ? -20 : 0) +
+        Math.min(postNearestGateDist, 9) * 4 +
+        Math.min(postManhattanGate, 6) * 6 +
+        Math.round((1 - keyOverlapRatio) * 24)
+    }
+
     const straightBonus =
       straightRun >= 3 && straightRun <= 5
         ? 10
@@ -2278,10 +2464,8 @@ const buildSingleStage = (
       Math.max(0, maxInteriorWall - 3) * 16 -
       Math.max(0, offPath.maxOffPathPct - 0.25) * 120 -
       Math.max(0, offPath.unusedCellsPct - 0.24) * 95 +
-      (keyIsPassThrough ? 24 : 0) +
-      (keyPath !== null ? Math.round((1 - keyOverlapRatio) * 24) : 0) +
-      baseShortestDist * 1.4 +
-      gateSaving * 6
+      postKeyChoiceScore +
+      baseShortestDist * 1.4
     const record: StageCandidateRecord = {
       stage: candidate,
       noPerimeterHighway,

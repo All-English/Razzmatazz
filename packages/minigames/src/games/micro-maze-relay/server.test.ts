@@ -531,6 +531,9 @@ describe("micro-maze-relay deterministic maze generator", () => {
       let keyOnMainPath = 0
       let keyTooCloseToStart = 0
       let keyTooCloseToGate = 0
+      let keyVisuallyNearGate = 0
+      let sumGateDist = 0
+      let blowoutKeySaving = 0
       let gateNextToExit = 0
       let keyTotal = 0
       let cornerPads = 0
@@ -655,11 +658,26 @@ describe("micro-maze-relay deterministic maze generator", () => {
             const gateBIdx = getCellIndex(stage.width, gateOther.x, gateOther.y)
             const startToKey = lockedFromStart[keyIdx]
             const nearestGateDist = Math.min(fromKey[gateAIdx], fromKey[gateBIdx])
+            const manhattanGate = Math.min(
+              Math.abs(keyCell.x - gateEdge.x) +
+                Math.abs(keyCell.y - gateEdge.y),
+              Math.abs(keyCell.x - gateOther.x) +
+                Math.abs(keyCell.y - gateOther.y),
+            )
 
             keyTotal += 1
+            sumGateDist += nearestGateDist
 
             if (stage.keyAndGateShortestDist >= stage.baseShortestDist) {
               nonSavingKeys += 1
+            }
+
+            if (stage.baseShortestDist - stage.keyAndGateShortestDist >= 6) {
+              blowoutKeySaving += 1
+            }
+
+            if (manhattanGate <= 2) {
+              keyVisuallyNearGate += 1
             }
 
             // Flag keys lying on ANY tied optimal bypass route, not just one path.
@@ -784,8 +802,17 @@ describe("micro-maze-relay deterministic maze generator", () => {
       expect(keyOnMainPath / keyTotal).toBeLessThanOrEqual(0.15)
       expect(keyTooCloseToStart / keyTotal).toBeLessThanOrEqual(0.1)
       expect(keyTooCloseToGate / keyTotal).toBeLessThanOrEqual(0.1)
+      expect(keyVisuallyNearGate / keyTotal).toBeLessThanOrEqual(
+        diff === "easy" ? 0.12 : 0.05,
+      )
+      expect(blowoutKeySaving / keyTotal).toBeLessThanOrEqual(0.1)
       expect(sameRowStartExit).toBe(0)
       expect(gateNextToExit / keyTotal).toBeLessThanOrEqual(0.05)
+
+      if (diff !== "easy") {
+        expect(sumGateDist / keyTotal).toBeGreaterThanOrEqual(5)
+      }
+
       expect(padBeforeWallTurn / padTotal).toBeLessThanOrEqual(0.45)
       expect(padNearStart / padTotal).toBeLessThanOrEqual(0.02)
       expect(padNearExit / padTotal).toBeLessThanOrEqual(0.03)
@@ -805,7 +832,7 @@ describe("micro-maze-relay deterministic maze generator", () => {
     expect(avgDeadEnds.normal).toBeLessThan(avgDeadEnds.hard)
     expect(avgForks.normal).toBeGreaterThanOrEqual(2.5)
     expect(avgForks.hard).toBeGreaterThanOrEqual(2.8)
-  })
+  }, 15000)
 })
 
 describe("micro-maze-relay server lifecycle, rules & awards", () => {
